@@ -1,0 +1,110 @@
+song,artist,section_name,section_id,json_path,n_notes,n_chords,bpm,key,has_youtube_sync
+Birds of a Feather,Billie Eilish,Verse,ZbgOGGQQwgn,data/theorytab_raw/billie-eilish__birds-of-a-feather__Verse__ZbgOGGQQwgn.json,64,10,105,D major,true
+Birds of a Feather,Billie Eilish,Pre-Chorus,Abm_KeBLmak,data/theorytab_raw/billie-eilish__birds-of-a-feather__Pre-Chorus__Abm_KeBLmak.json,48,4,105,D major,true
+Birds of a Feather,Billie Eilish,Chorus,kwxAlpnrgKG,data/theorytab_raw/billie-eilish__birds-of-a-feather__Chorus__kwxAlpnrgKG.json,74,8,105,D major,true
+Birds of a Feather,Billie Eilish,Instrumental,ZwxKZpeGged,data/theorytab_raw/billie-eilish__birds-of-a-feather__Instrumental__ZwxKZpeGged.json,48,5,105,D major,true
+Birds of a Feather,Billie Eilish,Pre-Outro,dPoDee--dmn,data/theorytab_raw/billie-eilish__birds-of-a-feather__Pre-Outro__dPoDee--dmn.json,46,10,105,D major,true
+Espresso,Sabrina Carpenter,Verse,RPxe-ylGLxb,data/theorytab_raw/sabrina-carpenter__espresso__Verse__RPxe-ylGLxb.json,40,16,104,A minor,true
+Espresso,Sabrina Carpenter,Pre-Chorus,JkmZAPWjPoq,data/theorytab_raw/sabrina-carpenter__espresso__Pre-Chorus__JkmZAPWjPoq.json,74,16,104,A minor,true
+Espresso,Sabrina Carpenter,Chorus,VMgJXZYPWoq,data/theorytab_raw/sabrina-carpenter__espresso__Chorus__VMgJXZYPWoq.json,61,17,104,A minor,true
+A Bar Song (Tipsy),Shaboozey,Verse,veoYXXkPaxd,data/theorytab_raw/shaboozey__a-bar-song-tipsy__Verse__veoYXXkPaxd.json,59,20,162,A major,true
+A Bar Song (Tipsy),Shaboozey,Pre-Chorus,ROmNOO_KpgN,data/theorytab_raw/shaboozey__a-bar-song-tipsy__Pre-Chorus__ROmNOO_KpgN.json,44,9,162,A major,true
+A Bar Song (Tipsy),Shaboozey,Chorus,jDgX__eKNmK,data/theorytab_raw/shaboozey__a-bar-song-tipsy__Chorus__jDgX__eKNmK.json,43,10,163,A major,true
+Not Like Us,Kendrick Lamar,Intro,bWgMqALXglX,data/theorytab_raw/kendrick-lamar__not-like-us__Intro__bWgMqALXglX.json,12,3,101,B minor,true
+Not Like Us,Kendrick Lamar,Verse,nLgaMWvGgYp,data/theorytab_raw/kendrick-lamar__not-like-us__Verse__nLgaMWvGgYp.json,32,17,101,B minor,true
+Good Luck Babe!,Chappell Roan,Intro,VMgJXrwakoq,data/theorytab_raw/chappell-roan__good-luck-babe__Intro__VMgJXrwakoq.json,20,4,117,D major,true
+Good Luck Babe!,Chappell Roan,Verse,ZOxVpeDNmdq,data/theorytab_raw/chappell-roan__good-luck-babe__Verse__ZOxVpeDNmdq.json,35,9,117,D major,true
+Good Luck Babe!,Chappell Roan,Pre-Chorus,ZbgOlNWwxnY,data/theorytab_raw/chappell-roan__good-luck-babe__Pre-Chorus__ZbgOlNWwxnY.json,29,4,117,D major,true
+Good Luck Babe!,Chappell Roan,Chorus,QLgnlbrKZo-,data/theorytab_raw/chappell-roan__good-luck-babe__Chorus__QLgnlbrKZo-.json,78,17,117,D major,true
+Good Luck Babe!,Chappell Roan,Bridge,bWgMWXkYXol,data/theorytab_raw/chappell-roan__good-luck-babe__Bridge__bWgMWXkYXol.json,81,13,117,D major,true
+Beautiful Things,Benson Boone,Verse,JNgqnKlExrz,data/theorytab_raw/benson-boone__beautiful-things__Verse__JNgqnKlExrz.json,71,17,140,Bb major,true
+Beautiful Things,Benson Boone,Pre-Chorus,nLgazyQZxYp,data/theorytab_raw/benson-boone__beautiful-things__Pre-Chorus__nLgazyQZxYp.json,42,11,70,Bb major,true
+Beautiful Things,Benson Boone,Chorus,Abm_EJZrxak,data/theorytab_raw/benson-boone__beautiful-things__Chorus__Abm_EJZrxak.json,47,12,70,Bb major,true
+Please Please Please,Sabrina Carpenter,Verse,nvgykMn_okA,data/theorytab_raw/sabrina-carpenter__please-please-please__Verse__nvgykMn_okA.json,92,12,107,A major,true
+Please Please Please,Sabrina Carpenter,Chorus,JNgqPMEWmrz,data/theorytab_raw/sabrina-carpenter__please-please-please__Chorus__JNgqPMEWmrz.json,57,16,107,A major,true
+Please Please Please,Sabrina Carpenter,Bridge,kygzZMYPgKB,data/theorytab_raw/sabrina-carpenter__please-please-please__Bridge__kygzZMYPgKB.json,56,6,107,C major,true
+Please Please Please,Sabrina Carpenter,Outro,ZwxKRJMLGge,data/theorytab_raw/sabrina-carpenter__please-please-please__Outro__ZwxKRJMLGge.json,59,19,107,A major,true
+Die with a Smile,Lady Gaga & Bruno Mars,Verse,_Ngb-QlYDmQ,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Verse___Ngb-QlYDmQ.json,104,9,53,A major,true
+Die with a Smile,Lady Gaga & Bruno Mars,Verse and Pre-Chorus,LAgQbbE-Exy,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Verse-and-Pre-Chorus__LAgQbbE-Exy.json,79,10,53,A major,true
+Die with a Smile,Lady Gaga & Bruno Mars,Chorus,yvgPXGzndgY,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Chorus__yvgPXGzndgY.json,73,19,158,F# minor,true
+Die with a Smile,Lady Gaga & Bruno Mars,Bridge,yvmrQzJ_ZoO,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Bridge__yvmrQzJ_ZoO.json,69,16,158,F# minor,true
+Die with a Smile,Lady Gaga & Bruno Mars,Instrumental,JNgqQBZ_rgr,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Instrumental__JNgqQBZ_rgr.json,82,17,158,F# minor,true
+Die with a Smile,Lady Gaga & Bruno Mars,Pre-Outro,KexEXNdbwg_,data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Pre-Outro__KexEXNdbwg_.json,54,15,158,F# minor,true
+Lose Control,Teddy Swims,Verse,Abm_R_NDoak,data/theorytab_raw/teddy-swims__lose-control__Verse__Abm_R_NDoak.json,106,10,161,F# minor,true
+Lose Control,Teddy Swims,Chorus,RPxebwDeob_,data/theorytab_raw/teddy-swims__lose-control__Chorus__RPxebwDeob_.json,72,10,160,F# minor,true
+Greedy,Tate McRae,Verse,JkmZjqr_mqn,data/theorytab_raw/tate-mcrae__greedy__Verse__JkmZjqr_mqn.json,57,9,111,F# minor,true
+Greedy,Tate McRae,Chorus,nLgaMBkEgYp,data/theorytab_raw/tate-mcrae__greedy__Chorus__nLgaMBkEgYp.json,45,8,111,F# minor,true
+Greedy,Tate McRae,Bridge,lamkbGveoDM,data/theorytab_raw/tate-mcrae__greedy__Bridge__lamkbGveoDM.json,51,11,111,F# minor,true
+Greedy,Tate McRae,Instrumental,nJmBYABbpoA,data/theorytab_raw/tate-mcrae__greedy__Instrumental__nJmBYABbpoA.json,64,8,111,F# minor,true
+Vampire,Olivia Rodrigo,Intro,nLgaMvjEgYp,data/theorytab_raw/olivia-rodrigo__vampire__Intro__nLgaMvjEgYp.json,24,4,68,F major,true
+Vampire,Olivia Rodrigo,Verse,KexELKdKg_B,data/theorytab_raw/olivia-rodrigo__vampire__Verse__KexELKdKg_B.json,91,12,137,F major,true
+Vampire,Olivia Rodrigo,Chorus,RPxezNb-ob_,data/theorytab_raw/olivia-rodrigo__vampire__Chorus__RPxezNb-ob_.json,81,10,137,F major,true
+Vampire,Olivia Rodrigo,Bridge,YAg-QEGVBgl,data/theorytab_raw/olivia-rodrigo__vampire__Bridge__YAg-QEGVBgl.json,66,12,137,F major,true
+Cruel Summer,Taylor Swift,Verse,dPoDBqvXgnM,data/theorytab_raw/taylor-swift__cruel-summer__Verse__dPoDBqvXgnM.json,76,16,85,A major,true
+Cruel Summer,Taylor Swift,Chorus,VMgJEAvymqK,data/theorytab_raw/taylor-swift__cruel-summer__Chorus__VMgJEAvymqK.json,76,9,85,A major,true
+Cruel Summer,Taylor Swift,Bridge,ROmNkazAgNw,data/theorytab_raw/taylor-swift__cruel-summer__Bridge__ROmNkazAgNw.json,97,8,85,A major,true
+Paint the Town Red,Doja Cat,Intro,bWgMnGlkxlX,data/theorytab_raw/doja-cat__paint-the-town-red__Intro__bWgMnGlkxlX.json,43,33,100,G dorian,true
+Paint the Town Red,Doja Cat,Verse,ZOxVRVRMxdq,data/theorytab_raw/doja-cat__paint-the-town-red__Verse__ZOxVRVRMxdq.json,168,29,100,G dorian,true
+Paint the Town Red,Doja Cat,Chorus,d_gwzZzrmGV,data/theorytab_raw/doja-cat__paint-the-town-red__Chorus__d_gwzZzrmGV.json,72,18,100,G dorian,true
+Paint the Town Red,Doja Cat,Chorus Lead-Out,JkmZzKZ_mqn,data/theorytab_raw/doja-cat__paint-the-town-red__Chorus-Lead-Out__JkmZzKZ_mqn.json,66,18,100,G dorian,true
+Ordinary,Alex Warren,Verse,RzojMM-lAxD,data/theorytab_raw/alex-warren__ordinary__Verse__RzojMM-lAxD.json,46,4,112,D major,true
+Ordinary,Alex Warren,Pre-Chorus and Chorus,DpgvpplZLoa,data/theorytab_raw/alex-warren__ordinary__Pre-Chorus-and-Chorus__DpgvpplZLoa.json,125,19,112,D major,true
+Ordinary,Alex Warren,Bridge,nZgWjjzJEmr,data/theorytab_raw/alex-warren__ordinary__Bridge__nZgWjjzJEmr.json,43,13,112,D major,true
+Manchild,Sabrina Carpenter,Verse,ANmpJEOLbxy,data/theorytab_raw/sabrina-carpenter__manchild__Verse__ANmpJEOLbxy.json,54,6,123,G major,true
+Manchild,Sabrina Carpenter,Chorus,RzojMEjJMxD,data/theorytab_raw/sabrina-carpenter__manchild__Chorus__RzojMEjJMxD.json,78,13,123,G major,true
+Manchild,Sabrina Carpenter,Bridge,WeglKWNqKmr,data/theorytab_raw/sabrina-carpenter__manchild__Bridge__WeglKWNqKmr.json,68,12,123,G major,true
+Golden,HUNTR/X,Intro,yvgPXXeDjgY,data/theorytab_raw/huntr-x__golden__Intro__yvgPXXeDjgY.json,85,8,123,G major,true
+Golden,HUNTR/X,Verse,RPxeDKvqgb_,data/theorytab_raw/huntr-x__golden__Verse__RPxeDKvqgb_.json,88,16,123,G major,true
+Golden,HUNTR/X,Pre-Chorus,dPoDekeNdmn,data/theorytab_raw/huntr-x__golden__Pre-Chorus__dPoDekeNdmn.json,26,9,123,G major,true
+Golden,HUNTR/X,Chorus,nJmBDjyExAV,data/theorytab_raw/huntr-x__golden__Chorus__nJmBDjyExAV.json,90,21,123,G major,true
+Golden,HUNTR/X,Bridge,dPoDdjrdonM,data/theorytab_raw/huntr-x__golden__Bridge__dPoDdjrdonM.json,68,15,120,G major,true
+Golden,HUNTR/X,Outro,zngRWWPQBxJ,data/theorytab_raw/huntr-x__golden__Outro__zngRWWPQBxJ.json,50,10,123,G major,true
+Apt.,ROSE & Bruno Mars,Verse,YAg-QQDLJgl,data/theorytab_raw/rose-bruno-mars__apt__Verse__YAg-QQDLJgl.json,43,6,149,C minor,true
+Apt.,ROSE & Bruno Mars,Pre-Chorus,DpgvekKLmad,data/theorytab_raw/rose-bruno-mars__apt__Pre-Chorus__DpgvekKLmad.json,41,8,150,Eb major,true
+Apt.,ROSE & Bruno Mars,Chorus,bWgMWWJNjol,data/theorytab_raw/rose-bruno-mars__apt__Chorus__bWgMWWJNjol.json,40,6,149,C minor,true
+Apt.,ROSE & Bruno Mars,Bridge,nvgyvYkY-xk,data/theorytab_raw/rose-bruno-mars__apt__Bridge__nvgyvYkY-xk.json,61,17,150,C dorian,true
+Apt.,ROSE & Bruno Mars,Outro,ROmNOOyPQgN,data/theorytab_raw/rose-bruno-mars__apt__Outro__ROmNOOyPQgN.json,40,8,149,C minor,true
+Flowers,Miley Cyrus,Verse and Pre-Chorus,ZwxKLMaPoed,data/theorytab_raw/miley-cyrus__flowers__Verse-and-Pre-Chorus__ZwxKLMaPoed.json,52,14,118,A minor,true
+Flowers,Miley Cyrus,Chorus,yvmr-KzaoOW,data/theorytab_raw/miley-cyrus__flowers__Chorus__yvmr-KzaoOW.json,61,18,118,A minor,true
+Flowers,Miley Cyrus,Chorus Lead-Out,dPoDLW_XonM,data/theorytab_raw/miley-cyrus__flowers__Chorus-Lead-Out__dPoDLW_XonM.json,45,10,118,A minor,true
+Flowers,Miley Cyrus,Instrumental,QLgnVnqBg-V,data/theorytab_raw/miley-cyrus__flowers__Instrumental__QLgnVnqBg-V.json,58,13,118,A minor,true
+Stick Season,Noah Kahan,Verse,jDgXbNWLoKl,data/theorytab_raw/noah-kahan__stick-season__Verse__jDgXbNWLoKl.json,131,9,114,A major,true
+Stick Season,Noah Kahan,Chorus,kwxARnzroKG,data/theorytab_raw/noah-kahan__stick-season__Chorus__kwxARnzroKG.json,105,10,118,A major,true
+Houdini,Dua Lipa,Verse,jDgXYKenxKl,data/theorytab_raw/dua-lipa__houdini__Verse__jDgXYKenxKl.json,42,16,117,D minor,true
+Houdini,Dua Lipa,Chorus,bWgMRqrkxlX,data/theorytab_raw/dua-lipa__houdini__Chorus__bWgMRqrkxlX.json,93,35,117,D minor,true
+Training Season,Dua Lipa,Verse,dPoDwGWBxnM,data/theorytab_raw/dua-lipa__training-season__Verse__dPoDwGWBxnM.json,70,8,122,F harmonicMinor,true
+Training Season,Dua Lipa,Pre-Chorus,jDgXBkjnoKl,data/theorytab_raw/dua-lipa__training-season__Pre-Chorus__jDgXBkjnoKl.json,14,6,122,F minor,true
+Training Season,Dua Lipa,Chorus,Abm_EjaQxak,data/theorytab_raw/dua-lipa__training-season__Chorus__Abm_EjaQxak.json,97,14,122,F minor,true
+Training Season,Dua Lipa,Bridge,JNgqXNjJmrz,data/theorytab_raw/dua-lipa__training-season__Bridge__JNgqXNjJmrz.json,72,14,123,F minor,true
+Training Season,Dua Lipa,Solo,RPxekDALmb_,data/theorytab_raw/dua-lipa__training-season__Solo__RPxekDALmb_.json,26,14,123,F minor,true
+Too Sweet,Hozier,Verse,LAgQbbRZexy,data/theorytab_raw/hozier__too-sweet__Verse__LAgQbbRZexy.json,87,16,117,G minor,true
+Too Sweet,Hozier,Pre-Chorus,RzojMMq-NxD,data/theorytab_raw/hozier__too-sweet__Pre-Chorus__RzojMMq-NxD.json,40,8,117,G minor,true
+Too Sweet,Hozier,Chorus,AaoGVVEwAxe,data/theorytab_raw/hozier__too-sweet__Chorus__AaoGVVEwAxe.json,66,19,117,G minor,true
+Too Sweet,Hozier,Instrumental,JNgqQQJYXgr,data/theorytab_raw/hozier__too-sweet__Instrumental__JNgqQQJYXgr.json,36,1,117,G minor,true
+End of Beginning,Djo,Verse,ZbgOl--bxnY,data/theorytab_raw/djo__end-of-beginning__Verse__ZbgOl--bxnY.json,51,9,80,D major,true
+End of Beginning,Djo,Chorus,ROmNjLWAmNw,data/theorytab_raw/djo__end-of-beginning__Chorus__ROmNjLWAmNw.json,36,10,80,D major,true
+End of Beginning,Djo,Bridge,dPoDzQwOgnM,data/theorytab_raw/djo__end-of-beginning__Bridge__dPoDzQwOgnM.json,55,7,80,D major,true
+I Had Some Help,Post Malone & Morgan Wallen,Verse,JkmZAPAzboq,data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Verse__JkmZAPAzboq.json,37,15,128,C major,true
+I Had Some Help,Post Malone & Morgan Wallen,Pre-Chorus,AaoGVqVdlxe,data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Pre-Chorus__AaoGVqVdlxe.json,33,15,128,C major,true
+I Had Some Help,Post Malone & Morgan Wallen,Chorus,Abm_PqMQgak,data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Chorus__Abm_PqMQgak.json,62,15,128,C major,true
+What Was I Made For?,Billie Eilish,Intro and Verse,YAg-dyEDmle,data/theorytab_raw/billie-eilish__what-was-i-made-for__Intro-and-Verse__YAg-dyEDmle.json,104,48,78,C major,true
+What Was I Made For?,Billie Eilish,Verse,RzojyGOjxDe,data/theorytab_raw/billie-eilish__what-was-i-made-for__Verse__RzojyGOjxDe.json,31,13,78,C major,true
+Kill Bill,SZA,Verse,yvmrQWMEzoO,data/theorytab_raw/sza__kill-bill__Verse__yvmrQWMEzoO.json,80,17,89,Ab major,true
+Kill Bill,SZA,Chorus,JNgqQWnqwgr,data/theorytab_raw/sza__kill-bill__Chorus__JNgqQWnqwgr.json,41,18,89,Ab major,true
+Kill Bill,SZA,Bridge,KexEXZzWeg_,data/theorytab_raw/sza__kill-bill__Bridge__KexEXZzWeg_.json,63,16,89,Ab major,true
+Dance The Night,Dua Lipa,Verse and Pre-Chorus,YAg-QEqLKgl,data/theorytab_raw/dua-lipa__dance-the-night__Verse-and-Pre-Chorus__YAg-QEqLKgl.json,108,18,111,B dorian,true
+Dance The Night,Dua Lipa,Chorus,jDgX_kVqemK,data/theorytab_raw/dua-lipa__dance-the-night__Chorus__jDgX_kVqemK.json,47,16,111,B minor,true
+Dance The Night,Dua Lipa,Chorus Lead-Out,nvgyvXJPexk,data/theorytab_raw/dua-lipa__dance-the-night__Chorus-Lead-Out__nvgyvXJPexk.json,44,16,111,B minor,true
+Dance The Night,Dua Lipa,Instrumental,bWgMWXPNEol,data/theorytab_raw/dua-lipa__dance-the-night__Instrumental__bWgMWXPNEol.json,84,17,111,B dorian,true
+"Yes, And?",Ariana Grande,Intro,jDgXPOBNgKl,data/theorytab_raw/ariana-grande__yes-and__Intro__jDgXPOBNgKl.json,76,48,119,Eb dorian,true
+"Yes, And?",Ariana Grande,Verse and Pre-Chorus,nLgaPZEGmYp,data/theorytab_raw/ariana-grande__yes-and__Verse-and-Pre-Chorus__nLgaPZEGmYp.json,77,19,119,Bb mixolydian,true
+"Yes, And?",Ariana Grande,Chorus,WeglwPNvmrY,data/theorytab_raw/ariana-grande__yes-and__Chorus__WeglwPNvmrY.json,31,8,119,Bb minor,true
+Pink Pony Club,Chappell Roan,Verse,nLgawwnDGoY,data/theorytab_raw/chappell-roan__pink-pony-club__Verse__nLgawwnDGoY.json,93,16,105,F# major,true
+Pink Pony Club,Chappell Roan,Pre-Chorus,bWgMjeJXxlX,data/theorytab_raw/chappell-roan__pink-pony-club__Pre-Chorus__bWgMjeJXxlX.json,49,8,107,F# major,true
+Pink Pony Club,Chappell Roan,Chorus,KexEaG_Lx_B,data/theorytab_raw/chappell-roan__pink-pony-club__Chorus__KexEaG_Lx_B.json,53,8,107,F# major,true
+Pink Pony Club,Chappell Roan,Bridge,WeglKOONYmr,data/theorytab_raw/chappell-roan__pink-pony-club__Bridge__WeglKOONYmr.json,43,8,104,F# major,true
+Pink Pony Club,Chappell Roan,Solo,Abm_XaMQgak,data/theorytab_raw/chappell-roan__pink-pony-club__Solo__Abm_XaMQgak.json,61,4,107,F# major,true
+Pink Pony Club,Chappell Roan,Outro,ROmNOAA_jgN,data/theorytab_raw/chappell-roan__pink-pony-club__Outro__ROmNOAA_jgN.json,60,8,107,F# major,true
+Exes,Tate McRae,Pre-Chorus,QLgnYYO_m-V,data/theorytab_raw/tate-mcrae__exes__Pre-Chorus__QLgnYYO_m-V.json,55,17,137,G minor,true
+Exes,Tate McRae,Chorus,DpgvOOEaxad,data/theorytab_raw/tate-mcrae__exes__Chorus__DpgvOOEaxad.json,61,16,137,G minor,true
+Exes,Tate McRae,Chorus Lead-Out,bWgMaabkglX,data/theorytab_raw/tate-mcrae__exes__Chorus-Lead-Out__bWgMaabkglX.json,20,8,137,G minor,true

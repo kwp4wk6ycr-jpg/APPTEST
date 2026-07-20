@@ -199,9 +199,11 @@ def syncopation_index(pm, mono):
     return float(events / max(len(onset_set), 1))
 
 
-def chord_metrics(pm, tonic, mode):
+def chord_metrics(pm, tonic, mode, prior=None):
     """Estimate one chord per bar by triad-template match, map to roman
-    numeral relative to detected key, compute surprise vs CHORD_PRIOR."""
+    numeral relative to detected key, compute surprise vs CHORD_PRIOR (or
+    an externally supplied `prior` dict, e.g. loaded via --prior)."""
+    prior = prior if prior is not None else CHORD_PRIOR
     downbeats = pm.get_downbeats()
     if len(downbeats) < 2:
         return {"mean_chord_surprise": 0, "n_unique_chords": 0,
@@ -245,7 +247,7 @@ def chord_metrics(pm, tonic, mode):
     if not labels:
         return {"mean_chord_surprise": 0, "n_unique_chords": 0,
                 "chromatic_chord_share": 0}, []
-    surprises = [-math.log2(CHORD_PRIOR.get(l, CHORD_PRIOR["other"])) for l in labels]
+    surprises = [-math.log2(prior.get(l, prior["other"])) for l in labels]
     chromatic = [l for l in labels if l not in DIATONIC_MAJOR]
     return {
         "mean_chord_surprise": float(np.mean(surprises)),
@@ -291,8 +293,21 @@ def score_metric(name, value):
     return max(0.0, 1.0 - dist / span)
 
 
+def load_external_prior(path):
+    """Load an external chord prior JSON (e.g. data/chord_prior_2020s.json,
+    built by scripts/build_chord_prior.py) for use in place of CHORD_PRIOR.
+    Accepts either the build_chord_prior.py output format (a dict with a
+    "unigram" sub-dict, plus "_meta"/"bigram"/etc.) or a plain flat
+    {label: probability} dict."""
+    with open(path) as fh:
+        data = json.load(fh)
+    if isinstance(data, dict) and "unigram" in data:
+        return data["unigram"]
+    return data
+
+
 # ---------------------------------------------------------------------------
-def analyze(path, melody_track=None):
+def analyze(path, melody_track=None, prior=None):
     pm = pretty_midi.PrettyMIDI(path)
     duration = pm.get_end_time()
     tonic, mode = detect_key(pm)
@@ -307,7 +322,7 @@ def analyze(path, melody_track=None):
         "tempo_bpm": float(np.median(tempi)) if len(tempi) else 0,
         "onset_density": len(mono) / duration if duration else 0,
     }
-    h, chord_labels = chord_metrics(pm, tonic, mode)
+    h, chord_labels = chord_metrics(pm, tonic, mode, prior=prior)
     s = hook_metrics(mono, duration)
     s["duration_s"] = duration
 
@@ -348,10 +363,16 @@ if __name__ == "__main__":
     ap.add_argument("midi", nargs="+")
     ap.add_argument("--melody-track", type=int, default=None)
     ap.add_argument("--json", default=None)
+    ap.add_argument("--prior", default=None,
+                     help="Path to an external chord-prior JSON (e.g. "
+                          "data/chord_prior_2020s.json) to use in place of the "
+                          "built-in hand-guessed CHORD_PRIOR for mean_chord_surprise. "
+                          "Default (omitted): unchanged built-in behavior.")
     args = ap.parse_args()
+    external_prior = load_external_prior(args.prior) if args.prior else None
     results = []
     for f in args.midi:
-        res = analyze(f, args.melody_track)
+        res = analyze(f, args.melody_track, prior=external_prior)
         report(res)
         results.append(res)
     if args.json:

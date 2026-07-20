@@ -11,3 +11,9 @@ soundfile>=0.12
 # basic-pitch          # Spotify note transcription — needs Python <=3.11
 # audio-separator      # UVR MDX-Net ONNX vocal isolation, CPU-fast
 # spleeter             # alternative fast separator
+
+# scripts/build_chord_prior.py only (one-off corpus build, not needed to run hitmetrics.py itself)
+datasets>=2.19
+pandas>=2.0
+pyarrow>=14.0
+huggingface_hub>=0.20

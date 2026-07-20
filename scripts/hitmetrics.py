@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""
+hitmetrics.py — Quantitative hit-song scoring for MIDI files.
+
+Computes per-song metrics across melody, rhythm, harmony, and structure,
+then scores each against target ranges derived from:
+  - Earworm/INMI research (Jakubowski et al. 2017): common arch contour,
+    stepwise motion + note repetition, one anomalous interval feature.
+  - Groove research (Witek et al. 2014 + replications): inverted-U —
+    medium syncopation maximizes pleasure/urge to move.
+  - Harmonic surprise research (Miles et al. 2017/2021): hits = higher
+    average chord surprise + surprise DROP from verse to chorus.
+  - Chart structure analytics (Hit Songs Deconstructed 2024-25, streaming
+    skip data): hook by 0:15, chorus by ~0:45, >=3 hook occurrences,
+    total length ~2:30-3:15.
+
+Usage:
+    python hitmetrics.py song.mid [--melody-track N] [--json out.json]
+
+The melody track is auto-detected (highest mean pitch among sufficiently
+dense non-drum tracks) unless specified.
+"""
+
+import argparse
+import json
+import math
+import sys
+from collections import Counter, defaultdict
+
+import numpy as np
+import pretty_midi
+
+# ---------------------------------------------------------------------------
+# Target ranges (edit these as you re-derive norms from your own corpus)
+# ---------------------------------------------------------------------------
+TARGETS = {
+    # melody
+    "pct_stepwise_or_repeat":  (0.75, 0.92),   # share of intervals <= 2 semitones
+    "pct_repeated_notes":      (0.15, 0.45),   # unison intervals (repetition figure)
+    "pitch_range_semitones":   (7, 14),        # ~octave, singable
+    "mean_abs_interval":       (1.2, 2.6),     # semitones
+    "leap_anomaly_count":      (1, 4),         # distinct leaps >= 5 semitones (the "one anomaly")
+    "arch_score":              (0.3, 1.0),     # phrase rise-then-fall tendency, -1..1
+    # rhythm
+    "syncopation_index":       (0.15, 0.45),   # normalized LHL-style, medium = peak of inverted U
+    "tempo_bpm":               (88, 126),      # union of trap and dance-pop chart clusters
+    "onset_density":           (1.5, 5.0),     # melody onsets per second
+    # harmony
+    "mean_chord_surprise":     (2.2, 4.5),     # bits, vs corpus chord distribution
+    "n_unique_chords":         (3, 6),         # loop-based harmony
+    "chromatic_chord_share":   (0.02, 0.25),   # some borrowed color, not chaos
+    # structure
+    "time_to_first_hook_s":    (0.0, 15.0),
+    "hook_occurrences":        (3, 99),
+    "duration_s":              (150, 200),     # 2:30 - 3:20
+}
+
+WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
+    "pct_stepwise_or_repeat": .08, "pct_repeated_notes": .05,
+    "pitch_range_semitones": .05, "mean_abs_interval": .05,
+    "leap_anomaly_count": .06, "arch_score": .06,
+    "syncopation_index": .14, "tempo_bpm": .05, "onset_density": .04,
+    "mean_chord_surprise": .10, "n_unique_chords": .05,
+    "chromatic_chord_share": .05,
+    "time_to_first_hook_s": .10, "hook_occurrences": .08, "duration_s": .04,
+}
+
+# Corpus chord prior (major-key, roman-numeral triads), approximating
+# Hooktheory-style frequency rankings: I and V dominate, vi/IV next,
+# steep drop-off after, chromatic chords rare.
+CHORD_PRIOR = {
+    "I": .240, "V": .200, "vi": .150, "IV": .150, "ii": .070, "iii": .035,
+    "bVII": .030, "iv": .020, "bVI": .018, "bIII": .015, "II": .012,
+    "III": .010, "v": .010, "i": .010, "VII": .005, "other": .035,
+}
+DIATONIC_MAJOR = {"I", "ii", "iii", "IV", "V", "vi"}
+
+MAJOR_PROFILE = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
+MINOR_PROFILE = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
+
+TRIAD_TEMPLATES = {}  # (root, quality) -> pitch-class set
+for r in range(12):
+    TRIAD_TEMPLATES[(r, "maj")] = {r, (r+4) % 12, (r+7) % 12}
+    TRIAD_TEMPLATES[(r, "min")] = {r, (r+3) % 12, (r+7) % 12}
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def detect_key(pm):
+    """Krumhansl-Schmuckler key finding over full note content. Returns (tonic_pc, mode)."""
+    pcd = np.zeros(12)
+    for inst in pm.instruments:
+        if inst.is_drum:
+            continue
+        for n in inst.notes:
+            pcd[n.pitch % 12] += n.end - n.start
+    if pcd.sum() == 0:
+        return 0, "major"
+    best, best_score = (0, "major"), -2
+    for tonic in range(12):
+        for mode, prof in (("major", MAJOR_PROFILE), ("minor", MINOR_PROFILE)):
+            rolled = np.roll(prof, tonic)
+            score = np.corrcoef(pcd, rolled)[0, 1]
+            if score > best_score:
+                best_score, best = score, (tonic, mode)
+    return best
+
+
+def pick_melody_track(pm, override=None):
+    cands = []
+    for i, inst in enumerate(pm.instruments):
+        if inst.is_drum or len(inst.notes) < 8:
+            continue
+        pitches = [n.pitch for n in inst.notes]
+        cands.append((i, np.mean(pitches), len(inst.notes)))
+    if override is not None:
+        return pm.instruments[override]
+    if not cands:
+        return None
+    # highest mean pitch among tracks with enough notes = usual topline heuristic
+    cands.sort(key=lambda c: (-c[1], -c[2]))
+    return pm.instruments[cands[0][0]]
+
+
+def melody_metrics(inst):
+    notes = sorted(inst.notes, key=lambda n: (n.start, n.pitch))
+    # monophonic reduction: keep highest note at each onset cluster
+    mono, last_t = [], -1
+    for n in notes:
+        if mono and abs(n.start - last_t) < 0.03:
+            if n.pitch > mono[-1].pitch:
+                mono[-1] = n
+        else:
+            mono.append(n)
+            last_t = n.start
+    pitches = np.array([n.pitch for n in mono])
+    onsets = np.array([n.start for n in mono])
+    ivs = np.diff(pitches)
+    absiv = np.abs(ivs)
+    out = {
+        "n_melody_notes": len(mono),
+        "pct_stepwise_or_repeat": float(np.mean(absiv <= 2)) if len(ivs) else 0,
+        "pct_repeated_notes": float(np.mean(absiv == 0)) if len(ivs) else 0,
+        "pitch_range_semitones": int(pitches.max() - pitches.min()) if len(pitches) else 0,
+        "mean_abs_interval": float(absiv.mean()) if len(ivs) else 0,
+        "leap_anomaly_count": int(np.sum(absiv >= 5)),
+    }
+    # arch score: split melody into phrases at gaps > 1s; for each phrase,
+    # +1 if first half net-rises and second half net-falls (arch), -1 if inverse.
+    phrase_scores, start = [], 0
+    gaps = np.where(np.diff(onsets) > 1.0)[0]
+    bounds = list(gaps + 1) + [len(mono)]
+    for b in bounds:
+        seg = pitches[start:b]
+        if len(seg) >= 4:
+            mid = len(seg) // 2
+            rise = seg[mid] - seg[0]
+            fall = seg[-1] - seg[mid]
+            if rise > 0 and fall < 0:
+                phrase_scores.append(1)
+            elif rise < 0 and fall > 0:
+                phrase_scores.append(-1)
+            else:
+                phrase_scores.append(0)
+        start = b
+    out["arch_score"] = float(np.mean(phrase_scores)) if phrase_scores else 0.0
+    return out, mono
+
+
+def syncopation_index(pm, mono):
+    """Normalized LHL-flavored syncopation: metrical weight template per 16th
+    position in 4/4; a syncopation event = onset on weak position not followed
+    by an onset on the next stronger position. Index = weighted events / onsets."""
+    beats = pm.get_beats()
+    if len(beats) < 3 or not mono:
+        return 0.0
+    # metrical weights for 16 sixteenth positions in a bar
+    W = [4,0,1,0, 2,0,1,0, 3,0,1,0, 2,0,1,0]
+    beat_len = np.median(np.diff(beats))
+    six = beat_len / 4.0
+    t0 = beats[0]
+    grid_pos = set()
+    events = 0.0
+    onset_set = set()
+    for n in mono:
+        pos = int(round((n.start - t0) / six))
+        onset_set.add(pos)
+    for pos in onset_set:
+        w = W[pos % 16]
+        # find next position with strictly greater weight
+        nxt = pos + 1
+        for k in range(1, 17):
+            if W[(pos + k) % 16] > w:
+                nxt = pos + k
+                break
+        if nxt not in onset_set and w < 4:
+            events += (4 - w) / 4.0
+    return float(events / max(len(onset_set), 1))
+
+
+def chord_metrics(pm, tonic, mode):
+    """Estimate one chord per bar by triad-template match, map to roman
+    numeral relative to detected key, compute surprise vs CHORD_PRIOR."""
+    downbeats = pm.get_downbeats()
+    if len(downbeats) < 2:
+        return {"mean_chord_surprise": 0, "n_unique_chords": 0,
+                "chromatic_chord_share": 0}, []
+    labels = []
+    for i in range(len(downbeats) - 1):
+        s, e = downbeats[i], downbeats[i + 1]
+        pcw = np.zeros(12)
+        for inst in pm.instruments:
+            if inst.is_drum:
+                continue
+            for n in inst.notes:
+                ov = min(n.end, e) - max(n.start, s)
+                if ov > 0:
+                    pcw[n.pitch % 12] += ov
+        if pcw.sum() == 0:
+            continue
+        best, best_s = None, -1
+        for (root, qual), tpl in TRIAD_TEMPLATES.items():
+            sscore = sum(pcw[p] for p in tpl) - 0.3 * sum(
+                pcw[p] for p in range(12) if p not in tpl)
+            if sscore > best_s:
+                best_s, best = sscore, (root, qual)
+        root, qual = best
+        deg = (root - tonic) % 12
+        rn_map_maj = {0: "I", 2: "ii", 4: "iii", 5: "IV", 7: "V", 9: "vi",
+                      10: "bVII", 3: "bIII", 8: "bVI", 1: "other", 6: "other", 11: "VII"}
+        rn = rn_map_maj.get(deg, "other")
+        # adjust for quality mismatches (e.g. minor iv, major II)
+        if rn == "IV" and qual == "min":
+            rn = "iv"
+        if rn == "ii" and qual == "maj":
+            rn = "II"
+        if rn == "V" and qual == "min":
+            rn = "v"
+        if rn == "I" and qual == "min":
+            rn = "i"
+        if rn == "iii" and qual == "maj":
+            rn = "III"
+        labels.append(rn)
+    if not labels:
+        return {"mean_chord_surprise": 0, "n_unique_chords": 0,
+                "chromatic_chord_share": 0}, []
+    surprises = [-math.log2(CHORD_PRIOR.get(l, CHORD_PRIOR["other"])) for l in labels]
+    chromatic = [l for l in labels if l not in DIATONIC_MAJOR]
+    return {
+        "mean_chord_surprise": float(np.mean(surprises)),
+        "n_unique_chords": len(set(labels)),
+        "chromatic_chord_share": len(chromatic) / len(labels),
+    }, labels
+
+
+def hook_metrics(mono, duration):
+    """Hook proxy: most frequent melodic n-gram (interval+quantized-rhythm
+    shape, n=5). Returns first-occurrence time and occurrence count."""
+    if len(mono) < 8:
+        return {"time_to_first_hook_s": duration, "hook_occurrences": 0}
+    ivs = [mono[i + 1].pitch - mono[i].pitch for i in range(len(mono) - 1)]
+    iois = [round((mono[i + 1].start - mono[i].start) * 4) / 4
+            for i in range(len(mono) - 1)]
+    n = 5
+    grams = defaultdict(list)
+    for i in range(len(ivs) - n + 1):
+        key = tuple(zip(ivs[i:i + n], iois[i:i + n]))
+        grams[key].append(mono[i].start)
+    if not grams:
+        return {"time_to_first_hook_s": duration, "hook_occurrences": 0}
+    # best gram: most occurrences, ties broken by earliest appearance;
+    # de-overlap occurrences spaced < 2s apart
+    def dedup(times):
+        out = []
+        for t in sorted(times):
+            if not out or t - out[-1] >= 2.0:
+                out.append(t)
+        return out
+    best = max(grams.items(), key=lambda kv: (len(dedup(kv[1])), -min(kv[1])))
+    occ = dedup(best[1])
+    return {"time_to_first_hook_s": float(occ[0]), "hook_occurrences": len(occ)}
+
+
+def score_metric(name, value):
+    lo, hi = TARGETS[name]
+    if lo <= value <= hi:
+        return 1.0
+    span = hi - lo if hi > lo else 1.0
+    dist = (lo - value) if value < lo else (value - hi)
+    return max(0.0, 1.0 - dist / span)
+
+
+# ---------------------------------------------------------------------------
+def analyze(path, melody_track=None):
+    pm = pretty_midi.PrettyMIDI(path)
+    duration = pm.get_end_time()
+    tonic, mode = detect_key(pm)
+    mel_inst = pick_melody_track(pm, melody_track)
+    if mel_inst is None:
+        raise SystemExit("No suitable melody track found (need a non-drum track with >=8 notes).")
+
+    m, mono = melody_metrics(mel_inst)
+    tempi = pm.get_tempo_changes()[1]
+    r = {
+        "syncopation_index": syncopation_index(pm, mono),
+        "tempo_bpm": float(np.median(tempi)) if len(tempi) else 0,
+        "onset_density": len(mono) / duration if duration else 0,
+    }
+    h, chord_labels = chord_metrics(pm, tonic, mode)
+    s = hook_metrics(mono, duration)
+    s["duration_s"] = duration
+
+    metrics = {**m, **r, **h, **s}
+    scores = {k: score_metric(k, metrics[k]) for k in TARGETS}
+    composite = sum(WEIGHTS[k] * scores[k] for k in WEIGHTS)
+
+    return {
+        "file": path,
+        "detected_key": f"{pretty_midi.note_number_to_name(tonic + 60)[:-1]} {mode}",
+        "melody_track": mel_inst.name or f"program {mel_inst.program}",
+        "chord_sequence": chord_labels,
+        "metrics": metrics,
+        "scores": scores,
+        "composite_score": round(composite, 3),
+    }
+
+
+def report(res):
+    print(f"\n=== {res['file']} ===")
+    print(f"Key: {res['detected_key']}   Melody track: {res['melody_track']}")
+    print(f"Chords (per bar): {' '.join(res['chord_sequence'][:16])}"
+          + (" ..." if len(res['chord_sequence']) > 16 else ""))
+    print(f"\n{'metric':26} {'value':>10} {'target':>14} {'score':>6}")
+    print("-" * 60)
+    for k in TARGETS:
+        v = res["metrics"][k]
+        lo, hi = TARGETS[k]
+        vs = f"{v:.2f}" if isinstance(v, float) else str(v)
+        flag = "" if res["scores"][k] >= 0.999 else ("  <- LOW" if v < lo else "  <- HIGH")
+        print(f"{k:26} {vs:>10} {f'{lo}-{hi}':>14} {res['scores'][k]:>6.2f}{flag}")
+    print("-" * 60)
+    print(f"COMPOSITE SCORE: {res['composite_score']}  (1.0 = all metrics in target range)")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("midi", nargs="+")
+    ap.add_argument("--melody-track", type=int, default=None)
+    ap.add_argument("--json", default=None)
+    args = ap.parse_args()
+    results = []
+    for f in args.midi:
+        res = analyze(f, args.melody_track)
+        report(res)
+        results.append(res)
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump(results, fh, indent=2)
+        print(f"\nJSON written to {args.json}")

@@ -1,6 +1,6 @@
 title,artist,year,tempo_bpm,duration_s,mode,confidence,notes
 Birds of a Feather,Billie Eilish,2024,105,210,major,high,verified (multiple BPM databases + Wikipedia)
-Espresso,Sabrina Carpenter,2024,104,175,,medium,widely listed 104 BPM
+Espresso,Sabrina Carpenter,2024,104,175,minor,high,widely listed 104 BPM; mode from theorytab
 A Bar Song (Tipsy),Shaboozey,2024,81,171,major,medium,
 Not Like Us,Kendrick Lamar,2024,101,274,minor,medium,
 Good Luck Babe!,Chappell Roan,2024,116,218,major,medium,
@@ -9,17 +9,17 @@ Please Please Please,Sabrina Carpenter,2024,107,186,major,medium,
 Taste,Sabrina Carpenter,2024,113,157,major,medium,
 Fortnight,Taylor Swift,2024,,228,,low,fill from Tunebat/SongBPM
 Die with a Smile,Lady Gaga & Bruno Mars,2024,,251,,low,6/8 feel; half/double-time ambiguity
-Lose Control,Teddy Swims,2023,,210,,low,6/8 feel; listings disagree (80 vs 160)
+Lose Control,Teddy Swims,2023,160,210,minor,high,"6/8 feel; listings disagree (80 vs 160); theorytab sections consistently ~160-161bpm F# minor, supports the 160 reading; theorytab"
 Greedy,Tate McRae,2023,111,131,minor,medium,
 Vampire,Olivia Rodrigo,2023,138,219,major,medium,tempo accelerates
 Cruel Summer,Taylor Swift,2019,170,178,major,medium,streaming-era revival hit
-Paint the Town Red,Doja Cat,2023,100,231,,medium,
+Paint the Town Red,Doja Cat,2023,100,231,dorian,high,"mode from theorytab (G dorian, consistent across all 4 sections); theorytab"
 Seven,Jung Kook,2023,125,184,major,medium,
 Lovin On Me,Jack Harlow,2023,105,138,,medium,
 Snooze,SZA,2023,,202,,low,
 Luther,Kendrick Lamar & SZA,2024,,177,,low,
-Ordinary,Alex Warren,2025,,186,,low,
-Manchild,Sabrina Carpenter,2025,,213,,low,
-Golden,HUNTR/X,2025,,194,,low,
+Ordinary,Alex Warren,2025,112,186,major,high,tempo/mode from theorytab (consistent 112bpm D major across sections); theorytab
+Manchild,Sabrina Carpenter,2025,123,213,major,high,tempo/mode from theorytab (consistent 123bpm G major across sections); theorytab
+Golden,HUNTR/X,2025,123,194,major,high,"tempo/mode from theorytab (123bpm G major across 5/6 sections, one section 120); theorytab"
 Beautiful People,Benson Boone,2025,,,,low,placeholder - fill all fields
-Apt.,ROSE & Bruno Mars,2024,,169,,low,
+Apt.,ROSE & Bruno Mars,2024,149,169,minor,high,"tempo/mode from theorytab (149-150bpm across sections; mode mixed C minor/Eb major/C dorian across sections, minor used as dominant reading); theorytab"

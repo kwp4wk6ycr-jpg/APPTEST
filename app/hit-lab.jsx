@@ -1,21 +1,24 @@
 import React, { useState, useRef, useCallback } from "react";
 
 // ============================================================
-// TARGETS — literature-derived (targets_v4.py, corpus purged)
+// TARGETS — corpus-calibrated (targets_v5.py, 8-song Hooktheory-Theorytab
+// corpus, n=8, [min,max] ranges — see reports/targets_v5_diff.md for
+// per-metric confidence; tempo/density/hookLag/hookOcc/duration kept at
+// v4 literature/csv values, see targets_v5.py header for why)
 // ============================================================
 const TARGETS = {
-  pct_stepwise: { lo: 0.75, hi: 0.92, label: "Stepwise / repeat motion", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
-  pct_repeat: { lo: 0.15, hi: 0.45, label: "Repeated notes", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
-  range: { lo: 7, hi: 14, label: "Pitch range", unit: "st", fmt: v => v.toFixed(0) + " st" },
-  meanIv: { lo: 1.2, hi: 2.6, label: "Mean interval size", unit: "st", fmt: v => v.toFixed(2) + " st" },
-  leaps: { lo: 1, hi: 4, label: "Signature leaps (>=5st)", unit: "", fmt: v => v.toFixed(0) },
-  arch: { lo: 0.3, hi: 1.0, label: "Arch contour score", unit: "", fmt: v => v.toFixed(2) },
-  sync: { lo: 0.15, hi: 0.45, label: "Syncopation index", unit: "", fmt: v => v.toFixed(2) },
+  pct_stepwise: { lo: 0.57, hi: 0.86, label: "Stepwise / repeat motion", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
+  pct_repeat: { lo: 0.23, hi: 0.50, label: "Repeated notes", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
+  range: { lo: 14, hi: 19, label: "Pitch range", unit: "st", fmt: v => v.toFixed(0) + " st" },
+  meanIv: { lo: 1.40, hi: 2.41, label: "Mean interval size", unit: "st", fmt: v => v.toFixed(2) + " st" },
+  leaps: { lo: 21, hi: 83, label: "Signature leaps (>=5st)", unit: "", fmt: v => v.toFixed(0) },
+  arch: { lo: -0.13, hi: 0.27, label: "Arch contour score", unit: "", fmt: v => v.toFixed(2) },
+  sync: { lo: 0.22, hi: 0.48, label: "Syncopation index", unit: "", fmt: v => v.toFixed(2) },
   tempo: { lo: 99, hi: 122, label: "Tempo", unit: "BPM", fmt: v => v.toFixed(0) + " bpm" },
   density: { lo: 1.5, hi: 5.0, label: "Melody density", unit: "/s", fmt: v => v.toFixed(2) + "/s" },
-  surprise: { lo: 2.2, hi: 4.5, label: "Chord surprise", unit: "bits", fmt: v => v.toFixed(2) + " b" },
-  chords: { lo: 3, hi: 6, label: "Unique chords", unit: "", fmt: v => v.toFixed(0) },
-  chromatic: { lo: 0.02, hi: 0.25, label: "Chromatic share", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
+  surprise: { lo: 2.42, hi: 6.10, label: "Chord surprise", unit: "bits", fmt: v => v.toFixed(2) + " b" },
+  chords: { lo: 2, hi: 6, label: "Unique chords", unit: "", fmt: v => v.toFixed(0) },
+  chromatic: { lo: 0.00, hi: 1.00, label: "Chromatic share", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
   hookLag: { lo: 0, hi: 15, label: "Time to first hook", unit: "s", fmt: v => v.toFixed(1) + "s" },
   hookOcc: { lo: 3, hi: 99, label: "Hook occurrences", unit: "", fmt: v => v.toFixed(0) },
   duration: { lo: 150, hi: 220, label: "Duration", unit: "s", fmt: v => (v / 60).toFixed(0) + ":" + String(Math.round(v % 60)).padStart(2, "0") },

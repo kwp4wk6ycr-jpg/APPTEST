@@ -1,0 +1,29 @@
+[
+  {
+    "name": "I Had Some Help",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Verse__JkmZAPAzboq.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 15.0,
+    "local_end_beat": 33,
+    "n_melody_notes": 37,
+    "tempo_bpm": 128
+  },
+  {
+    "name": "I Had Some Help",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Pre-Chorus__AaoGVqVdlxe.json",
+    "start_beat_global_s": 16.875,
+    "end_beat_global_s": 31.875,
+    "local_end_beat": 33,
+    "n_melody_notes": 33,
+    "tempo_bpm": 128
+  },
+  {
+    "name": "I Had Some Help",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/post-malone-morgan-wallen__i-had-some-help__Chorus__Abm_PqMQgak.json",
+    "start_beat_global_s": 33.75,
+    "end_beat_global_s": 50.625,
+    "local_end_beat": 37,
+    "n_melody_notes": 62,
+    "tempo_bpm": 128
+  }
+]

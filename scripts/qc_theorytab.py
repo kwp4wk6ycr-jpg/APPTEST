@@ -118,14 +118,22 @@ def section_coverage_gate(section_rows, sections_meta, melody_inst):
     return ("pass" if ok else "fail"), reason
 
 
-def melody_sanity_gate(melody_inst, tab_bpm, total_beats_est):
+def musical_seconds(sections_meta):
+    """Sum of per-section durations (start->end), EXCLUDING the 1-bar silence
+    gaps hookpad_to_midi.py inserts between sections. Using wall-clock span
+    across the whole concatenated track would dilute density with silence and
+    unfairly fail/flag songs that are just multi-section."""
+    return sum(sm["end_beat_global_s"] - sm["start_beat_global_s"] for sm in sections_meta)
+
+
+def melody_sanity_gate(melody_inst, tab_bpm, sections_meta):
     notes = sorted(melody_inst.notes, key=lambda n: n.start)
     n = len(notes)
     if n == 0:
         return "fail", "no melody notes", {}
     pitches = [nn.pitch for nn in notes]
     prange = max(pitches) - min(pitches)
-    total_s = notes[-1].end - notes[0].start
+    total_s = musical_seconds(sections_meta)
     density = n / total_s if total_s > 0 else 0
     reasons = []
     ok = True
@@ -153,7 +161,7 @@ def voice_plausibility_gate(melody_inst):
     return flagged, frac
 
 
-def cross_validation_gate(melody_inst, tab_bpm, page_stat):
+def cross_validation_gate(melody_inst, tab_bpm, page_stat, sections_meta):
     if not page_stat:
         return False, "no pagestats entry"
     mr = page_stat.get("melody_range")
@@ -182,7 +190,7 @@ def cross_validation_gate(melody_inst, tab_bpm, page_stat):
     if bpn and bpn > 0 and tab_bpm:
         # beats_per_note -> notes/sec = 1/(beats_per_note * (60/bpm)) = bpm/(60*beats_per_note)
         page_density = tab_bpm / (60.0 * bpn)
-        total_s = notes[-1].end - notes[0].start
+        total_s = musical_seconds(sections_meta)
         computed_density = len(notes) / total_s if total_s > 0 else 0
         if page_density > 0:
             diff = abs(computed_density - page_density) / page_density
@@ -237,7 +245,7 @@ def main():
         sec_status, sec_reason = section_coverage_gate(rows, sections_meta, melody_inst)
 
         # --- melody sanity gate ---
-        sanity_status, sanity_reason, sanity_detail = melody_sanity_gate(melody_inst, tab_bpm, None)
+        sanity_status, sanity_reason, sanity_detail = melody_sanity_gate(melody_inst, tab_bpm, sections_meta)
 
         # --- voice plausibility (soft) ---
         voice_flag, voice_frac = voice_plausibility_gate(melody_inst)
@@ -245,7 +253,7 @@ def main():
         # --- cross-validation (soft) ---
         page_key = f"{artist_slug}/{song_slug}"
         page_stat = pagestats.get(page_key)
-        xval_flag, xval_msg = cross_validation_gate(melody_inst, tab_bpm, page_stat)
+        xval_flag, xval_msg = cross_validation_gate(melody_inst, tab_bpm, page_stat, sections_meta)
 
         # --- trust gate (soft, re-fetch) ---
         song_row = next((r for r in csv.DictReader(open(SONGLIST)) if r["title"] == song and r["artist"] == artist), None)

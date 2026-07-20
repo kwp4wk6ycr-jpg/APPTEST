@@ -1,0 +1,222 @@
+[
+  {
+    "section": "Lose Control",
+    "beat": 1,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 0.0,
+    "end_s": 4.472
+  },
+  {
+    "section": "Lose Control",
+    "beat": 13,
+    "roman": "III",
+    "type": 5,
+    "root_degree": 3,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 4.472,
+    "end_s": 8.944
+  },
+  {
+    "section": "Lose Control",
+    "beat": 25,
+    "roman": "VI",
+    "type": 5,
+    "root_degree": 6,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 8.944,
+    "end_s": 13.416
+  },
+  {
+    "section": "Lose Control",
+    "beat": 37,
+    "roman": "v",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 13.416,
+    "end_s": 15.652
+  },
+  {
+    "section": "Lose Control",
+    "beat": 43,
+    "roman": "v (borrowed:major)",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "major",
+    "applied": 0,
+    "start_s": 15.652,
+    "end_s": 17.888
+  },
+  {
+    "section": "Lose Control",
+    "beat": 49,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 17.888,
+    "end_s": 22.36
+  },
+  {
+    "section": "Lose Control",
+    "beat": 61,
+    "roman": "III",
+    "type": 5,
+    "root_degree": 3,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 22.36,
+    "end_s": 26.832
+  },
+  {
+    "section": "Lose Control",
+    "beat": 73,
+    "roman": "VI",
+    "type": 5,
+    "root_degree": 6,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 26.832,
+    "end_s": 31.304
+  },
+  {
+    "section": "Lose Control",
+    "beat": 85,
+    "roman": "v",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 31.304,
+    "end_s": 33.54
+  },
+  {
+    "section": "Lose Control",
+    "beat": 91,
+    "roman": "v (borrowed:major)",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "major",
+    "applied": 0,
+    "start_s": 33.54,
+    "end_s": 35.776
+  },
+  {
+    "section": "Lose Control",
+    "beat": 1,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 38.012,
+    "end_s": 42.512
+  },
+  {
+    "section": "Lose Control",
+    "beat": 13,
+    "roman": "III",
+    "type": 5,
+    "root_degree": 3,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 42.512,
+    "end_s": 47.012
+  },
+  {
+    "section": "Lose Control",
+    "beat": 25,
+    "roman": "VI",
+    "type": 5,
+    "root_degree": 6,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 47.012,
+    "end_s": 51.512
+  },
+  {
+    "section": "Lose Control",
+    "beat": 37,
+    "roman": "v",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 51.512,
+    "end_s": 53.762
+  },
+  {
+    "section": "Lose Control",
+    "beat": 43,
+    "roman": "v (borrowed:major)",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "major",
+    "applied": 0,
+    "start_s": 53.762,
+    "end_s": 56.012
+  },
+  {
+    "section": "Lose Control",
+    "beat": 49,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 56.012,
+    "end_s": 60.512
+  },
+  {
+    "section": "Lose Control",
+    "beat": 61,
+    "roman": "III",
+    "type": 5,
+    "root_degree": 3,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 60.512,
+    "end_s": 65.012
+  },
+  {
+    "section": "Lose Control",
+    "beat": 73,
+    "roman": "VI",
+    "type": 5,
+    "root_degree": 6,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 65.012,
+    "end_s": 69.512
+  },
+  {
+    "section": "Lose Control",
+    "beat": 85,
+    "roman": "v",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 69.512,
+    "end_s": 71.762
+  },
+  {
+    "section": "Lose Control",
+    "beat": 91,
+    "roman": "v (borrowed:major)",
+    "type": 5,
+    "root_degree": 5,
+    "borrowed": "major",
+    "applied": 0,
+    "start_s": 71.762,
+    "end_s": 74.012
+  }
+]

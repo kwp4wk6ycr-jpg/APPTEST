@@ -1,0 +1,29 @@
+[
+  {
+    "name": "A Bar Song",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/shaboozey__a-bar-song-tipsy__Verse__veoYXXkPaxd.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 25.185,
+    "local_end_beat": 69,
+    "n_melody_notes": 59,
+    "tempo_bpm": 162
+  },
+  {
+    "name": "A Bar Song",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/shaboozey__a-bar-song-tipsy__Pre-Chorus__ROmNOO_KpgN.json",
+    "start_beat_global_s": 26.667,
+    "end_beat_global_s": 38.519,
+    "local_end_beat": 33,
+    "n_melody_notes": 44,
+    "tempo_bpm": 162
+  },
+  {
+    "name": "A Bar Song",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/shaboozey__a-bar-song-tipsy__Chorus__jDgX__eKNmK.json",
+    "start_beat_global_s": 40.0,
+    "end_beat_global_s": 51.779,
+    "local_end_beat": 33,
+    "n_melody_notes": 43,
+    "tempo_bpm": 163
+  }
+]

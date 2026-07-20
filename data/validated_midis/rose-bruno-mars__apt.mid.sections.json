@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Apt (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/rose-bruno-mars__apt__Verse__YAg-QQDLJgl.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 12.886,
+    "local_end_beat": 33,
+    "n_melody_notes": 43,
+    "tempo_bpm": 149
+  },
+  {
+    "name": "Apt (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/rose-bruno-mars__apt__Pre-Chorus__DpgvekKLmad.json",
+    "start_beat_global_s": 14.497,
+    "end_beat_global_s": 27.297,
+    "local_end_beat": 33,
+    "n_melody_notes": 41,
+    "tempo_bpm": 150
+  },
+  {
+    "name": "Apt (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/rose-bruno-mars__apt__Chorus__bWgMWWJNjol.json",
+    "start_beat_global_s": 28.897,
+    "end_beat_global_s": 41.783,
+    "local_end_beat": 33,
+    "n_melody_notes": 40,
+    "tempo_bpm": 149
+  },
+  {
+    "name": "Apt (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/rose-bruno-mars__apt__Bridge__nvgyvYkY-xk.json",
+    "start_beat_global_s": 43.393,
+    "end_beat_global_s": 81.793,
+    "local_end_beat": 97,
+    "n_melody_notes": 61,
+    "tempo_bpm": 150
+  },
+  {
+    "name": "Apt (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/rose-bruno-mars__apt__Outro__ROmNOOyPQgN.json",
+    "start_beat_global_s": 83.393,
+    "end_beat_global_s": 109.165,
+    "local_end_beat": 65,
+    "n_melody_notes": 40,
+    "tempo_bpm": 149
+  }
+]

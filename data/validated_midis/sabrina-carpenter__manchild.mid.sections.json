@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Manchild",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__manchild__Verse__ANmpJEOLbxy.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 17.561,
+    "local_end_beat": 37,
+    "n_melody_notes": 54,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Manchild",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__manchild__Chorus__RzojMEjJMxD.json",
+    "start_beat_global_s": 19.512,
+    "end_beat_global_s": 52.683,
+    "local_end_beat": 69,
+    "n_melody_notes": 78,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Manchild",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__manchild__Bridge__WeglKWNqKmr.json",
+    "start_beat_global_s": 54.634,
+    "end_beat_global_s": 87.805,
+    "local_end_beat": 69,
+    "n_melody_notes": 68,
+    "tempo_bpm": 123
+  }
+]

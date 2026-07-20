@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Paint The Town Red",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/doja-cat__paint-the-town-red__Intro__bWgMnGlkxlX.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 19.2,
+    "local_end_beat": 33,
+    "n_melody_notes": 43,
+    "tempo_bpm": 100
+  },
+  {
+    "name": "Paint The Town Red",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/doja-cat__paint-the-town-red__Verse__ZOxVRVRMxdq.json",
+    "start_beat_global_s": 21.6,
+    "end_beat_global_s": 60.0,
+    "local_end_beat": 65,
+    "n_melody_notes": 150,
+    "tempo_bpm": 100
+  },
+  {
+    "name": "Paint The Town Red",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/doja-cat__paint-the-town-red__Chorus__d_gwzZzrmGV.json",
+    "start_beat_global_s": 62.4,
+    "end_beat_global_s": 81.6,
+    "local_end_beat": 33,
+    "n_melody_notes": 60,
+    "tempo_bpm": 100
+  },
+  {
+    "name": "Paint The Town Red",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/doja-cat__paint-the-town-red__Chorus-Lead-Out__JkmZzKZ_mqn.json",
+    "start_beat_global_s": 84.0,
+    "end_beat_global_s": 103.2,
+    "local_end_beat": 33,
+    "n_melody_notes": 66,
+    "tempo_bpm": 100
+  }
+]

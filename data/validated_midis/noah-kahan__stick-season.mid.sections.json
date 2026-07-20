@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Stick Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/noah-kahan__stick-season__Verse__jDgXbNWLoKl.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 35.789,
+    "local_end_beat": 69,
+    "n_melody_notes": 124,
+    "tempo_bpm": 114
+  },
+  {
+    "name": "Stick Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/noah-kahan__stick-season__Chorus__kwxARnzroKG.json",
+    "start_beat_global_s": 37.895,
+    "end_beat_global_s": 74.505,
+    "local_end_beat": 73,
+    "n_melody_notes": 105,
+    "tempo_bpm": 118
+  }
+]

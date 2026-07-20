@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Houdini",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__houdini__Verse__jDgXYKenxKl.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 16.41,
+    "local_end_beat": 33,
+    "n_melody_notes": 42,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Houdini",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__houdini__Chorus__bWgMRqrkxlX.json",
+    "start_beat_global_s": 18.462,
+    "end_beat_global_s": 51.282,
+    "local_end_beat": 65,
+    "n_melody_notes": 93,
+    "tempo_bpm": 117
+  }
+]

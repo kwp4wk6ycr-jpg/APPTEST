@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Lose Control",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/teddy-swims__lose-control__Verse__Abm_R_NDoak.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 35.776,
+    "local_end_beat": 97,
+    "n_melody_notes": 96,
+    "tempo_bpm": 161
+  },
+  {
+    "name": "Lose Control",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/teddy-swims__lose-control__Chorus__RPxebwDeob_.json",
+    "start_beat_global_s": 38.012,
+    "end_beat_global_s": 74.012,
+    "local_end_beat": 97,
+    "n_melody_notes": 72,
+    "tempo_bpm": 160
+  }
+]

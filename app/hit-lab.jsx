@@ -47,6 +47,14 @@ const VERSE_LOOPS = [
   ["vi", "IV", "I", "bVII"], ["vi", "bVI", "I", "bVII"], ["ii", "IV", "I", "V"],
   ["I", "V", "ii", "IV"], ["vi", "ii", "IV", "V"], ["I", "bVII", "IV", "I"],
 ];
+// pre-chorus and bridge loops -- previously hardcoded to one fixed
+// progression each regardless of seed (see generateCandidate()).
+const PRE_LOOPS = [
+  ["IV", "IV", "V", "V"], ["ii", "ii", "V", "V"], ["vi", "IV", "V", "V"],
+];
+const BRIDGE_LOOPS = [
+  ["iv", "bVII", "I", "V"], ["vi", "bVI", "bVII", "V"], ["ii", "iv", "I", "V"],
+];
 
 function seededRandom(seed) {
   let s = seed;
@@ -67,15 +75,21 @@ function generateCandidate(rng, tempo) {
   const root = ROOTS[Math.floor(rng() * ROOTS.length)];
   const chorusLoop = CHORD_LOOPS[Math.floor(rng() * CHORD_LOOPS.length)];
   const verseLoop = VERSE_LOOPS[Math.floor(rng() * VERSE_LOOPS.length)];
+  // pre/bridge loops were hardcoded (every candidate used the identical
+  // ["IV","IV","V","V"] pre-chorus and ["iv","bVII","I","V"] bridge,
+  // regardless of seed) -- same sameness bug as the fixed root/hookAnchor
+  // above, one layer over. Now picked from small pools like chorus/verse.
+  const preLoop = PRE_LOOPS[Math.floor(rng() * PRE_LOOPS.length)];
+  const bridgeLoop = BRIDGE_LOOPS[Math.floor(rng() * BRIDGE_LOOPS.length)];
   const sections = [
     { name: "chorus_open", bars: 8, loop: chorusLoop, isHook: true },
     { name: "verse1", bars: 8, loop: verseLoop, isHook: false },
-    { name: "pre1", bars: 4, loop: ["IV", "IV", "V", "V"], isHook: false },
+    { name: "pre1", bars: 4, loop: preLoop, isHook: false },
     { name: "chorus1", bars: 8, loop: chorusLoop, isHook: true },
     { name: "verse2", bars: 8, loop: verseLoop, isHook: false },
-    { name: "pre2", bars: 4, loop: ["IV", "IV", "V", "V"], isHook: false },
+    { name: "pre2", bars: 4, loop: preLoop, isHook: false },
     { name: "chorus2", bars: 8, loop: chorusLoop, isHook: true },
-    { name: "bridge", bars: 8, loop: ["iv", "bVII", "I", "V"], isHook: false },
+    { name: "bridge", bars: 8, loop: bridgeLoop, isHook: false },
     { name: "chorus3", bars: 8, loop: chorusLoop, isHook: true },
   ];
 
@@ -121,6 +135,30 @@ function generateCandidate(rng, tempo) {
   }
   const versePhrase = verseDegs.map((d, i) => ({ pitch: degToPitch(d), beat: rhythmOffsets[i] * 0.9 }));
 
+  // pre-chorus and bridge previously had NO melody at all -- every
+  // generated candidate was instrumental (chords only) for those sections,
+  // regardless of seed, because the section-building loop below only ever
+  // wrote notes for isHook/verse sections. pre: rising build (tension into
+  // the chorus, mirrors scripts/compose_v6.py's PRE design intent).
+  let pdeg = hookAnchor - 3;
+  const preDegs = [pdeg];
+  for (let i = 1; i < hookLen; i++) {
+    pdeg += rng() < 0.8 ? 1 : 0;
+    preDegs.push(pdeg);
+  }
+  const prePhrase = preDegs.map((d, i) => ({ pitch: degToPitch(d), beat: rhythmOffsets[i] * 0.9 }));
+
+  // bridge: dips low then climbs back -- distinct color from hook/verse,
+  // mirrors compose_v6.py's BRIDGE dip-then-rise design intent.
+  let bdeg = -2;
+  const bridgeDegs = [bdeg];
+  for (let i = 1; i < hookLen; i++) {
+    if (i < hookLen * 0.4) bdeg -= rng() < 0.6 ? 1 : 0;
+    else bdeg += rng() < 0.7 ? 1 : 0;
+    bridgeDegs.push(bdeg);
+  }
+  const bridgePhrase = bridgeDegs.map((d, i) => ({ pitch: degToPitch(d), beat: rhythmOffsets[i] }));
+
   // build melody + chord events
   const melody = [], chords = [];
   let barI = 0;
@@ -130,8 +168,11 @@ function generateCandidate(rng, tempo) {
       const chordName = sec.loop[b % sec.loop.length];
       chords.push({ start: barStart, end: barStart + 4 * beatUnit, chord: chordName, section: sec.name });
     }
-    if (sec.isHook || sec.name.startsWith("verse")) {
-      const phrase = sec.isHook ? hookPhrase : versePhrase;
+    if (sec.isHook || sec.name.startsWith("verse") || sec.name.startsWith("pre") || sec.name === "bridge") {
+      const phrase = sec.isHook ? hookPhrase
+        : sec.name.startsWith("verse") ? versePhrase
+        : sec.name.startsWith("pre") ? prePhrase
+        : bridgePhrase;
       const repeats = Math.floor(sec.bars / 2);
       for (let r = 0; r < repeats; r++) {
         const t0 = (barI + r * 2) * 4 * beatUnit;

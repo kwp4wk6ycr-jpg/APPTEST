@@ -117,10 +117,26 @@ DIATONIC_MAJOR = {"I", "ii", "iii", "IV", "V", "vi"}
 MAJOR_PROFILE = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
 MINOR_PROFILE = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
 
+# (root, quality) -> pitch-class set. Includes 7th-chord qualities, not just
+# plain triads -- the corpus ground truth (data/validated_midis/*.chords.json)
+# is ~32% 7th-or-richer (e.g. "yes, and?" is entirely i7/iv7/v7), and
+# hookpad_to_midi.py genuinely renders those extension tones into the MIDI
+# (see build_chord_pitch_classes()). A triad-only template previously scored
+# every 7th tone as "chromatic leakage" (the -0.3 mismatch penalty below),
+# which both mislabeled quality in ambiguous cases and inflated
+# chromatic_chord_share for songs that were just using ordinary 7th chords,
+# not borrowed/chromatic harmony. QUALITY_BASE maps each extended quality to
+# the maj/min-ness used by chord_metrics()'s existing roman-numeral
+# quality-swap rules (e.g. iv vs IV) -- a dom7 has a major third so it swaps
+# like "maj", a min7 like "min".
 TRIAD_TEMPLATES = {}  # (root, quality) -> pitch-class set
+QUALITY_BASE = {"maj": "maj", "min": "min", "maj7": "maj", "min7": "min", "dom7": "maj"}
 for r in range(12):
     TRIAD_TEMPLATES[(r, "maj")] = {r, (r+4) % 12, (r+7) % 12}
     TRIAD_TEMPLATES[(r, "min")] = {r, (r+3) % 12, (r+7) % 12}
+    TRIAD_TEMPLATES[(r, "maj7")] = {r, (r+4) % 12, (r+7) % 12, (r+11) % 12}
+    TRIAD_TEMPLATES[(r, "min7")] = {r, (r+3) % 12, (r+7) % 12, (r+10) % 12}
+    TRIAD_TEMPLATES[(r, "dom7")] = {r, (r+4) % 12, (r+7) % 12, (r+10) % 12}
 
 
 # ---------------------------------------------------------------------------
@@ -168,12 +184,18 @@ def pick_melody_track(pm, override=None):
     return pm.instruments[cands[0][0]]
 
 
+MONO_ONSET_CLUSTER_S = 0.03  # onsets within this window are treated as "simultaneous"
+# for monophonic reduction -- below the ~10-20ms JND for onset asynchrony
+# perception (Rasch 1978), i.e. small enough to only merge genuinely-chorded
+# notes rather than two deliberately-separate fast melody notes.
+
+
 def melody_metrics(inst):
     notes = sorted(inst.notes, key=lambda n: (n.start, n.pitch))
     # monophonic reduction: keep highest note at each onset cluster
     mono, last_t = [], -1
     for n in notes:
-        if mono and abs(n.start - last_t) < 0.03:
+        if mono and abs(n.start - last_t) < MONO_ONSET_CLUSTER_S:
             if n.pitch > mono[-1].pitch:
                 mono[-1] = n
         else:
@@ -189,10 +211,32 @@ def melody_metrics(inst):
         "pct_repeated_notes": float(np.mean(absiv == 0)) if len(ivs) else 0,
         "pitch_range_semitones": int(pitches.max() - pitches.min()) if len(pitches) else 0,
         "mean_abs_interval": float(absiv.mean()) if len(ivs) else 0,
-        "leap_anomaly_count": int(np.sum(absiv >= 5)),
+        # DISTINCT leap sizes >= 5 semitones, not total leap occurrences.
+        # This project's founding thesis is "predictability x ONE calibrated
+        # deviation" -- a raw occurrence count (e.g. the same +5 leap
+        # repeated in every chorus) doesn't measure "how many distinct
+        # signature intervals does this melody use," which is what
+        # "anomaly" and the original (1,4)-range literature target meant.
+        # compose_v4/v5/v6.py's own extra_metrics() already used this
+        # distinct-count definition when hand-tuning against this metric
+        # (see compose_v6.py); hitmetrics.py itself had drifted to a raw
+        # count -- this reunifies the two into one definition.
+        "leap_anomaly_count": len(set(int(v) for v in absiv if v >= 5)),
     }
     # arch score: split melody into phrases at gaps > 1s; for each phrase,
-    # +1 if first half net-rises and second half net-falls (arch), -1 if inverse.
+    # +1 if first half net-rises and second half net-falls (arch), -1 if
+    # inverse (valley), 0 otherwise. Each half's trend is a least-squares
+    # slope over ALL notes in that half, not just its two endpoints -- the
+    # previous version compared only seg[0]/seg[mid]/seg[-1], so a genuine
+    # rise-dip-rise-fall (W-shaped) phrase could score identically to a
+    # smooth single arch as long as its first, middle, and last notes
+    # happened to land right. A regression slope is still a coarse
+    # two-segment view (it won't distinguish a clean arch from a W by
+    # SHAPE), but it correctly reflects the phrase's actual NET trend across
+    # every note in each half, not just three of them. ARCH_SLOPE_EPS
+    # treats near-flat halves as neutral rather than letting single-semitone
+    # noise flip the sign.
+    ARCH_SLOPE_EPS = 0.15  # semitones/note; below this, a half counts as flat
     phrase_scores, start = [], 0
     gaps = np.where(np.diff(onsets) > 1.0)[0]
     bounds = list(gaps + 1) + [len(mono)]
@@ -200,11 +244,12 @@ def melody_metrics(inst):
         seg = pitches[start:b]
         if len(seg) >= 4:
             mid = len(seg) // 2
-            rise = seg[mid] - seg[0]
-            fall = seg[-1] - seg[mid]
-            if rise > 0 and fall < 0:
+            first, second = seg[:mid], seg[mid:]
+            slope1 = np.polyfit(np.arange(len(first)), first, 1)[0] if len(first) >= 2 else (first[-1] - first[0])
+            slope2 = np.polyfit(np.arange(len(second)), second, 1)[0] if len(second) >= 2 else (second[-1] - second[0])
+            if slope1 > ARCH_SLOPE_EPS and slope2 < -ARCH_SLOPE_EPS:
                 phrase_scores.append(1)
-            elif rise < 0 and fall > 0:
+            elif slope1 < -ARCH_SLOPE_EPS and slope2 > ARCH_SLOPE_EPS:
                 phrase_scores.append(-1)
             else:
                 phrase_scores.append(0)
@@ -324,22 +369,78 @@ def drum_metrics(pm):
             "drum_syncopation_index": float(drum_syncopation_index)}
 
 
-def chord_metrics(pm, tonic, mode, prior=None):
-    """Estimate one chord per bar by triad-template match, map to roman
-    numeral relative to detected key, compute surprise vs CHORD_PRIOR (or
-    an externally supplied `prior` dict, e.g. loaded via --prior)."""
+CHORD_TEMPLATE_MISMATCH_PENALTY = 0.3  # per-pitch-class weight against a
+# candidate template for pitch-class content it does NOT explain -- keeps
+# a 3-note triad from beating a 4-note match on raw content alone while
+# still tolerant of incidental melody/passing tones bleeding into the
+# window (a hard 0 tolerance would make any melody note outside the chord
+# flip the match).
+
+
+def load_chord_ground_truth(midi_path):
+    """Look for a hookpad_to_midi.py `<midi_path>.chords.json` sidecar (the
+    exact chord ground truth Theorytab/Hookpad supplies -- root_degree,
+    type/extension, borrowed, timing -- that this project's corpus was built
+    from). Returns a list of (start_s, end_s) segment boundaries if found,
+    else None. Only the TIMING is used, not the sidecar's own `roman` labels
+    -- those are written relative to the song's own mode (e.g. "i7" in a
+    minor-key song), a different convention from chord_metrics()'s
+    mode-agnostic-major-relative roman numerals (see
+    data/chord_prior_2020s.json's _meta for why hitmetrics uses that
+    convention). Root/quality are still re-derived from the actual rendered
+    pitch content within each ground-truth-timed window, via the same
+    template match used when no sidecar exists -- this fixes the
+    one-chord-per-downbeat segmentation (a real chord change mid-bar was
+    previously invisible) without needing a second, parallel labeling path."""
+    path = midi_path + ".chords.json"
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    rows = data if isinstance(data, list) else data.get("chords", [])
+    segs = [(r["start_s"], r["end_s"]) for r in rows
+            if "start_s" in r and "end_s" in r and r["end_s"] > r["start_s"]]
+    return segs or None
+
+
+def chord_metrics(pm, tonic, mode, prior=None, segments=None):
+    """Identify chords by triad/7th-template match against pitch-class
+    content in each time segment, map to roman numeral relative to detected
+    key, compute surprise vs CHORD_PRIOR (or an externally supplied `prior`
+    dict, e.g. loaded via --prior).
+
+    `segments`: optional list of (start_s, end_s) windows to score one chord
+    per (e.g. from load_chord_ground_truth() -- real chord-change timing,
+    which is frequently sub-bar and was previously collapsed to one chord
+    per downbeat-to-downbeat bar regardless of how many chords actually
+    sounded in it). Defaults to one segment per bar (pm.get_downbeats())
+    when not supplied, e.g. for generated MIDI with no ground-truth sidecar."""
     prior = prior if prior is not None else CHORD_PRIOR
-    downbeats = pm.get_downbeats()
-    if len(downbeats) < 2:
-        return {"mean_chord_surprise": 0, "n_unique_chords": 0,
-                "chromatic_chord_share": 0}, []
+    if segments is None:
+        downbeats = pm.get_downbeats()
+        if len(downbeats) < 2:
+            return {"mean_chord_surprise": 0, "n_unique_chords": 0,
+                    "chromatic_chord_share": 0}, []
+        segments = list(zip(downbeats[:-1], downbeats[1:]))
+    # Prefer tracks actually named "chords"/"bass" (hookpad_to_midi.py and
+    # compose_v4/5/6.py both use this convention) over blending every
+    # non-drum instrument's pitch-class weight together. Same pattern as
+    # pick_melody_track()'s "trust the name" fix: an unrestricted blend lets
+    # melody notes that happen to land on a chord's 7th/9th (now scored,
+    # unpenalized, since TRIAD_TEMPLATES gained 7th-chord entries) outvote
+    # the actual chord tones in a long or busy bar, which previously showed
+    # up as spuriously "richer" chord detections purely from melody bleed.
+    # Falls back to all non-drum instruments for MIDI that doesn't use this
+    # naming convention (e.g. extract_pipeline.py output).
+    named = [i for i in pm.instruments if i.name in ("chords", "bass")]
+    chord_insts = named if named else [i for i in pm.instruments if not i.is_drum]
     labels = []
-    for i in range(len(downbeats) - 1):
-        s, e = downbeats[i], downbeats[i + 1]
+    for s, e in segments:
         pcw = np.zeros(12)
-        for inst in pm.instruments:
-            if inst.is_drum:
-                continue
+        for inst in chord_insts:
             for n in inst.notes:
                 ov = min(n.end, e) - max(n.start, s)
                 if ov > 0:
@@ -348,25 +449,26 @@ def chord_metrics(pm, tonic, mode, prior=None):
             continue
         best, best_s = None, -1
         for (root, qual), tpl in TRIAD_TEMPLATES.items():
-            sscore = sum(pcw[p] for p in tpl) - 0.3 * sum(
+            sscore = sum(pcw[p] for p in tpl) - CHORD_TEMPLATE_MISMATCH_PENALTY * sum(
                 pcw[p] for p in range(12) if p not in tpl)
             if sscore > best_s:
                 best_s, best = sscore, (root, qual)
         root, qual = best
+        qbase = QUALITY_BASE[qual]  # collapse maj7/dom7->maj, min7->min for the roman-letter rules below
         deg = (root - tonic) % 12
         rn_map_maj = {0: "I", 2: "ii", 4: "iii", 5: "IV", 7: "V", 9: "vi",
                       10: "bVII", 3: "bIII", 8: "bVI", 1: "other", 6: "other", 11: "VII"}
         rn = rn_map_maj.get(deg, "other")
         # adjust for quality mismatches (e.g. minor iv, major II)
-        if rn == "IV" and qual == "min":
+        if rn == "IV" and qbase == "min":
             rn = "iv"
-        if rn == "ii" and qual == "maj":
+        if rn == "ii" and qbase == "maj":
             rn = "II"
-        if rn == "V" and qual == "min":
+        if rn == "V" and qbase == "min":
             rn = "v"
-        if rn == "I" and qual == "min":
+        if rn == "I" and qbase == "min":
             rn = "i"
-        if rn == "iii" and qual == "maj":
+        if rn == "iii" and qbase == "maj":
             rn = "III"
         labels.append(rn)
     if not labels:
@@ -447,7 +549,8 @@ def analyze(path, melody_track=None, prior=None):
         "tempo_bpm": float(np.median(tempi)) if len(tempi) else 0,
         "onset_density": len(mono) / duration if duration else 0,
     }
-    h, chord_labels = chord_metrics(pm, tonic, mode, prior=prior)
+    chord_segments = load_chord_ground_truth(path)
+    h, chord_labels = chord_metrics(pm, tonic, mode, prior=prior, segments=chord_segments)
     s = hook_metrics(mono, duration)
     s["duration_s"] = duration
     d = drum_metrics(pm)

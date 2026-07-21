@@ -54,16 +54,31 @@ TARGETS = {
     "time_to_first_hook_s":    (0.0, 15.0),
     "hook_occurrences":        (3, 99),
     "duration_s":              (150, 200),     # 2:30 - 3:20
+    # drums -- LITERATURE/CONVENTION, NOT corpus-derived. Hooktheory has no
+    # drum data; these come from general pop/EDM production convention, not
+    # a specific study or the validated_midis/ corpus. See drum_metrics()'s
+    # docstring and README.md's "Known issues" for full rationale.
+    "kicks_per_bar":           (2, 4),         # backbeat-simple (2/bar) through four-on-floor (4/bar)
+    "snare_backbeat_score":    (0.90, 1.0),    # near-universal backbeat placement (beats 2 & 4) in pop
+    "hihat_regularity":        (0.85, 1.0),    # consistent straight subdivision
+    "drum_syncopation_index":  (0.0, 0.15),    # rhythm-section backbone is much less syncopated than melody
 }
 
+# Weights sum to 1.0 (composite == 1.0 iff every metric scores 1.0). Adding
+# the 4 drum metrics (.03 each = .12 total, reflecting their lower
+# literature/convention confidence vs. the corpus-hooktheory metrics above)
+# scaled every pre-existing weight by 0.88 to keep the sum exact, rather
+# than just appending and letting the total drift past 1.0.
 WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
-    "pct_stepwise_or_repeat": .08, "pct_repeated_notes": .05,
-    "pitch_range_semitones": .05, "mean_abs_interval": .05,
-    "leap_anomaly_count": .06, "arch_score": .06,
-    "syncopation_index": .14, "tempo_bpm": .05, "onset_density": .04,
-    "mean_chord_surprise": .10, "n_unique_chords": .05,
-    "chromatic_chord_share": .05,
-    "time_to_first_hook_s": .10, "hook_occurrences": .08, "duration_s": .04,
+    "pct_stepwise_or_repeat": .0704, "pct_repeated_notes": .044,
+    "pitch_range_semitones": .044, "mean_abs_interval": .044,
+    "leap_anomaly_count": .0528, "arch_score": .0528,
+    "syncopation_index": .1232, "tempo_bpm": .044, "onset_density": .0352,
+    "mean_chord_surprise": .088, "n_unique_chords": .044,
+    "chromatic_chord_share": .044,
+    "time_to_first_hook_s": .088, "hook_occurrences": .0704, "duration_s": .0352,
+    "kicks_per_bar": .03, "snare_backbeat_score": .03,
+    "hihat_regularity": .03, "drum_syncopation_index": .03,
 }
 
 # Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
@@ -198,23 +213,24 @@ def melody_metrics(inst):
     return out, mono
 
 
-def syncopation_index(pm, mono):
+def _syncopation_from_onsets(pm, onset_times):
     """Normalized LHL-flavored syncopation: metrical weight template per 16th
     position in 4/4; a syncopation event = onset on weak position not followed
-    by an onset on the next stronger position. Index = weighted events / onsets."""
+    by an onset on the next stronger position. Index = weighted events / onsets.
+    Shared core for syncopation_index() (melody) and drum_metrics()'s
+    drum_syncopation_index (kick+snare onsets only)."""
     beats = pm.get_beats()
-    if len(beats) < 3 or not mono:
+    if len(beats) < 3 or not onset_times:
         return 0.0
     # metrical weights for 16 sixteenth positions in a bar
     W = [4,0,1,0, 2,0,1,0, 3,0,1,0, 2,0,1,0]
     beat_len = np.median(np.diff(beats))
     six = beat_len / 4.0
     t0 = beats[0]
-    grid_pos = set()
     events = 0.0
     onset_set = set()
-    for n in mono:
-        pos = int(round((n.start - t0) / six))
+    for t in onset_times:
+        pos = int(round((t - t0) / six))
         onset_set.add(pos)
     for pos in onset_set:
         w = W[pos % 16]
@@ -227,6 +243,85 @@ def syncopation_index(pm, mono):
         if nxt not in onset_set and w < 4:
             events += (4 - w) / 4.0
     return float(events / max(len(onset_set), 1))
+
+
+def syncopation_index(pm, mono):
+    return _syncopation_from_onsets(pm, [n.start for n in mono])
+
+
+# ---------------------------------------------------------------------------
+# Drum metrics -- LITERATURE/CONVENTION provenance, NOT corpus-derived.
+# Hooktheory Theorytab (this project's entire corpus source) transcribes
+# only melody and chords; it has no drum data. These four metrics and their
+# targets (see TARGETS below) are therefore grounded in general pop/EDM
+# production convention -- backbeat snare placement, four-on-floor-or-similar
+# kick patterns, straight-subdivision hi-hats, a mostly-on-grid rhythm
+# section -- not in a specific cited study and not in the validated_midis/
+# corpus. Treat these as considerably lower-confidence than the
+# corpus-hooktheory melody/chord/rhythm metrics above. See README.md's
+# "Known issues" and "Where the vision goes next" for the full rationale
+# and the alternatives considered (a real drum corpus; leaving drums
+# unscored entirely).
+KICK_PITCHES = {35, 36}    # GM: Acoustic/Bass Drum
+SNARE_PITCHES = {38, 40}   # GM: Acoustic/Electric Snare
+HIHAT_PITCHES = {42, 44, 46}  # GM: Closed/Pedal/Open Hi-Hat
+
+
+def drum_metrics(pm):
+    """Find the drum track (prefer one literally named "drums", else the
+    first is_drum instrument, mirroring pick_melody_track()'s naming
+    preference), and compute four convention-grounded rhythm-section
+    metrics. Returns an all-zero/neutral dict if no drum track exists --
+    drums are optional; a MIDI without one shouldn't crash scoring."""
+    named = [i for i in pm.instruments if i.name == "drums" and i.is_drum]
+    drum = named[0] if named else next((i for i in pm.instruments if i.is_drum), None)
+    if drum is None or not drum.notes:
+        return {"kicks_per_bar": 0.0, "snare_backbeat_score": 0.0,
+                "hihat_regularity": 0.0, "drum_syncopation_index": 0.0}
+
+    downbeats = pm.get_downbeats()
+    beats = pm.get_beats()
+    n_bars = max(len(downbeats) - 1, 1) if len(downbeats) > 1 else max(pm.get_end_time() / max(np.median(np.diff(beats)) * 4, 1e-6), 1)
+    beat_len = np.median(np.diff(beats)) if len(beats) > 1 else 0.5
+
+    kicks = [n for n in drum.notes if n.pitch in KICK_PITCHES]
+    snares = [n for n in drum.notes if n.pitch in SNARE_PITCHES]
+    hats = sorted(n.start for n in drum.notes if n.pitch in HIHAT_PITCHES)
+
+    kicks_per_bar = len(kicks) / n_bars
+
+    # snare_backbeat_score: fraction of snare onsets landing on beat 2 or 4
+    # (within a sixteenth-note tolerance) of their bar.
+    if snares and len(beats) > 1:
+        t0 = beats[0]
+        on_backbeat = 0
+        for n in snares:
+            beat_pos = (n.start - t0) / beat_len
+            frac_in_bar = beat_pos % 4.0
+            if min(abs(frac_in_bar - 1.0), abs(frac_in_bar - 3.0)) < 0.25:
+                on_backbeat += 1
+        snare_backbeat_score = on_backbeat / len(snares)
+    else:
+        snare_backbeat_score = 0.0
+
+    # hihat_regularity: fraction of consecutive hi-hat intervals close to
+    # the modal (median) interval -- a straight, evenly-subdivided pattern
+    # scores near 1.0; an erratic one scores low.
+    if len(hats) > 2:
+        intervals = np.diff(hats)
+        med = np.median(intervals)
+        tol = max(med * 0.15, 0.02)
+        hihat_regularity = float(np.mean(np.abs(intervals - med) < tol))
+    else:
+        hihat_regularity = 0.0
+
+    drum_syncopation_index = _syncopation_from_onsets(
+        pm, [n.start for n in kicks] + [n.start for n in snares])
+
+    return {"kicks_per_bar": float(kicks_per_bar),
+            "snare_backbeat_score": float(snare_backbeat_score),
+            "hihat_regularity": float(hihat_regularity),
+            "drum_syncopation_index": float(drum_syncopation_index)}
 
 
 def chord_metrics(pm, tonic, mode, prior=None):
@@ -355,10 +450,22 @@ def analyze(path, melody_track=None, prior=None):
     h, chord_labels = chord_metrics(pm, tonic, mode, prior=prior)
     s = hook_metrics(mono, duration)
     s["duration_s"] = duration
+    d = drum_metrics(pm)
 
-    metrics = {**m, **r, **h, **s}
-    scores = {k: score_metric(k, metrics[k]) for k in TARGETS}
-    composite = sum(WEIGHTS[k] * scores[k] for k in WEIGHTS)
+    metrics = {**m, **r, **h, **s, **d}
+    scores = {k: score_metric(k, metrics[k]) for k in TARGETS if k in metrics}
+    # Weighted mean over whichever WEIGHTS keys the active TARGETS dict
+    # actually scored -- NOT a flat sum(WEIGHTS[k]*scores[k] for k in WEIGHTS).
+    # TARGETS gets swapped at call time by compose_v4/v5/v6.py's full_score()
+    # (e.g. hitmetrics.TARGETS = targets_v5.TARGETS), and older target files
+    # like targets_v5.py predate the 4 drum metrics added here -- a flat sum
+    # over the module's own WEIGHTS would KeyError on those missing keys.
+    # Renormalizing by the weight actually used keeps composite meaningfully
+    # on a 0-1 scale (1.0 = every metric THAT DICT DEFINES scored 1.0)
+    # regardless of which target file's metric subset is active.
+    used_weight = sum(WEIGHTS[k] for k in scores if k in WEIGHTS)
+    composite = (sum(WEIGHTS[k] * scores[k] for k in scores if k in WEIGHTS) / used_weight
+                 if used_weight else 0.0)
 
     return {
         "file": path,

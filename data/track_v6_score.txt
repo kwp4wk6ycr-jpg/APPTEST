@@ -17,5 +17,9 @@ chromatic_chord_share           0.10        0.0-0.89   1.00
 time_to_first_hook_s            0.00        0.0-15.0   1.00
 hook_occurrences                  20            3-99   1.00
 duration_s                    177.76         150-220   1.00
+kicks_per_bar                   2.03             2-4   1.00
+snare_backbeat_score            1.00         0.9-1.0   1.00
+hihat_regularity                1.00        0.85-1.0   1.00
+drum_syncopation_index          0.13        0.0-0.15   1.00
 ------------------------------------------------------------
-COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets_v6): 0.999
+COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets_v6): 1.000

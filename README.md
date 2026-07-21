@@ -15,20 +15,25 @@ repeatedly:
 
 ## Current state (as of handoff)
 - **Measurement framework: DONE and validated.** `hitmetrics.py` scores any MIDI
-  on 15–18 metrics across melody/rhythm/harmony/structure.
-- **Composition: DONE for melody + chords, corpus-hit.** `compose_v6.py`
-  generates melody + chords together and scores them against `targets_v6.py`
-  (the corpus-updated targets) via `hitmetrics.py`'s own weighted composite.
-  Canonical output = `data/track_v6.mid`, composite 0.999, all 15 metrics
-  in-range (`compose_v4.py`/`track_v3.mid` remain as the literature-only
-  predecessor). **Drums are generated but not corpus-validated** — Hooktheory
-  Theorytab (the entire corpus source) has no drum data, so there is no
-  drum target to hit; see "Known issues" and "Where the vision goes next."
-- **Interactive app: DONE, runnable.** `app/hit-lab.jsx` — a React component
-  that ports the full scoring + generation loop to client-side JS, with piano
-  roll, live scorecard, Web Audio playback, and candidate families.
-  `app/index.html` is a zero-build dev harness (React + Babel Standalone from
-  CDN, no npm install needed) that loads and runs it directly. To use it:
+  on 19 metrics across melody/rhythm/harmony/structure/drums.
+- **Composition: DONE for melody + chords + drums, all targets hit.**
+  `compose_v6.py` generates melody, chords, and drums together and scores
+  all three against `targets_v6.py` via `hitmetrics.py`'s own weighted
+  composite (19 metrics total). Canonical output = `data/track_v6.mid`,
+  composite 1.000, every metric in-range (`compose_v4.py`/`track_v3.mid`
+  remain as the literature-only predecessor). **Melody/chord metrics (15)
+  are corpus-hooktheory-derived; the 4 drum metrics are literature/
+  convention** — Hooktheory Theorytab (the entire corpus source) has no
+  drum data, so there's no way for drum targets to be corpus-derived from
+  this pipeline; see `hitmetrics.py`'s `drum_metrics()` docstring and
+  "Known issues" for the full reasoning and lower-confidence caveat.
+- **Interactive app: runnable, melody+chords only.** `app/hit-lab.jsx` — a
+  React component that ports the melody+chord scoring + generation loop to
+  client-side JS, with piano roll, live scorecard, Web Audio playback, and
+  candidate families. It does not generate or score drums (out of scope for
+  this pass — see "Known issues"). `app/index.html` is a zero-build dev
+  harness (React + Babel Standalone from CDN, no npm install needed) that
+  loads and runs it directly. To use it:
   ```
   cd app && python3 -m http.server 8000
   ```
@@ -117,11 +122,10 @@ not changing how it works. See "Where the vision goes next" below.
   Closes all 3 of `compose_v5.py`'s v6 near-misses via composition changes
   only (never a target change, per guardrail #2) — see the file's header for
   exactly what changed and why. **CURRENT canonical composition:**
-  `data/track_v6.mid`, composite 0.999, all 15 metrics pass (score report:
-  `data/track_v6_score.txt`). Melody + chords only — no drum metrics exist
-  in `hitmetrics.py`/`targets_v6.py` (the drum track in the MIDI is
-  unvalidated decoration; see "Known issues" and "Where the vision goes
-  next").
+  `data/track_v6.mid`, composite **1.000**, all 19 metrics pass — 15
+  corpus-hooktheory melody/chord metrics plus 4 literature/convention drum
+  metrics (score report: `data/track_v6_score.txt`; see "Known issues" for
+  the drum-metric addition).
 - **extract_pipeline.py** — **deprecated/historical.** The original
   all-digital extraction attempt (Demucs + librosa pYIN + QC gates) that
   this project's corpus calibration used to depend on. It technically works
@@ -164,10 +168,10 @@ not changing how it works. See "Where the vision goes next" below.
 
 ### data/
 - **track_v6.mid** — **CURRENT canonical composition** (from
-  `scripts/compose_v6.py`), scored against `targets_v6.py`'s corpus-updated
-  targets (melody + chords; melody/rhythm/harmony metrics only — see
-  "Known issues" for why drums aren't in this score). Composite 0.999, all
-  15 metrics pass — see `data/track_v6_score.txt` for the full per-metric
+  `scripts/compose_v6.py`), scored against `targets_v6.py`'s full 19-metric
+  set — 15 corpus-hooktheory melody/chord metrics plus 4 literature/
+  convention drum metrics (see "Known issues"). Composite **1.000**, every
+  metric passes — see `data/track_v6_score.txt` for the full per-metric
   report.
 - **track_v3.mid** — canonical v4 composition, passes all `targets_v4.py`
   literature targets (composite 0.94; see `reports/targets_v5_diff.md` for
@@ -205,22 +209,36 @@ not changing how it works. See "Where the vision goes next" below.
 
 ### app/
 - **hit-lab.jsx** — React artifact. Self-contained; paste into a Claude artifact
-  or any React environment. `TARGETS` object at top mirrors `targets_v5.py` —
-  edit there to recalibrate the whole tool. Only one song plays at a time.
+  or any React environment. `TARGETS` object at top mirrors `targets_v6.py`'s
+  15 melody/chord metrics — edit there to recalibrate the tool. Does NOT
+  generate or score drums (`hitmetrics.py`/`targets_v6.py`'s 4 drum metrics
+  have no JS-side equivalent — out of scope for this pass). Only one song
+  plays at a time.
 
 ---
 
 ## Known issues (fixed)
-- **Not a bug, but a scope limit: drums are not corpus-validated.**
-  `compose_v6.py` (and `v4`/`v5` before it) writes a `drums` MIDI track, but
-  there is zero drum scoring anywhere in `hitmetrics.py`/`targets_v6.py`, and
-  there structurally can't be from the current pipeline: Hooktheory Theorytab
-  — the entire corpus source — only transcribes melody and chords, never
-  drums. The drum pattern in `track_v6.mid` is hand-authored decoration, not
-  measured against anything. "Melody, chords, and drums that all hit targets
-  derived from the corpus" is therefore true for melody+chords and
-  structurally impossible for drums until a second, drum-bearing data source
-  is chosen — see "Where the vision goes next" for the options.
+- **Drums were generated but not scored against anything — now literature-
+  validated.** `compose_v5.py`/`v6.py` (and `v4` before them) wrote a
+  `drums` MIDI track, but there was zero drum scoring in `hitmetrics.py`/
+  `targets_v6.py`, and there structurally can't be anything *corpus*-derived
+  for it: Hooktheory Theorytab — the entire corpus source — only
+  transcribes melody and chords, never drums. **Resolved via the
+  literature/convention option** (of the three laid out previously — a
+  second drum-bearing corpus, or leaving drums unscored by design, were the
+  others): `hitmetrics.py`'s `drum_metrics()` adds 4 metrics grounded in
+  general pop/EDM production convention (backbeat snare placement,
+  four-on-floor-or-similar kick density, straight hi-hat subdivision,
+  low rhythm-section syncopation relative to melody) — `kicks_per_bar`,
+  `snare_backbeat_score`, `hihat_regularity`, `drum_syncopation_index` —
+  tagged `literature/convention` provenance, explicitly NOT
+  `corpus-hooktheory`, and weighted lower (.03 each vs. up to .1232 for the
+  corpus-backed metrics) to reflect that lower confidence.
+  `data/track_v6.mid`'s existing hand-authored drum pattern already passes
+  all 4 with no composition change needed — composite is now **1.000**
+  across all 19 metrics (was 0.999 across 15). The interactive app
+  (`app/hit-lab.jsx`) does not implement drum generation/scoring — it
+  remains melody+chords only.
 - **`hitmetrics.py`'s `pick_melody_track()` used to mis-pick the wrong track**
   for at least 2 of the old 8-song corpus (Paint the Town Red, A Bar Song
   (Tipsy)): its "highest mean pitch among tracks with ≥8 notes" heuristic
@@ -258,7 +276,7 @@ not changing how it works. See "Where the vision goes next" below.
 ### If continuing composition / analysis:
 ```
 python scripts/hitmetrics.py data/track_v3.mid          # v4 canonical score
-python scripts/hitmetrics.py data/track_v6.mid            # v6 composition (current canonical, composite 0.999)
+python scripts/hitmetrics.py data/track_v6.mid            # v6 composition (current canonical, composite 1.000, 19 metrics incl. drums)
 python scripts/compose_v6.py data/track_v6.mid            # regenerate the v6 composition
 python scripts/hitmetrics.py data/track_v5.mid           # v5 composition (raw v4-target score; see track_v5_score.txt for the v5-target score, reports/targets_v6_diff.md for its v6 score)
 python scripts/compose_v4.py                             # generate a new v4-targeted one
@@ -324,21 +342,16 @@ See "Where the vision goes next" below.
 
 ## Where the vision goes next
 
-**Open decision: how to get corpus-backed drum targets.** Melody + chords
-are done (`compose_v6.py`, composite 0.999). Drums cannot follow the same
-recipe — Theorytab has no drum data — so pick one:
-- **(a) Literature-only drum metrics**, explicitly tagged `literature` not
-  `corpus-hooktheory` (kick density, snare-backbeat alignment, hi-hat
-  subdivision rate, drum-syncopation), sourced from published pop-production
-  research. Fastest, but the drums genuinely won't be "from the songs."
-- **(b) A second, drum-bearing corpus** (e.g. Magenta's Groove MIDI Dataset,
-  or percussion-onset-only audio analysis on full songs — deliberately NOT
-  pitch transcription, so it doesn't reopen the two failed melody-transcription
-  attempts) to get real corpus-backed drum targets. New acquisition work,
-  same shape as the Theorytab pipeline was.
-- **(c) Keep drums as unscored arrangement flavor by design** and say so
-  plainly in the README — matches the project's original framing ("strictly
-  melody, rhythm, and harmony... no production analysis").
+**Decided: drums use literature/convention metrics, not a corpus.** Of the
+three options previously laid out (literature-only; a second drum-bearing
+corpus; unscored by design), literature/convention was chosen — see "Known
+issues" for the 4 metrics added and their reasoning. `compose_v6.py` now
+generates and scores melody + chords + drums together, composite 1.000.
+**Still open, if a real drum corpus is ever wanted instead:** swap in
+Magenta's Groove MIDI Dataset or percussion-onset-only audio analysis (NOT
+pitch transcription — wouldn't reopen the two failed melody-transcription
+attempts) to make `kicks_per_bar`/etc. corpus-derived like the melody/chord
+metrics already are, rather than literature/convention.
 
 **Also highest-value:** expand `data/corpus_songlist.csv` with
 more 2023–2025 hits and re-run `fetch_theorytab.py` → `hookpad_to_midi.py` →

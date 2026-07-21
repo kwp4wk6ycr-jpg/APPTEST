@@ -110,9 +110,23 @@ is a composition change, not a target change:
   `hitmetrics.py`'s own weighting, not guessed) were snapped a half-beat
   closer to the downbeat across HOOK/VERSE_A/VERSE_B/BRIDGE.
 
-Result: `data/track_v6.mid`, composite **0.999**, all 15 metrics pass — see
-`data/track_v6_score.txt` and `compose_v6.py`'s header for the full
-per-metric accounting.
+Result: `data/track_v6.mid`, composite **0.999** on the 15 melody/chord
+metrics — see `data/track_v6_score.txt` and `compose_v6.py`'s header for the
+full per-metric accounting.
+
+## Drums added (4 metrics, literature/convention provenance)
+
+Separately from the melody/chord retune above, `hitmetrics.py` gained 4 drum
+metrics (`kicks_per_bar`, `snare_backbeat_score`, `hihat_regularity`,
+`drum_syncopation_index`) — see `drum_metrics()`'s docstring. These are
+**not** corpus-hooktheory: Hooktheory Theorytab has no drum data at all, so
+there's nothing in `validated_midis/` to derive a drum target from. The
+ranges are grounded in general pop/EDM production convention instead
+(backbeat snare, four-on-floor-or-similar kick, straight hi-hat
+subdivision), weighted lower than the corpus-backed metrics (.03 each vs.
+up to .1232) to reflect that lower confidence. `track_v6.mid`'s existing
+hand-authored drum pattern passed all 4 with no composition change needed.
+**Composite with drums included: 1.000, all 19 metrics pass.**
 
 ## Confidence read
 

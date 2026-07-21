@@ -36,11 +36,16 @@ const CHORD_TONES = {
   I: [0, 4, 7], ii: [2, 5, 9], iii: [4, 7, 11], IV: [5, 9, 0], V: [7, 11, 2],
   vi: [9, 0, 4], bVII: [10, 2, 5], iv: [5, 8, 0], bVI: [8, 0, 3], bIII: [3, 7, 10],
 };
+// Widened from 3->6 options each (was the main cause of every generated
+// candidate sounding alike -- see below, root/hook-anchor were also fixed
+// starting values, not randomized, which compounded it).
 const CHORD_LOOPS = [
   ["I", "V", "vi", "IV"], ["vi", "IV", "I", "V"], ["I", "vi", "IV", "V"],
+  ["vi", "V", "IV", "V"], ["I", "IV", "vi", "V"], ["I", "V", "IV", "V"],
 ];
 const VERSE_LOOPS = [
   ["vi", "IV", "I", "bVII"], ["vi", "bVI", "I", "bVII"], ["ii", "IV", "I", "V"],
+  ["I", "V", "ii", "IV"], ["vi", "ii", "IV", "V"], ["I", "bVII", "IV", "I"],
 ];
 
 function seededRandom(seed) {
@@ -51,8 +56,15 @@ function seededRandom(seed) {
 // ============================================================
 // GENERATOR — parametric, literature-shaped
 // ============================================================
+// Common pop keys, root pitch classes within one octave of C4 -- was
+// hardcoded to 60 (C4) always, so every candidate was in the same key
+// regardless of seed. Purely a transposition set (chord/scale math below
+// stays major-key-relative, matching hitmetrics.py's own mode-agnostic
+// roman-numeral convention -- see data/chord_prior_2020s.json's _meta).
+const ROOTS = [60, 62, 64, 65, 67, 69, 61, 63];
+
 function generateCandidate(rng, tempo) {
-  const root = 60; // C4
+  const root = ROOTS[Math.floor(rng() * ROOTS.length)];
   const chorusLoop = CHORD_LOOPS[Math.floor(rng() * CHORD_LOOPS.length)];
   const verseLoop = VERSE_LOOPS[Math.floor(rng() * VERSE_LOOPS.length)];
   const sections = [
@@ -72,7 +84,11 @@ function generateCandidate(rng, tempo) {
   const leapSize = [5, 7][Math.floor(rng() * 2)];
   const leapAt = 3 + Math.floor(rng() * 2);
   const hookLen = 8 + Math.floor(rng() * 4);
-  const hookAnchor = 7; // scale degree index (5th)
+  // hook starting scale degree -- was hardcoded to 7 (the 5th) always, the
+  // other big contributor to every candidate sounding the same regardless
+  // of seed. Now picked from a few common hook-opening degrees (root,
+  // third, fifth, sixth).
+  const hookAnchor = [0, 4, 7, 9][Math.floor(rng() * 4)];
   let deg = hookAnchor;
   const hookDegs = [deg];
   for (let i = 1; i < hookLen; i++) {
@@ -94,8 +110,9 @@ function generateCandidate(rng, tempo) {
   }
   const hookPhrase = hookDegs.map((d, i) => ({ pitch: degToPitch(d), beat: rhythmOffsets[i] }));
 
-  // verse: low, on-grid, stepwise
-  let vdeg = 0;
+  // verse: low, on-grid, stepwise -- start degree was hardcoded to 0
+  // (tonic) always, same fix as hookAnchor above.
+  let vdeg = [-1, 0, 2][Math.floor(rng() * 3)];
   const verseDegs = [vdeg];
   for (let i = 1; i < hookLen; i++) {
     vdeg += rng() < 0.75 ? (rng() < 0.5 ? 1 : -1) : 0;

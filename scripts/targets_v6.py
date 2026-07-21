@@ -98,4 +98,16 @@ TARGETS = {
     "time_to_first_hook_s":    (0.0, 15.0),    # literature (UNCHANGED — excerpts don't contain a real song intro, see header)
     "hook_occurrences":        (3, 99),        # literature (UNCHANGED — excerpts don't contain full song structure, see header)
     "duration_s":              (150, 220),     # csv (UNCHANGED — excerpts are ~50-140s, not full-song length, see header)
+
+    # --- drums: literature/convention, NOT corpus-derived. Hooktheory has no
+    # drum data at all -- these are NOT migrated from anywhere, they're new
+    # in v6, grounded in general pop/EDM production convention (backbeat
+    # snare, four-on-floor-or-similar kick, straight hi-hat subdivision),
+    # not a specific study or the validated_midis/ corpus. See
+    # hitmetrics.py's drum_metrics() docstring and README.md's "Known
+    # issues" for the full rationale and the alternatives considered. ---
+    "kicks_per_bar":           (2, 4),         # literature/convention
+    "snare_backbeat_score":    (0.90, 1.0),    # literature/convention
+    "hihat_regularity":        (0.85, 1.0),    # literature/convention
+    "drum_syncopation_index":  (0.0, 0.15),    # literature/convention
 }

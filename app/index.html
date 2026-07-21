@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Hit Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  html, body, #root { margin: 0; padding: 0; min-height: 100%; background: #0c0c0a; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div style="color:#9a9890;font-family:monospace;padding:40px;">Loading Hit Lab&hellip;</div>
+</div>
+
+<!--
+  Zero-build dev harness: fetches hit-lab.jsx as text, strips its `import`/
+  `export default` (the only two lines that need real ES-module resolution),
+  and runs the rest through in-browser Babel. hit-lab.jsx itself stays
+  untouched -- this file is purely a loader, not a build step, so it also
+  works unmodified once a real bundler (Vite, etc.) is introduced later.
+  Requires being served over http(s), not opened as a bare file:// URL
+  (fetch() of a local file is blocked under file://) -- see README below
+  for `python -m http.server`.
+-->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script>
+  fetch("./hit-lab.jsx")
+    .then(r => {
+      if (!r.ok) throw new Error(`fetch hit-lab.jsx failed: ${r.status}`);
+      return r.text();
+    })
+    .then(src => {
+      const stripped = src
+        .replace(/^import\s+.*$/m, "")
+        .replace(/export\s+default\s+function\s+HitLab/, "function HitLab");
+      const { code } = Babel.transform(stripped, {
+        presets: [["react", { runtime: "classic" }]],
+      });
+      const factory = new Function("React", "useState", "useRef", "useCallback",
+        code + "\nreturn HitLab;");
+      const HitLab = factory(React, React.useState, React.useRef, React.useCallback);
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(React.createElement(HitLab));
+    })
+    .catch(err => {
+      document.getElementById("root").innerHTML =
+        `<div style="color:#ff6b6b;font-family:monospace;padding:40px;white-space:pre-wrap;">Failed to load Hit Lab:\n${err.message}\n\nMost likely cause: this page was opened as a file:// URL. Serve it instead:\n  cd app && python3 -m http.server 8000\nthen open http://localhost:8000</div>`;
+    });
+</script>
+</body>
+</html>

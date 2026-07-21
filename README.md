@@ -19,9 +19,19 @@ repeatedly:
 - **Composition: DONE.** `compose_v4.py` generates originals and iterates to
   composite >= 0.95. Canonical output = `track_v3.mid` (scores in-range on all
   literature targets).
-- **Interactive app: DONE.** `app/hit-lab.jsx` — a React artifact that ports the
-  full scoring + generation loop to client-side JS, with piano roll, live
-  scorecard, Web Audio playback, and candidate families.
+- **Interactive app: DONE, runnable.** `app/hit-lab.jsx` — a React component
+  that ports the full scoring + generation loop to client-side JS, with piano
+  roll, live scorecard, Web Audio playback, and candidate families.
+  `app/index.html` is a zero-build dev harness (React + Babel Standalone from
+  CDN, no npm install needed) that loads and runs it directly. To use it:
+  ```
+  cd app && python3 -m http.server 8000
+  ```
+  then open `http://localhost:8000` — click "generate + refine". (Must be
+  served over http, not opened as a bare `file://` URL, since it fetches
+  `hit-lab.jsx` at runtime.) If Node/npm are available later, `hit-lab.jsx`
+  drops into any real Vite/CRA app unchanged — `index.html` is a loader, not
+  a build step.
 - **Corpus calibration: DONE (small-sample), current targets in `targets_v6.py`.**
   The two auto-transcription attempts (full-mix; then Demucs+pYIN) both
   produced contaminated melody data and were abandoned. The replacement

@@ -1,10 +1,10 @@
 import React, { useState, useRef, useCallback } from "react";
 
 // ============================================================
-// TARGETS — corpus-calibrated (targets_v5.py, 8-song Hooktheory-Theorytab
-// corpus, n=8, [min,max] ranges — see reports/targets_v5_diff.md for
+// TARGETS — corpus-calibrated (targets_v6.py, 22-song Hooktheory-Theorytab
+// corpus, n=22, [p20,p80] ranges — see reports/targets_v6_diff.md for
 // per-metric confidence; tempo/density/hookLag/hookOcc/duration kept at
-// v4 literature/csv values, see targets_v5.py header for why)
+// v4 literature/csv values, see targets_v6.py header for why)
 // ============================================================
 const TARGETS = {
   pct_stepwise: { lo: 0.67, hi: 0.77, label: "Stepwise / repeat motion", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
@@ -354,7 +354,7 @@ export default function HitLab() {
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: 8 }}>
         <div>
           <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "#7a7870", textTransform: "uppercase", fontFamily: "JetBrains Mono, monospace" }}>Hit-song composition lab</div>
-          <div style={{ fontSize: 13, color: "#9a9890", marginTop: 2 }}>Literature-derived targets · corpus not yet incorporated</div>
+          <div style={{ fontSize: 13, color: "#9a9890", marginTop: 2 }}>targets_v6.py · 22-song Hooktheory-Theorytab corpus + literature/csv</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label style={{ fontSize: 12, color: "#9a9890" }}>seed</label>

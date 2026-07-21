@@ -16,7 +16,7 @@ const TARGETS = {
   sync: { lo: 0.22, hi: 0.35, label: "Syncopation index", unit: "", fmt: v => v.toFixed(2) },
   tempo: { lo: 99, hi: 122, label: "Tempo", unit: "BPM", fmt: v => v.toFixed(0) + " bpm" },
   density: { lo: 1.5, hi: 5.0, label: "Melody density", unit: "/s", fmt: v => v.toFixed(2) + "/s" },
-  surprise: { lo: 2.79, hi: 5.75, label: "Chord surprise", unit: "bits", fmt: v => v.toFixed(2) + " b" },
+  surprise: { lo: 3.14, hi: 4.41, label: "Chord surprise", unit: "bits", fmt: v => v.toFixed(2) + " b" },
   chords: { lo: 4, hi: 6, label: "Unique chords", unit: "", fmt: v => v.toFixed(0) },
   chromatic: { lo: 0.00, hi: 0.89, label: "Chromatic share", unit: "%", fmt: v => (v * 100).toFixed(0) + "%" },
   hookLag: { lo: 0, hi: 15, label: "Time to first hook", unit: "s", fmt: v => v.toFixed(1) + "s" },
@@ -25,7 +25,10 @@ const TARGETS = {
 };
 const METRIC_ORDER = ["tempo", "duration", "pct_stepwise", "pct_repeat", "range", "meanIv", "leaps", "arch", "sync", "density", "surprise", "chords", "chromatic", "hookLag", "hookOcc"];
 
-const CHORD_PRIOR = { I: 0.24, V: 0.20, vi: 0.15, IV: 0.15, ii: 0.07, iii: 0.035, bVII: 0.03, iv: 0.02, bVI: 0.018, bIII: 0.015, other: 0.20 };
+// Empirical prior (data/chord_prior_2020s.json unigram, 38,686-song
+// Chordonomicon-derived; hitmetrics.py's CHORD_PRIOR default as of targets_v6),
+// not a hand-guess -- see hitmetrics.py's _load_default_chord_prior() comment.
+const CHORD_PRIOR = { I: 0.2192, V: 0.1814, IV: 0.0976, iii: 0.0727, i: 0.0687, vi: 0.0640, II: 0.0616, bIII: 0.0496, v: 0.0487, ii: 0.0372, bVI: 0.0289, bVII: 0.0282, iv: 0.0132, VII: 0.0112, other: 0.0098, III: 0.0082 };
 const surpriseBits = c => -Math.log2(CHORD_PRIOR[c] ?? CHORD_PRIOR.other);
 const DIATONIC = new Set(["I", "ii", "iii", "IV", "V", "vi"]);
 

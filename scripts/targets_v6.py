@@ -82,8 +82,15 @@ TARGETS = {
     "tempo_bpm":               (99, 122),      # csv (UNCHANGED from v4/v5 — excerpts can't ground full-song tempo, see header)
     "onset_density":           (1.5, 5.0),     # literature (UNCHANGED from v4/v5 — out of migration scope; corpus n=22 p20/p80 = 2.0-2.7, comfortably inside)
 
-    # --- harmony: corpus-hooktheory, n=22, [p20, p80], built-in CHORD_PRIOR (hitmetrics.py default) ---
-    "mean_chord_surprise":     (2.79, 5.75),   # corpus-hooktheory (n=22, p20/p80; v5 was 2.42-6.10 min/max, n=8)
+    # --- harmony: corpus-hooktheory, n=22, [p20, p80] ---
+    # mean_chord_surprise's number depends on which chord prior hitmetrics.py's
+    # CHORD_PRIOR points to. As of this file, CHORD_PRIOR defaults to the
+    # empirical data/chord_prior_2020s.json (38,686-song Chordonomicon-derived
+    # prior) instead of the old hand-guessed dict -- see hitmetrics.py's
+    # _load_default_chord_prior() and its rationale comment. This range was
+    # recomputed under that empirical prior; under the old hand-guessed prior
+    # it was (2.79, 5.75) instead (v5 was 2.42-6.10, n=8, also hand-guessed).
+    "mean_chord_surprise":     (3.14, 4.41),   # corpus-hooktheory (n=22, p20/p80, empirical CHORD_PRIOR)
     "n_unique_chords":         (4, 6),         # corpus-hooktheory (n=22, p20/p80; v5 was 2-6 min/max, n=8)
     "chromatic_chord_share":   (0.00, 0.89),   # corpus-hooktheory (n=22, p20/p80; v5 was 0.00-1.00 min/max, n=8 -- still wide, still low confidence, but no longer the full unit interval)
 

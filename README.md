@@ -16,9 +16,14 @@ repeatedly:
 ## Current state (as of handoff)
 - **Measurement framework: DONE and validated.** `hitmetrics.py` scores any MIDI
   on 15–18 metrics across melody/rhythm/harmony/structure.
-- **Composition: DONE.** `compose_v4.py` generates originals and iterates to
-  composite >= 0.95. Canonical output = `track_v3.mid` (scores in-range on all
-  literature targets).
+- **Composition: DONE for melody + chords, corpus-hit.** `compose_v6.py`
+  generates melody + chords together and scores them against `targets_v6.py`
+  (the corpus-updated targets) via `hitmetrics.py`'s own weighted composite.
+  Canonical output = `data/track_v6.mid`, composite 0.999, all 15 metrics
+  in-range (`compose_v4.py`/`track_v3.mid` remain as the literature-only
+  predecessor). **Drums are generated but not corpus-validated** — Hooktheory
+  Theorytab (the entire corpus source) has no drum data, so there is no
+  drum target to hit; see "Known issues" and "Where the vision goes next."
 - **Interactive app: DONE, runnable.** `app/hit-lab.jsx` — a React component
   that ports the full scoring + generation loop to client-side JS, with piano
   roll, live scorecard, Web Audio playback, and candidate families.
@@ -104,10 +109,19 @@ not changing how it works. See "Where the vision goes next" below.
   the melody phrases (pitch range, contour shape) were adjusted to fit v5's
   narrower/shifted corpus bands — see the file's header comment for exactly
   what changed and why. Canonical v5 output: `data/track_v5.mid` (score
-  report: `data/track_v5_score.txt`). Under the current `targets_v6.py` its
-  composite drops to 0.955 with 4 near-misses (the target range moved past
-  where this melody sits, most notably `pitch_range_semitones`) — see
-  `reports/targets_v6_diff.md`. Not yet retuned into a `compose_v6.py`.
+  report: `data/track_v5_score.txt`). Under `targets_v6.py` its composite
+  drops to 0.956, 3 near-misses — see `reports/targets_v6_diff.md`. Superseded
+  by `compose_v6.py`.
+- **compose_v6.py** — melody-retuned fork of `compose_v5.py`, scored against
+  `targets_v6.py` and `hitmetrics.py`'s now-empirical default `CHORD_PRIOR`.
+  Closes all 3 of `compose_v5.py`'s v6 near-misses via composition changes
+  only (never a target change, per guardrail #2) — see the file's header for
+  exactly what changed and why. **CURRENT canonical composition:**
+  `data/track_v6.mid`, composite 0.999, all 15 metrics pass (score report:
+  `data/track_v6_score.txt`). Melody + chords only — no drum metrics exist
+  in `hitmetrics.py`/`targets_v6.py` (the drum track in the MIDI is
+  unvalidated decoration; see "Known issues" and "Where the vision goes
+  next").
 - **extract_pipeline.py** — **deprecated/historical.** The original
   all-digital extraction attempt (Demucs + librosa pYIN + QC gates) that
   this project's corpus calibration used to depend on. It technically works
@@ -149,14 +163,20 @@ not changing how it works. See "Where the vision goes next" below.
   to show what was rejected and why (provenance comments inside). DO NOT load.
 
 ### data/
+- **track_v6.mid** — **CURRENT canonical composition** (from
+  `scripts/compose_v6.py`), scored against `targets_v6.py`'s corpus-updated
+  targets (melody + chords; melody/rhythm/harmony metrics only — see
+  "Known issues" for why drums aren't in this score). Composite 0.999, all
+  15 metrics pass — see `data/track_v6_score.txt` for the full per-metric
+  report.
 - **track_v3.mid** — canonical v4 composition, passes all `targets_v4.py`
   literature targets (composite 0.94; see `reports/targets_v5_diff.md` for
   how it scores under v5 instead — 0.914, two new failures).
 - **track_v5.mid** — canonical v5 composition (from `scripts/compose_v5.py`),
   scored against `targets_v5.py`'s corpus-calibrated targets. Composite
   0.998 — see `data/track_v5_score.txt` for the full per-metric report, and
-  `reports/targets_v6_diff.md` for how it scores under the current
-  `targets_v6.py` instead — 0.955, four near-misses, not yet retuned.
+  `reports/targets_v6_diff.md` for how it scores under `targets_v6.py`
+  instead — 0.956, three near-misses, closed by `compose_v6.py`.
 - **track_v4.mid** — variant with corpus-tuned syncopation (now out-of-spec
   under purged targets; kept for comparison).
 - **test_song.mid** — synthetic validation track for the scorer.
@@ -191,6 +211,16 @@ not changing how it works. See "Where the vision goes next" below.
 ---
 
 ## Known issues (fixed)
+- **Not a bug, but a scope limit: drums are not corpus-validated.**
+  `compose_v6.py` (and `v4`/`v5` before it) writes a `drums` MIDI track, but
+  there is zero drum scoring anywhere in `hitmetrics.py`/`targets_v6.py`, and
+  there structurally can't be from the current pipeline: Hooktheory Theorytab
+  — the entire corpus source — only transcribes melody and chords, never
+  drums. The drum pattern in `track_v6.mid` is hand-authored decoration, not
+  measured against anything. "Melody, chords, and drums that all hit targets
+  derived from the corpus" is therefore true for melody+chords and
+  structurally impossible for drums until a second, drum-bearing data source
+  is chosen — see "Where the vision goes next" for the options.
 - **`hitmetrics.py`'s `pick_melody_track()` used to mis-pick the wrong track**
   for at least 2 of the old 8-song corpus (Paint the Town Red, A Bar Song
   (Tipsy)): its "highest mean pitch among tracks with ≥8 notes" heuristic
@@ -228,7 +258,9 @@ not changing how it works. See "Where the vision goes next" below.
 ### If continuing composition / analysis:
 ```
 python scripts/hitmetrics.py data/track_v3.mid          # v4 canonical score
-python scripts/hitmetrics.py data/track_v5.mid           # v5 composition (raw v4-target score; see track_v5_score.txt for the v5-target score, reports/targets_v6_diff.md for its v6 score — 0.955, 4 near-misses, not yet retuned)
+python scripts/hitmetrics.py data/track_v6.mid            # v6 composition (current canonical, composite 0.999)
+python scripts/compose_v6.py data/track_v6.mid            # regenerate the v6 composition
+python scripts/hitmetrics.py data/track_v5.mid           # v5 composition (raw v4-target score; see track_v5_score.txt for the v5-target score, reports/targets_v6_diff.md for its v6 score)
 python scripts/compose_v4.py                             # generate a new v4-targeted one
 python scripts/compose_v5.py data/track_v5.mid            # regenerate the v5 composition
 ```
@@ -291,7 +323,24 @@ See "Where the vision goes next" below.
    the gates measuring that data aren't quietly biasing it."
 
 ## Where the vision goes next
-**Highest-value immediate next step:** expand `data/corpus_songlist.csv` with
+
+**Open decision: how to get corpus-backed drum targets.** Melody + chords
+are done (`compose_v6.py`, composite 0.999). Drums cannot follow the same
+recipe — Theorytab has no drum data — so pick one:
+- **(a) Literature-only drum metrics**, explicitly tagged `literature` not
+  `corpus-hooktheory` (kick density, snare-backbeat alignment, hi-hat
+  subdivision rate, drum-syncopation), sourced from published pop-production
+  research. Fastest, but the drums genuinely won't be "from the songs."
+- **(b) A second, drum-bearing corpus** (e.g. Magenta's Groove MIDI Dataset,
+  or percussion-onset-only audio analysis on full songs — deliberately NOT
+  pitch transcription, so it doesn't reopen the two failed melody-transcription
+  attempts) to get real corpus-backed drum targets. New acquisition work,
+  same shape as the Theorytab pipeline was.
+- **(c) Keep drums as unscored arrangement flavor by design** and say so
+  plainly in the README — matches the project's original framing ("strictly
+  melody, rhythm, and harmony... no production analysis").
+
+**Also highest-value:** expand `data/corpus_songlist.csv` with
 more 2023–2025 hits and re-run `fetch_theorytab.py` → `hookpad_to_midi.py` →
 `qc_theorytab.py`. The pipeline now has a de-biased ~73% hard-pass rate
 (22/30, up from 27% pre-v6-fix); getting to a few dozen+ validated songs

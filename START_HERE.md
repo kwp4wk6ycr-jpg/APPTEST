@@ -28,7 +28,8 @@ original music to those specs.
 5. Quick sanity check that everything runs:
      pip install -r requirements.txt
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition
-     python scripts/hitmetrics.py data/track_v5.mid    # v5 composition (see data/track_v5_score.txt for its score vs. targets_v5, or reports/targets_v6_diff.md for its score vs. current targets_v6 — 0.955, not yet retuned)
+     python scripts/hitmetrics.py data/track_v6.mid    # CURRENT canonical composition (melody+chords, composite 0.999 vs targets_v6)
+     python scripts/hitmetrics.py data/track_v5.mid    # v5 composition, superseded (see data/track_v5_score.txt for its v5 score, reports/targets_v6_diff.md for its v6 score)
 
 Do not trust any pre-2026 corpus-derived values (the old 40-song
 auto-transcription run) — those are stale and contaminated. The current

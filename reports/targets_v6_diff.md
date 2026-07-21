@@ -77,26 +77,42 @@ unchanged — Theorytab MIDIs are still verse+chorus excerpts (~50-140s), not
 full songs, so those five still can't be corpus-measured. Same reasoning as
 v5, restated in `targets_v6.py`'s header.
 
-## Effect on the current composition
+## Effect on the current composition (and its resolution)
 
-`data/track_v5.mid` (unchanged file, scored against the new targets):
+`data/track_v5.mid` (unchanged file, scored against the new targets and the
+new default empirical CHORD_PRIOR — see `hitmetrics.py`'s
+`_load_default_chord_prior()`):
 
 | metric | value | v6 target | v5 verdict | v6 verdict |
 |---|---|---|---|---|
 | pitch_range_semitones | 17 | 19-28 | pass (14-19) | **fail — below new floor** |
 | arch_score | -0.14 | -0.12-0.27 | fail (-0.13 floor) | fail (-0.12 floor, same miss) |
 | syncopation_index | 0.377 | 0.22-0.35 | pass (0.22-0.48) | **fail — above new ceiling** |
-| mean_chord_surprise | 2.74 | 2.79-5.75 | pass (2.42-6.10) | **fail — below new floor** |
+| mean_chord_surprise | 2.74 (old hand-guessed prior) | 3.14-4.41 (new empirical prior) | pass (2.42-6.10, old prior) | **pass — 3.22, no composition change needed** |
 
-Composite: 0.998 (v5) -> **0.955 (v6)**, all other 12 metrics still pass.
+Composite: 0.998 (v5, old target/prior) -> 0.956 (track_v5.mid re-scored
+against v6 targets + empirical prior) — 3 real near-misses, not 4;
+`mean_chord_surprise` turned out to be a prior-choice artifact, not a real
+melody/chord problem.
 
-This is reported honestly, not compensated for by loosening v6 — same
-guardrail as v5. `compose_v5.py` was tuned to fit the v5 band exactly
-(pitch range 14-19, arch -0.13 floor); v6's floor moved past where that
-melody sits. A `compose_v6.py` retune (widen range further past 19,
-reduce syncopated offbeat placement slightly, use higher-surprise chords
-more often) would close these four near-misses — **not done in this pass**,
-flagged as the natural next step if a v6-perfect composition is wanted.
+**Resolved in `scripts/compose_v6.py`.** Per guardrail #2, every fix below
+is a composition change, not a target change:
+- `pitch_range_semitones`: VERSE_A/VERSE_B/BRIDGE's low dip lowered
+  55 -> 52 (widens range without adding a new leap; raising HOOK's peak was
+  tried first and rejected because it created a new >=5-semitone interval
+  at every hook occurrence, breaking `leap_anomaly_count`'s own ceiling).
+- `arch_score`: one of BRIDGE's 4 repeated dip-then-rise phrases replaced
+  with a plain ascending contour (`BRIDGE_ASC`), moving the mean from
+  -4/28 to -3/28 — 3/4 bridge reps are still anti-arch, so the original
+  "not every phrase arches" intent survives.
+- `syncopation_index`: the specific weak-beat onset positions contributing
+  the most weighted syncopation events (computed directly from
+  `hitmetrics.py`'s own weighting, not guessed) were snapped a half-beat
+  closer to the downbeat across HOOK/VERSE_A/VERSE_B/BRIDGE.
+
+Result: `data/track_v6.mid`, composite **0.999**, all 15 metrics pass — see
+`data/track_v6_score.txt` and `compose_v6.py`'s header for the full
+per-metric accounting.
 
 ## Confidence read
 

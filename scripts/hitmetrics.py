@@ -24,6 +24,7 @@ dense non-drum tracks) unless specified.
 import argparse
 import json
 import math
+import os
 import sys
 from collections import Counter, defaultdict
 
@@ -65,14 +66,37 @@ WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
     "time_to_first_hook_s": .10, "hook_occurrences": .08, "duration_s": .04,
 }
 
-# Corpus chord prior (major-key, roman-numeral triads), approximating
-# Hooktheory-style frequency rankings: I and V dominate, vi/IV next,
-# steep drop-off after, chromatic chords rare.
-CHORD_PRIOR = {
+# Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
+# fallback, approximating Hooktheory-style frequency rankings: I and V
+# dominate, vi/IV next, steep drop-off after, chromatic chords rare. This
+# is what CHORD_PRIOR held prior to 2026-07; kept as HAND_GUESSED_CHORD_PRIOR
+# below only as the last-resort fallback when no real prior is available.
+HAND_GUESSED_CHORD_PRIOR = {
     "I": .240, "V": .200, "vi": .150, "IV": .150, "ii": .070, "iii": .035,
     "bVII": .030, "iv": .020, "bVI": .018, "bIII": .015, "II": .012,
     "III": .010, "v": .010, "i": .010, "VII": .005, "other": .035,
 }
+
+# Default CHORD_PRIOR is now the empirical prior built by build_chord_prior.py
+# from 38,686 2015+ pop/pop-rock songs (Chordonomicon dataset) --
+# data/chord_prior_2020s.json -- instead of the hand-guessed dict above.
+# Rationale: this project's whole discipline is measured corpus data over
+# literature/hand-guessed defaults wherever real data exists (see targets_v6.py,
+# the QC-gate fix in reports/targets_v6_diff.md); a hand-guessed chord prior
+# was the one place still defaulting to a guess despite a validated empirical
+# alternative sitting unused on disk. Falls back to the hand-guessed dict only
+# if the file is missing (e.g. a fresh clone before running build_chord_prior.py).
+def _load_default_chord_prior():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "chord_prior_2020s.json")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+        return data["unigram"] if isinstance(data, dict) and "unigram" in data else data
+    except (OSError, json.JSONDecodeError, KeyError):
+        return dict(HAND_GUESSED_CHORD_PRIOR)
+
+
+CHORD_PRIOR = _load_default_chord_prior()
 DIATONIC_MAJOR = {"I", "ii", "iii", "IV", "V", "vi"}
 
 MAJOR_PROFILE = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
@@ -372,8 +396,10 @@ if __name__ == "__main__":
     ap.add_argument("--prior", default=None,
                      help="Path to an external chord-prior JSON (e.g. "
                           "data/chord_prior_2020s.json) to use in place of the "
-                          "built-in hand-guessed CHORD_PRIOR for mean_chord_surprise. "
-                          "Default (omitted): unchanged built-in behavior.")
+                          "default CHORD_PRIOR for mean_chord_surprise. Default "
+                          "(omitted): CHORD_PRIOR itself, which is already "
+                          "data/chord_prior_2020s.json's empirical prior if that "
+                          "file is present, else the hand-guessed fallback.")
     args = ap.parse_args()
     external_prior = load_external_prior(args.prior) if args.prior else None
     results = []

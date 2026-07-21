@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Too Sweet",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/hozier__too-sweet__Verse__LAgQbbRZexy.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 32.821,
+    "local_end_beat": 65,
+    "n_melody_notes": 87,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Too Sweet",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/hozier__too-sweet__Pre-Chorus__RzojMMq-NxD.json",
+    "start_beat_global_s": 34.872,
+    "end_beat_global_s": 51.282,
+    "local_end_beat": 33,
+    "n_melody_notes": 40,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Too Sweet",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/hozier__too-sweet__Chorus__AaoGVVEwAxe.json",
+    "start_beat_global_s": 53.333,
+    "end_beat_global_s": 86.154,
+    "local_end_beat": 65,
+    "n_melody_notes": 66,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Too Sweet",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/hozier__too-sweet__Instrumental__JNgqQQJYXgr.json",
+    "start_beat_global_s": 88.205,
+    "end_beat_global_s": 104.615,
+    "local_end_beat": 33,
+    "n_melody_notes": 36,
+    "tempo_bpm": 117
+  }
+]

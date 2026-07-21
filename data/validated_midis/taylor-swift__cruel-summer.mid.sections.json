@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Cruel Summer",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/taylor-swift__cruel-summer__Verse__dPoDBqvXgnM.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 22.588,
+    "local_end_beat": 33,
+    "n_melody_notes": 76,
+    "tempo_bpm": 85
+  },
+  {
+    "name": "Cruel Summer",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/taylor-swift__cruel-summer__Chorus__VMgJEAvymqK.json",
+    "start_beat_global_s": 25.412,
+    "end_beat_global_s": 53.647,
+    "local_end_beat": 41,
+    "n_melody_notes": 76,
+    "tempo_bpm": 85
+  },
+  {
+    "name": "Cruel Summer",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/taylor-swift__cruel-summer__Bridge__ROmNkazAgNw.json",
+    "start_beat_global_s": 56.471,
+    "end_beat_global_s": 81.882,
+    "local_end_beat": 37,
+    "n_melody_notes": 97,
+    "tempo_bpm": 85
+  }
+]

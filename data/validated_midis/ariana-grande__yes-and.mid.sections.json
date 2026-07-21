@@ -1,0 +1,29 @@
+[
+  {
+    "name": "yes and",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/ariana-grande__yes-and__Intro__jDgXPOBNgKl.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 32.269,
+    "local_end_beat": 65,
+    "n_melody_notes": 76,
+    "tempo_bpm": 119
+  },
+  {
+    "name": "yes and",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/ariana-grande__yes-and__Verse-and-Pre-Chorus__nLgaPZEGmYp.json",
+    "start_beat_global_s": 34.286,
+    "end_beat_global_s": 66.555,
+    "local_end_beat": 65,
+    "n_melody_notes": 69,
+    "tempo_bpm": 119
+  },
+  {
+    "name": "yes and",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/ariana-grande__yes-and__Chorus__WeglwPNvmrY.json",
+    "start_beat_global_s": 68.571,
+    "end_beat_global_s": 84.706,
+    "local_end_beat": 33,
+    "n_melody_notes": 31,
+    "tempo_bpm": 119
+  }
+]

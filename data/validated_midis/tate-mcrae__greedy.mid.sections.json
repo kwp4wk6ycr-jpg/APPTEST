@@ -1,0 +1,38 @@
+[
+  {
+    "name": "greedy",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__greedy__Verse__JkmZjqr_mqn.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 17.297,
+    "local_end_beat": 33,
+    "n_melody_notes": 57,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "greedy",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__greedy__Chorus__nLgaMBkEgYp.json",
+    "start_beat_global_s": 19.459,
+    "end_beat_global_s": 56.216,
+    "local_end_beat": 69,
+    "n_melody_notes": 45,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "greedy",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__greedy__Bridge__lamkbGveoDM.json",
+    "start_beat_global_s": 58.378,
+    "end_beat_global_s": 92.973,
+    "local_end_beat": 65,
+    "n_melody_notes": 51,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "greedy",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__greedy__Instrumental__nJmBYABbpoA.json",
+    "start_beat_global_s": 95.135,
+    "end_beat_global_s": 112.432,
+    "local_end_beat": 33,
+    "n_melody_notes": 64,
+    "tempo_bpm": 111
+  }
+]

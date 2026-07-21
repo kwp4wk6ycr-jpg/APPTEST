@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Espresso",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__espresso__Verse__RPxe-ylGLxb.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 36.923,
+    "local_end_beat": 65,
+    "n_melody_notes": 40,
+    "tempo_bpm": 104
+  },
+  {
+    "name": "Espresso",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__espresso__Pre-Chorus__JkmZAPWjPoq.json",
+    "start_beat_global_s": 39.231,
+    "end_beat_global_s": 76.154,
+    "local_end_beat": 65,
+    "n_melody_notes": 68,
+    "tempo_bpm": 104
+  },
+  {
+    "name": "Espresso",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__espresso__Chorus__VMgJXZYPWoq.json",
+    "start_beat_global_s": 78.462,
+    "end_beat_global_s": 115.385,
+    "local_end_beat": 65,
+    "n_melody_notes": 61,
+    "tempo_bpm": 104
+  }
+]

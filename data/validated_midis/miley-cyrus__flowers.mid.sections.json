@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Flowers",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/miley-cyrus__flowers__Verse-and-Pre-Chorus__ZwxKLMaPoed.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 26.441,
+    "local_end_beat": 53,
+    "n_melody_notes": 52,
+    "tempo_bpm": 118
+  },
+  {
+    "name": "Flowers",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/miley-cyrus__flowers__Chorus__yvmr-KzaoOW.json",
+    "start_beat_global_s": 28.475,
+    "end_beat_global_s": 58.983,
+    "local_end_beat": 61,
+    "n_melody_notes": 61,
+    "tempo_bpm": 118
+  },
+  {
+    "name": "Flowers",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/miley-cyrus__flowers__Chorus-Lead-Out__dPoDLW_XonM.json",
+    "start_beat_global_s": 61.017,
+    "end_beat_global_s": 77.288,
+    "local_end_beat": 33,
+    "n_melody_notes": 45,
+    "tempo_bpm": 118
+  },
+  {
+    "name": "Flowers",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/miley-cyrus__flowers__Instrumental__QLgnVnqBg-V.json",
+    "start_beat_global_s": 79.322,
+    "end_beat_global_s": 103.729,
+    "local_end_beat": 49,
+    "n_melody_notes": 58,
+    "tempo_bpm": 118
+  }
+]

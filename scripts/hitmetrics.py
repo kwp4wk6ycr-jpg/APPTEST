@@ -108,17 +108,23 @@ def detect_key(pm):
 
 
 def pick_melody_track(pm, override=None):
+    if override is not None:
+        return pm.instruments[override]
+    # explicit track naming (e.g. hookpad_to_midi.py's "melody" instrument) is
+    # ground truth when present -- trust it before falling back to a guess.
+    named = [i for i in pm.instruments if i.name == "melody"]
+    if named:
+        return named[0]
     cands = []
     for i, inst in enumerate(pm.instruments):
         if inst.is_drum or len(inst.notes) < 8:
             continue
         pitches = [n.pitch for n in inst.notes]
         cands.append((i, np.mean(pitches), len(inst.notes)))
-    if override is not None:
-        return pm.instruments[override]
     if not cands:
         return None
-    # highest mean pitch among tracks with enough notes = usual topline heuristic
+    # highest mean pitch among tracks with enough notes = usual topline heuristic,
+    # used only when no track is explicitly named (e.g. extract_pipeline.py output)
     cands.sort(key=lambda c: (-c[1], -c[2]))
     return pm.instruments[cands[0][0]]
 

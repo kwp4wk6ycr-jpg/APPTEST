@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Birds Of A Feather",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__birds-of-a-feather__Verse__ZbgOGGQQwgn.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 38.857,
+    "local_end_beat": 69,
+    "n_melody_notes": 64,
+    "tempo_bpm": 105
+  },
+  {
+    "name": "Birds Of A Feather",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__birds-of-a-feather__Pre-Chorus__Abm_KeBLmak.json",
+    "start_beat_global_s": 41.143,
+    "end_beat_global_s": 59.429,
+    "local_end_beat": 33,
+    "n_melody_notes": 48,
+    "tempo_bpm": 105
+  },
+  {
+    "name": "Birds Of A Feather",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__birds-of-a-feather__Chorus__kwxAlpnrgKG.json",
+    "start_beat_global_s": 61.714,
+    "end_beat_global_s": 98.286,
+    "local_end_beat": 65,
+    "n_melody_notes": 74,
+    "tempo_bpm": 105
+  },
+  {
+    "name": "Birds Of A Feather",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__birds-of-a-feather__Instrumental__ZwxKZpeGged.json",
+    "start_beat_global_s": 100.571,
+    "end_beat_global_s": 118.857,
+    "local_end_beat": 33,
+    "n_melody_notes": 48,
+    "tempo_bpm": 105
+  },
+  {
+    "name": "Birds Of A Feather",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__birds-of-a-feather__Pre-Outro__dPoDee--dmn.json",
+    "start_beat_global_s": 121.143,
+    "end_beat_global_s": 160.0,
+    "local_end_beat": 69,
+    "n_melody_notes": 46,
+    "tempo_bpm": 105
+  }
+]

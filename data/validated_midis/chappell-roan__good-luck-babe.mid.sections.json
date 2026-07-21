@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Good Luck Babe",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__good-luck-babe__Intro__VMgJXrwakoq.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 8.205,
+    "local_end_beat": 17,
+    "n_melody_notes": 20,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Good Luck Babe",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__good-luck-babe__Verse__ZOxVpeDNmdq.json",
+    "start_beat_global_s": 10.256,
+    "end_beat_global_s": 45.128,
+    "local_end_beat": 69,
+    "n_melody_notes": 35,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Good Luck Babe",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__good-luck-babe__Pre-Chorus__ZbgOlNWwxnY.json",
+    "start_beat_global_s": 47.179,
+    "end_beat_global_s": 55.385,
+    "local_end_beat": 17,
+    "n_melody_notes": 29,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Good Luck Babe",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__good-luck-babe__Chorus__QLgnlbrKZo-.json",
+    "start_beat_global_s": 57.436,
+    "end_beat_global_s": 92.308,
+    "local_end_beat": 69,
+    "n_melody_notes": 78,
+    "tempo_bpm": 117
+  },
+  {
+    "name": "Good Luck Babe",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__good-luck-babe__Bridge__bWgMWXkYXol.json",
+    "start_beat_global_s": 94.359,
+    "end_beat_global_s": 121.026,
+    "local_end_beat": 53,
+    "n_melody_notes": 81,
+    "tempo_bpm": 117
+  }
+]

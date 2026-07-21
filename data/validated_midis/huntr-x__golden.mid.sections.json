@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Intro__yvgPXXeDjgY.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 15.61,
+    "local_end_beat": 33,
+    "n_melody_notes": 85,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Verse__RPxeDKvqgb_.json",
+    "start_beat_global_s": 17.561,
+    "end_beat_global_s": 48.78,
+    "local_end_beat": 65,
+    "n_melody_notes": 84,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Pre-Chorus__dPoDekeNdmn.json",
+    "start_beat_global_s": 50.732,
+    "end_beat_global_s": 66.341,
+    "local_end_beat": 33,
+    "n_melody_notes": 26,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Chorus__nJmBDjyExAV.json",
+    "start_beat_global_s": 68.293,
+    "end_beat_global_s": 117.073,
+    "local_end_beat": 101,
+    "n_melody_notes": 87,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Bridge__dPoDdjrdonM.json",
+    "start_beat_global_s": 119.024,
+    "end_beat_global_s": 153.024,
+    "local_end_beat": 69,
+    "n_melody_notes": 67,
+    "tempo_bpm": 120
+  },
+  {
+    "name": "Golden",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/huntr-x__golden__Outro__zngRWWPQBxJ.json",
+    "start_beat_global_s": 155.024,
+    "end_beat_global_s": 172.585,
+    "local_end_beat": 37,
+    "n_melody_notes": 50,
+    "tempo_bpm": 123
+  }
+]

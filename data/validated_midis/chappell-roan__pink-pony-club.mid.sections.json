@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Verse__nLgawwnDGoY.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 36.571,
+    "local_end_beat": 65,
+    "n_melody_notes": 93,
+    "tempo_bpm": 105
+  },
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Pre-Chorus__bWgMjeJXxlX.json",
+    "start_beat_global_s": 38.857,
+    "end_beat_global_s": 56.801,
+    "local_end_beat": 33,
+    "n_melody_notes": 45,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Chorus__KexEaG_Lx_B.json",
+    "start_beat_global_s": 59.044,
+    "end_beat_global_s": 76.988,
+    "local_end_beat": 33,
+    "n_melody_notes": 47,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Bridge__WeglKOONYmr.json",
+    "start_beat_global_s": 79.231,
+    "end_beat_global_s": 97.693,
+    "local_end_beat": 33,
+    "n_melody_notes": 43,
+    "tempo_bpm": 104
+  },
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Solo__Abm_XaMQgak.json",
+    "start_beat_global_s": 100.0,
+    "end_beat_global_s": 108.972,
+    "local_end_beat": 17,
+    "n_melody_notes": 61,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Pink Pony Club",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/chappell-roan__pink-pony-club__Outro__ROmNOAA_jgN.json",
+    "start_beat_global_s": 111.215,
+    "end_beat_global_s": 129.159,
+    "local_end_beat": 33,
+    "n_melody_notes": 60,
+    "tempo_bpm": 107
+  }
+]

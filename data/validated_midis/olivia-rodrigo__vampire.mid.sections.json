@@ -1,0 +1,38 @@
+[
+  {
+    "name": "vampire",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/olivia-rodrigo__vampire__Intro__nLgaMvjEgYp.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 14.118,
+    "local_end_beat": 17,
+    "n_melody_notes": 24,
+    "tempo_bpm": 68
+  },
+  {
+    "name": "vampire",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/olivia-rodrigo__vampire__Verse__KexELKdKg_B.json",
+    "start_beat_global_s": 17.647,
+    "end_beat_global_s": 59.691,
+    "local_end_beat": 97,
+    "n_melody_notes": 89,
+    "tempo_bpm": 137
+  },
+  {
+    "name": "vampire",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/olivia-rodrigo__vampire__Chorus__RPxezNb-ob_.json",
+    "start_beat_global_s": 61.443,
+    "end_beat_global_s": 105.238,
+    "local_end_beat": 101,
+    "n_melody_notes": 81,
+    "tempo_bpm": 137
+  },
+  {
+    "name": "vampire",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/olivia-rodrigo__vampire__Bridge__YAg-QEGVBgl.json",
+    "start_beat_global_s": 106.99,
+    "end_beat_global_s": 135.019,
+    "local_end_beat": 65,
+    "n_melody_notes": 61,
+    "tempo_bpm": 137
+  }
+]

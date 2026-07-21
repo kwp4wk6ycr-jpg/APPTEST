@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Training Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__training-season__Verse__dPoDwGWBxnM.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 31.475,
+    "local_end_beat": 65,
+    "n_melody_notes": 70,
+    "tempo_bpm": 122
+  },
+  {
+    "name": "Training Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__training-season__Pre-Chorus__jDgXBkjnoKl.json",
+    "start_beat_global_s": 33.443,
+    "end_beat_global_s": 41.311,
+    "local_end_beat": 17,
+    "n_melody_notes": 14,
+    "tempo_bpm": 122
+  },
+  {
+    "name": "Training Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__training-season__Chorus__Abm_EjaQxak.json",
+    "start_beat_global_s": 43.279,
+    "end_beat_global_s": 82.623,
+    "local_end_beat": 81,
+    "n_melody_notes": 97,
+    "tempo_bpm": 122
+  },
+  {
+    "name": "Training Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__training-season__Bridge__JNgqXNjJmrz.json",
+    "start_beat_global_s": 84.59,
+    "end_beat_global_s": 115.81,
+    "local_end_beat": 65,
+    "n_melody_notes": 65,
+    "tempo_bpm": 123
+  },
+  {
+    "name": "Training Season",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__training-season__Solo__RPxekDALmb_.json",
+    "start_beat_global_s": 117.761,
+    "end_beat_global_s": 148.98,
+    "local_end_beat": 65,
+    "n_melody_notes": 26,
+    "tempo_bpm": 123
+  }
+]

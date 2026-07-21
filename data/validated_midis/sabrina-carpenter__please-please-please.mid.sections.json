@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Please Please Please",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__please-please-please__Verse__nvgykMn_okA.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 38.131,
+    "local_end_beat": 69,
+    "n_melody_notes": 92,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Please Please Please",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__please-please-please__Chorus__JNgqPMEWmrz.json",
+    "start_beat_global_s": 40.374,
+    "end_beat_global_s": 76.262,
+    "local_end_beat": 65,
+    "n_melody_notes": 57,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Please Please Please",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__please-please-please__Bridge__kygzZMYPgKB.json",
+    "start_beat_global_s": 78.505,
+    "end_beat_global_s": 98.692,
+    "local_end_beat": 37,
+    "n_melody_notes": 56,
+    "tempo_bpm": 107
+  },
+  {
+    "name": "Please Please Please",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sabrina-carpenter__please-please-please__Outro__ZwxKRJMLGge.json",
+    "start_beat_global_s": 100.935,
+    "end_beat_global_s": 154.766,
+    "local_end_beat": 97,
+    "n_melody_notes": 59,
+    "tempo_bpm": 107
+  }
+]

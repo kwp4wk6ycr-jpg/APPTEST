@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Dance The Night",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__dance-the-night__Verse-and-Pre-Chorus__YAg-QEqLKgl.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 33.514,
+    "local_end_beat": 63,
+    "n_melody_notes": 108,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "Dance The Night",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__dance-the-night__Chorus__jDgX_kVqemK.json",
+    "start_beat_global_s": 35.676,
+    "end_beat_global_s": 52.973,
+    "local_end_beat": 33,
+    "n_melody_notes": 47,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "Dance The Night",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__dance-the-night__Chorus-Lead-Out__nvgyvXJPexk.json",
+    "start_beat_global_s": 55.135,
+    "end_beat_global_s": 72.432,
+    "local_end_beat": 33,
+    "n_melody_notes": 43,
+    "tempo_bpm": 111
+  },
+  {
+    "name": "Dance The Night",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/dua-lipa__dance-the-night__Instrumental__bWgMWXPNEol.json",
+    "start_beat_global_s": 74.595,
+    "end_beat_global_s": 104.865,
+    "local_end_beat": 57,
+    "n_melody_notes": 84,
+    "tempo_bpm": 111
+  }
+]

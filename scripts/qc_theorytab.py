@@ -126,7 +126,39 @@ def musical_seconds(sections_meta):
     return sum(sm["end_beat_global_s"] - sm["start_beat_global_s"] for sm in sections_meta)
 
 
-def melody_sanity_gate(melody_inst, tab_bpm, sections_meta):
+def range_plausibility_gate(computed_range, page_stat):
+    """Is the computed pitch range a genuine wide vocal line, or a transcription
+    artifact (octave error, wrong-track pickup)? A flat semitone cap can't tell
+    the difference — modern pop toplines routinely exceed two octaves. Instead,
+    cross-check against Hooktheory's own published melody_range for this song:
+    agreement (within CROSS_VAL_TOL) means the width is real, regardless of how
+    wide; disagreement means something in our pipeline mangled it.
+    If Hooktheory publishes no range for this song, fall back to a generous
+    absolute cap (3 octaves = 36 semitones) that only catches gross artifacts,
+    not real-but-wide vocal lines — and flag the result as fallback/low-confidence."""
+    mr = page_stat.get("melody_range") if page_stat else None
+    if mr:
+        m = re.match(r"\s*([A-G][#b]?-?\d+)\s*[–\-]\s*([A-G][#b]?-?\d+)", mr)
+        if m:
+            try:
+                lo = pretty_midi.note_name_to_number(m.group(1).replace("♯", "#"))
+                hi = pretty_midi.note_name_to_number(m.group(2).replace("♯", "#"))
+                page_range = hi - lo
+                if page_range > 0:
+                    diff = abs(computed_range - page_range) / page_range
+                    ok = diff <= CROSS_VAL_TOL
+                    reason = (f"range={computed_range}st vs Hooktheory-published={page_range}st "
+                              f"({diff*100:.0f}% off, tol={CROSS_VAL_TOL*100:.0f}%)")
+                    return ok, reason
+            except Exception:
+                pass
+    # no usable published range: fall back to a wide gross-artifact cap only
+    ok = computed_range <= 36
+    reason = f"range={computed_range}st (no Hooktheory range to cross-check; fallback cap 36st)"
+    return ok, reason
+
+
+def melody_sanity_gate(melody_inst, tab_bpm, sections_meta, page_stat=None):
     notes = sorted(melody_inst.notes, key=lambda n: n.start)
     n = len(notes)
     if n == 0:
@@ -137,9 +169,10 @@ def melody_sanity_gate(melody_inst, tab_bpm, sections_meta):
     density = n / total_s if total_s > 0 else 0
     reasons = []
     ok = True
-    if prange > 19:
+    range_ok, range_reason = range_plausibility_gate(prange, page_stat)
+    if not range_ok:
         ok = False
-        reasons.append(f"pitch_range={prange}st > 19")
+        reasons.append(f"pitch_range implausible: {range_reason}")
     if not (1.5 <= density <= 5.0):
         ok = False
         reasons.append(f"density={density:.2f} notes/s out of [1.5,5.0]")
@@ -244,15 +277,15 @@ def main():
         # --- section coverage gate ---
         sec_status, sec_reason = section_coverage_gate(rows, sections_meta, melody_inst)
 
-        # --- melody sanity gate ---
-        sanity_status, sanity_reason, sanity_detail = melody_sanity_gate(melody_inst, tab_bpm, sections_meta)
+        # --- melody sanity gate (range check cross-validated against Hooktheory) ---
+        page_key = f"{artist_slug}/{song_slug}"
+        page_stat = pagestats.get(page_key)
+        sanity_status, sanity_reason, sanity_detail = melody_sanity_gate(melody_inst, tab_bpm, sections_meta, page_stat)
 
         # --- voice plausibility (soft) ---
         voice_flag, voice_frac = voice_plausibility_gate(melody_inst)
 
-        # --- cross-validation (soft) ---
-        page_key = f"{artist_slug}/{song_slug}"
-        page_stat = pagestats.get(page_key)
+        # --- cross-validation (soft; range already hard-checked above, this also covers density) ---
         xval_flag, xval_msg = cross_validation_gate(melody_inst, tab_bpm, page_stat, sections_meta)
 
         # --- trust gate (soft, re-fetch) ---

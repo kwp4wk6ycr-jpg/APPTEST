@@ -1,0 +1,36 @@
+#!/bin/bash
+# Hit Lab.app launcher: starts a local static server for app/ (if not
+# already running) and opens it in the default browser. Uses system
+# python3's stdlib http.server -- app/index.html only needs that (React +
+# Babel load from CDN), not the numpy/pretty_midi pipeline the rest of the
+# project needs, so this works even without the project's .venv.
+
+set -e
+
+# Resolve the repo root: this script lives at
+# "Hit Lab.app/Contents/MacOS/Hit Lab", repo root is 4 levels up.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+APP_DIR="$REPO_ROOT/app"
+PORT=8934
+LOG="$REPO_ROOT/.hitlab_server.log"
+PIDFILE="$REPO_ROOT/.hitlab_server.pid"
+
+is_running() {
+  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+if ! is_running; then
+  cd "$APP_DIR"
+  nohup python3 -m http.server "$PORT" >"$LOG" 2>&1 &
+  echo $! > "$PIDFILE"
+  # give it a moment to bind the port before we open the browser
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -s -o /dev/null "http://localhost:$PORT/index.html"; then
+      break
+    fi
+    sleep 0.3
+  done
+fi
+
+open "http://localhost:$PORT/index.html"

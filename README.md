@@ -235,6 +235,19 @@ not changing how it works. See "Where the vision goes next" below.
   regardless of seed — fixed, see git history for detail). Does NOT
   generate or score drums (`hitmetrics.py`/`targets_v7.py`'s 4 drum metrics
   have no JS-side equivalent — out of scope). Only one song plays at a time.
+- **index.html** — zero-build dev harness for `hit-lab.jsx` (see below).
+
+### Hit Lab.app (repo root)
+Double-clickable macOS app wrapping `app/index.html` — no Terminal, no
+Node/npm needed. `Contents/MacOS/Hit Lab` is a shell script that starts a
+local static server for `app/` (system `python3`'s stdlib `http.server` —
+`index.html` only needs that, not the project's numpy/pretty_midi `.venv`)
+if one isn't already running on port 8934, then opens it in your default
+browser. Safe to double-click repeatedly (checks a pidfile, won't spawn a
+duplicate server). Drag it to `/Applications` or the Dock to launch like
+any other app. First launch may need right-click → Open once (unsigned
+app, Gatekeeper). Server log/pidfile: `.hitlab_server.log`/`.pid` at repo
+root (gitignored).
 
 ---
 

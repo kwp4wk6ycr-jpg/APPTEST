@@ -1,0 +1,62 @@
+[
+  {
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 17.77777777777778,
+    "file": "__Chorus__"
+  },
+  {
+    "start_beat_global_s": 17.77777777777778,
+    "end_beat_global_s": 35.55555555555556,
+    "file": "__Verse__"
+  },
+  {
+    "start_beat_global_s": 35.55555555555556,
+    "end_beat_global_s": 44.44444444444444,
+    "file": "__PreChorus__"
+  },
+  {
+    "start_beat_global_s": 44.44444444444444,
+    "end_beat_global_s": 62.22222222222223,
+    "file": "__Chorus__"
+  },
+  {
+    "start_beat_global_s": 62.22222222222223,
+    "end_beat_global_s": 71.11111111111111,
+    "file": "__Other__"
+  },
+  {
+    "start_beat_global_s": 71.11111111111111,
+    "end_beat_global_s": 88.88888888888889,
+    "file": "__Verse__"
+  },
+  {
+    "start_beat_global_s": 88.88888888888889,
+    "end_beat_global_s": 97.77777777777779,
+    "file": "__PreChorus__"
+  },
+  {
+    "start_beat_global_s": 97.77777777777779,
+    "end_beat_global_s": 115.55555555555556,
+    "file": "__Chorus__"
+  },
+  {
+    "start_beat_global_s": 115.55555555555556,
+    "end_beat_global_s": 124.44444444444446,
+    "file": "__Other__"
+  },
+  {
+    "start_beat_global_s": 124.44444444444446,
+    "end_beat_global_s": 142.22222222222223,
+    "file": "__Bridge__"
+  },
+  {
+    "start_beat_global_s": 142.22222222222223,
+    "end_beat_global_s": 160.0,
+    "file": "__Chorus__"
+  },
+  {
+    "start_beat_global_s": 160.0,
+    "end_beat_global_s": 177.77777777777777,
+    "file": "__Chorus__"
+  }
+]

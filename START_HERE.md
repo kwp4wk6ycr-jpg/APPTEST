@@ -34,9 +34,13 @@ original music to those specs.
    prior, so it cannot drift from the project; `scripts/verify_app_parity.py`
    proves its JS engine matches hitmetrics.py. Nearly every knob (targets,
    weights, prior, structure, melody params, drums) is editable in-app.
-6. Quick sanity check that everything runs:
+6. Quick sanity check that everything runs. IMPORTANT: hitmetrics.py's bare
+   CLI (no --targets) scores against its own old built-in preset, NOT any
+   targets_vN.py file -- pass --targets explicitly or the numbers below won't
+   match:
      pip install -r requirements.txt
-     python scripts/hitmetrics.py data/track_v7.mid    # CURRENT canonical composition (melody+chords+drums, composite 1.000 vs targets_v7)
+     python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # CURRENT canonical composition (voiced chords + melody dynamics, composite 1.000 vs targets_v8)
+     python scripts/hitmetrics.py data/track_v7.mid --targets targets_v7  # v8's predecessor (root-position chords, flat velocity), composite 1.000 vs targets_v7
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition
      python scripts/hitmetrics.py data/track_v6.mid    # v6 composition, superseded (see reports/targets_v7_diff.md for why its score changed)
 

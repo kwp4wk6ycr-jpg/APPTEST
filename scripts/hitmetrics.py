@@ -25,6 +25,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from collections import Counter, defaultdict
 
@@ -62,6 +63,25 @@ TARGETS = {
     "snare_backbeat_score":    (0.90, 1.0),    # near-universal backbeat placement (beats 2 & 4) in pop
     "hihat_regularity":        (0.85, 1.0),    # consistent straight subdivision
     "drum_syncopation_index":  (0.0, 0.15),    # rhythm-section backbone is much less syncopated than melody
+    # dynamics (velocity) -- LITERATURE-ONLY, NOT corpus-derived, added
+    # targets_v8. Same structural blocker as the drum block above: the
+    # Hooktheory Theorytab corpus has no velocity field at all, and
+    # hookpad_to_midi.py writes constant per-track velocities for every
+    # corpus MIDI, so there is nothing to recalibrate from. Values here are
+    # copied verbatim from targets_v8.py / targets_v8_dynamics.py (see that
+    # file for full citations); dynamics_metrics() OMITS these keys entirely
+    # for constant/near-constant-velocity MIDI (true of every corpus and
+    # compose_v3-v7.py file as of v8), so in practice these targets are
+    # inert no-ops against every MIDI this project has generated so far --
+    # they only activate once a file carries real, varied velocity data.
+    "downbeat_vs_weakbeat_velocity_delta": (3, 8),     # literature (KTH rules, converted to velocity units)
+    "metrical_accent_consistency":         (0.6, 1.0), # literature/convention
+    "phrase_velocity_arc_range":           (8, 20),    # literature/convention (Todd phrase-arch model + KTH phrase rule)
+    "phrase_arc_prevalence":               (0.5, 0.9), # literature/convention
+    "melody_velocity_range_full_track":    (35, 100),  # literature/convention (production/mixing convention, e.g. Izhaki)
+    "melody_velocity_std_dev":             (8, 18),    # literature/convention
+    "chorus_vs_verse_velocity_delta":      (5, 15),    # literature/convention (chorus-is-louder convention)
+    "final_chorus_velocity_lift":          (5, 12),    # convention (weakest-grounded: no cited number for the magnitude)
 }
 
 # Weights sum to 1.0 (composite == 1.0 iff every metric scores 1.0). Adding
@@ -70,15 +90,36 @@ TARGETS = {
 # scaled every pre-existing weight by 0.88 to keep the sum exact, rather
 # than just appending and letting the total drift past 1.0.
 WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
-    "pct_stepwise_or_repeat": .0704, "pct_repeated_notes": .044,
-    "pitch_range_semitones": .044, "mean_abs_interval": .044,
-    "leap_anomaly_count": .0528, "arch_score": .0528,
-    "syncopation_index": .1232, "tempo_bpm": .044, "onset_density": .0352,
-    "mean_chord_surprise": .088, "n_unique_chords": .044,
-    "chromatic_chord_share": .044,
-    "time_to_first_hook_s": .088, "hook_occurrences": .0704, "duration_s": .0352,
-    "kicks_per_bar": .03, "snare_backbeat_score": .03,
-    "hihat_regularity": .03, "drum_syncopation_index": .03,
+    "pct_stepwise_or_repeat": .053856, "pct_repeated_notes": .03366,
+    "pitch_range_semitones": .03366, "mean_abs_interval": .03366,
+    "leap_anomaly_count": .040392, "arch_score": .040392,
+    "syncopation_index": .094248, "tempo_bpm": .03366, "onset_density": .026928,
+    "mean_chord_surprise": .06732, "n_unique_chords": .03366,
+    "chromatic_chord_share": .03366,
+    "time_to_first_hook_s": .06732, "hook_occurrences": .053856, "duration_s": .026928,
+    "kicks_per_bar": .02295, "snare_backbeat_score": .02295,
+    "hihat_regularity": .02295, "drum_syncopation_index": .02295,
+    # dynamics (velocity) -- added targets_v8, all literature-only (no
+    # corpus, same as drums above). Weighted using the SAME per-metric
+    # scale drums already established for literature/convention metrics
+    # (.03 pre-rescale each), with two departures: the one target tagged
+    # plain "literature" (a specific cited % figure, not just a documented
+    # convention) gets a modest bump, and final_chorus_velocity_lift --
+    # explicitly flagged in targets_v8_dynamics.py as the WEAKEST-grounded
+    # target in the whole file (no source quantifies the magnitude at all,
+    # not even as a convention) -- gets weighted lowest of all 27 metrics.
+    # Adding these 8 (.235 pre-rescale total) and rescaling the pre-existing
+    # 19 by 0.765 to keep the sum at exactly 1.0 is the same
+    # rescale-don't-just-append technique the drum block's own comment
+    # documents using when IT was added.
+    "downbeat_vs_weakbeat_velocity_delta": .04,   # literature (KTH rules) -- bumped above the .03 convention baseline
+    "metrical_accent_consistency": .03,
+    "phrase_velocity_arc_range": .03,
+    "phrase_arc_prevalence": .03,
+    "melody_velocity_range_full_track": .03,
+    "melody_velocity_std_dev": .03,
+    "chorus_vs_verse_velocity_delta": .03,
+    "final_chorus_velocity_lift": .015,           # weakest-grounded target in the file -- lowest weight of all 27
 }
 
 # Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
@@ -369,6 +410,159 @@ def drum_metrics(pm):
             "drum_syncopation_index": float(drum_syncopation_index)}
 
 
+# ---------------------------------------------------------------------------
+# Dynamics/velocity metrics -- scored against targets_v8_dynamics.py's
+# DYNAMICS_TARGETS (NOT yet wired into this module's own TARGETS/WEIGHTS --
+# that's an explicitly later phase, see targets_v8_dynamics.py's docstring).
+# These keys are simply absent from this file's TARGETS dict for now, so
+# analyze()'s `scores = {k: ... for k in TARGETS if k in metrics}` loop
+# never looks them up and they cannot affect used_weight/composite -- no
+# extra guard needed here to keep them out of scoring, only to keep them
+# out of `metrics` when they aren't actually measurable (see below).
+#
+# hookpad_to_midi.py -- and therefore every MIDI in data/validated_midis/,
+# plus data/track_v7.mid via compose_v7.py -- writes a CONSTANT velocity
+# per instrument (melody=100, chords=70, bass=90), unconditional on any
+# input data (verified directly against the Theorytab JSON schema, which
+# has no velocity field at all -- see targets_v8_dynamics.py's docstring).
+# So on every file this project currently has, melody velocity has zero
+# variance and every metric below is undefined/degenerate. Per this
+# module's existing "skip, don't fake a value" convention (e.g.
+# drum_metrics() returning an all-zero dict when there's no drum track,
+# chord_metrics() returning empty results when there are no segments),
+# these metrics are SKIPPED -- simply omitted from the returned dict --
+# rather than reported as 0 or as a failing value, whenever the input
+# doesn't carry real velocity variation or lacks the section labels a
+# given metric needs.
+MIN_NOTES_FOR_VELOCITY_METRICS = 8  # mirrors hook_metrics()'s own
+# "too few notes to trust a statistic" floor.
+VELOCITY_DEGENERATE_STD = 1e-6  # essentially-zero std == constant velocity
+# (e.g. hookpad_to_midi.py's fixed per-instrument values) -- nothing real to measure.
+MIN_PHRASE_NOTES_FOR_ARC = 4  # same floor melody_metrics() uses for arch_score phrases.
+
+
+def _velocity_is_degenerate(velocities):
+    return len(velocities) < MIN_NOTES_FOR_VELOCITY_METRICS or float(np.std(velocities)) <= VELOCITY_DEGENERATE_STD
+
+
+# Theorytab section-type token embedded in hookpad_to_midi.py's per-source
+# filenames (e.g. ".../ariana-grande__yes-and__Chorus__abc123.json") -- the
+# `.sections.json` sidecar's own "name" field is the SONG title (see
+# hookpad_to_midi.py's `load_hookpad_json()`), not the section type, so the
+# type has to be recovered from the source `file` path instead.
+SECTION_TYPE_RE = re.compile(r"__(Verse|Pre-?Chorus|Chorus|Bridge|Intro|Outro)\d*__", re.IGNORECASE)
+
+
+def load_section_labels(midi_path):
+    """Look for a hookpad_to_midi.py `<midi_path>.sections.json` sidecar and
+    classify each section's timing as "verse"/"chorus"/"other" by scanning
+    its `file` field for the Theorytab section-type token. Returns a list of
+    (start_s, end_s, section_type) tuples, or None if no sidecar exists, it
+    doesn't parse, or it carries no timing fields -- this is a best-effort
+    label recovery (filename-token parsing, not a structured section-type
+    field), so callers must treat an all-"other" or absent result as
+    "section info not reliably available" and skip section-dependent
+    metrics rather than guess boundaries."""
+    path = midi_path + ".sections.json"
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, list):
+        return None
+    out = []
+    for r in data:
+        if "start_beat_global_s" not in r or "end_beat_global_s" not in r:
+            continue
+        m = SECTION_TYPE_RE.search(r.get("file", ""))
+        stype = m.group(1).lower().replace("-", "") if m else "other"
+        out.append((r["start_beat_global_s"], r["end_beat_global_s"], stype))
+    return out or None
+
+
+def dynamics_metrics(pm, mono, section_labels=None):
+    """Velocity/dynamics metrics computed from the melody instrument's actual
+    note velocities (the `mono` monophonic-reduced note list melody_metrics()
+    already builds -- same notes arch_score's phrase segmentation uses, reused
+    here for phrase-level arc metrics). Returns only the metrics that are
+    actually computable: constant/near-constant velocity (see
+    VELOCITY_DEGENERATE_STD -- true of every file in this project today, per
+    the module comment above) or missing section labels causes the
+    corresponding key(s) to be OMITTED from the returned dict, never returned
+    as 0 or another placeholder value."""
+    out = {}
+    if len(mono) < MIN_NOTES_FOR_VELOCITY_METRICS:
+        return out
+    velocities = np.array([n.velocity for n in mono], dtype=float)
+    if _velocity_is_degenerate(velocities):
+        return out
+
+    out["melody_velocity_range_full_track"] = float(velocities.max() - velocities.min())
+    out["melody_velocity_std_dev"] = float(velocities.std())
+
+    # --- metrical accent: downbeat vs weak-beat velocity ---
+    downbeats = pm.get_downbeats()
+    beats = pm.get_beats()
+    if len(downbeats) >= 1:
+        beat_len = np.median(np.diff(beats)) if len(beats) > 1 else 0.5
+        tol = beat_len * 0.25  # same onset->grid snapping tolerance flavor as drum_metrics()
+        db_arr = np.array(downbeats)
+        strong_v, weak_v = [], []
+        for n in mono:
+            nearest_db = db_arr[np.argmin(np.abs(db_arr - n.start))]
+            (strong_v if abs(n.start - nearest_db) < tol else weak_v).append(n.velocity)
+        if strong_v and weak_v:
+            mean_weak = float(np.mean(weak_v))
+            out["downbeat_vs_weakbeat_velocity_delta"] = float(np.mean(strong_v) - mean_weak)
+            # fraction of downbeat notes louder than the mean weak-beat velocity,
+            # i.e. following the expected accent direction (matches the target's
+            # (0.6, 1.0) fractional-consistency framing).
+            out["metrical_accent_consistency"] = float(np.mean(np.array(strong_v) > mean_weak))
+
+    # --- phrase-level velocity arc: reuse melody_metrics()'s own phrase
+    # segmentation (split at onset gaps > 1s), applied to the same `mono` list ---
+    onsets = np.array([n.start for n in mono])
+    gaps = np.where(np.diff(onsets) > 1.0)[0]
+    bounds = list(gaps + 1) + [len(mono)]
+    arc_ranges, arc_hits, start = [], [], 0
+    for b in bounds:
+        seg_v = velocities[start:b]
+        if len(seg_v) >= MIN_PHRASE_NOTES_FOR_ARC:
+            arc_ranges.append(float(seg_v.max() - seg_v.min()))
+            peak, trough = int(np.argmax(seg_v)), int(np.argmin(seg_v))
+            # "arc" shape = peak or trough falls strictly inside the phrase
+            # (rises-then-falls or falls-then-rises), not at either end
+            # (which reads as flat/monotonic rather than a genuine arc).
+            arc_hits.append((0 < peak < len(seg_v) - 1) or (0 < trough < len(seg_v) - 1))
+        start = b
+    if arc_ranges:
+        out["phrase_velocity_arc_range"] = float(np.mean(arc_ranges))
+        out["phrase_arc_prevalence"] = float(np.mean(arc_hits))
+
+    # --- section-dependent: chorus vs verse velocity, final-chorus lift ---
+    # Only computed when a `.sections.json` sidecar with verse+chorus labels
+    # is actually available (see load_section_labels()) -- otherwise skipped
+    # rather than guessing section boundaries for arbitrary MIDI.
+    if section_labels:
+        chorus_secs = [(s, e) for (s, e, t) in section_labels if t == "chorus"]
+        verse_secs = [(s, e) for (s, e, t) in section_labels if t == "verse"]
+        chorus_v = [n.velocity for n in mono for (s, e) in chorus_secs if s <= n.start < e]
+        verse_v = [n.velocity for n in mono for (s, e) in verse_secs if s <= n.start < e]
+        if chorus_v and verse_v:
+            out["chorus_vs_verse_velocity_delta"] = float(np.mean(chorus_v) - np.mean(verse_v))
+        if len(chorus_secs) >= 2:
+            chorus_secs_sorted = sorted(chorus_secs, key=lambda x: x[0])
+            *earlier_choruses, last_chorus = chorus_secs_sorted
+            last_v = [n.velocity for n in mono if last_chorus[0] <= n.start < last_chorus[1]]
+            earlier_v = [n.velocity for n in mono for (s, e) in earlier_choruses if s <= n.start < e]
+            if last_v and earlier_v:
+                out["final_chorus_velocity_lift"] = float(np.mean(last_v) - np.mean(earlier_v))
+    return out
+
+
 CHORD_TEMPLATE_MISMATCH_PENALTY = 0.3  # per-pitch-class weight against a
 # candidate template for pitch-class content it does NOT explain -- keeps
 # a 3-note triad from beating a 4-note match on raw content alone while
@@ -583,8 +777,10 @@ def analyze(path, melody_track=None, prior=None):
     s = hook_metrics(mono, duration)
     s["duration_s"] = duration
     d = drum_metrics(pm)
+    section_labels = load_section_labels(path)
+    dyn = dynamics_metrics(pm, mono, section_labels)
 
-    metrics = {**m, **r, **h, **s, **d}
+    metrics = {**m, **r, **h, **s, **d, **dyn}
     scores = {k: score_metric(k, metrics[k]) for k in TARGETS if k in metrics}
     # Weighted mean over whichever WEIGHTS keys the active TARGETS dict
     # actually scored -- NOT a flat sum(WEIGHTS[k]*scores[k] for k in WEIGHTS).
@@ -618,6 +814,14 @@ def report(res):
     print(f"\n{'metric':26} {'value':>10} {'target':>14} {'score':>6}")
     print("-" * 60)
     for k in TARGETS:
+        if k not in res["metrics"]:
+            # Legitimately omitted, not an error -- e.g. dynamics_metrics()
+            # (targets_v8) skips its keys entirely for constant/near-constant
+            # velocity MIDI (true of every file this project has generated
+            # so far). Matches analyze()'s own `for k in TARGETS if k in
+            # metrics` scoring guard.
+            print(f"{k:26} {'(n/a)':>10} {f'{TARGETS[k][0]}-{TARGETS[k][1]}':>14} {'--':>6}  <- not computed for this file")
+            continue
         v = res["metrics"][k]
         lo, hi = TARGETS[k]
         vs = f"{v:.2f}" if isinstance(v, float) else str(v)
@@ -639,7 +843,22 @@ if __name__ == "__main__":
                           "(omitted): CHORD_PRIOR itself, which is already "
                           "data/chord_prior_2020s.json's empirical prior if that "
                           "file is present, else the hand-guessed fallback.")
+    ap.add_argument("--targets", default=None,
+                     help="Name of a targets_vN module (e.g. targets_v8) to score "
+                          "against, mirroring what compose_vN.py's full_score() "
+                          "does internally by swapping hitmetrics.TARGETS at call "
+                          "time. Default (omitted): this module's own built-in "
+                          "TARGETS dict, an older/generic preset that is NOT the "
+                          "same as any targets_vN.py file -- bare `python "
+                          "hitmetrics.py some.mid` scores against that built-in "
+                          "preset, not targets_v7/v8, which is a real footgun (see "
+                          "the track_v7.mid CLI-vs-full_score() discrepancy this "
+                          "flag was added to close). Pass --targets targets_v8 "
+                          "(or targets_v7) to score against the project's actual "
+                          "current corpus/literature targets instead.")
     args = ap.parse_args()
+    if args.targets:
+        TARGETS = __import__(args.targets).TARGETS
     external_prior = load_external_prior(args.prior) if args.prior else None
     results = []
     for f in args.midi:

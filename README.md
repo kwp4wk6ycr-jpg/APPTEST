@@ -375,8 +375,19 @@ If the app was never built, it shows an alert telling you to run the build.
 ## How to pick up the work
 
 ### If continuing composition / analysis:
+
+IMPORTANT: `hitmetrics.py`'s bare CLI (no `--targets`) scores against its own
+old built-in preset dict, NOT any `targets_vN.py` file -- `compose_vN.py`'s
+own `full_score()` swaps the right targets in automatically, but a direct
+`python scripts/hitmetrics.py some.mid` call needs `--targets targets_vN`
+passed explicitly or the composite/pass-fail numbers won't match what that
+version's own docs claim (this is exactly the footgun that made
+`data/track_v7.mid` look like it had regressed to 0.88 when it hadn't).
+
 ```
-python scripts/hitmetrics.py data/track_v7.mid            # v7 composition (CURRENT canonical, composite 1.000, 19 metrics incl. drums)
+python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v8 composition (CURRENT canonical: voiced chords + melody dynamics, composite 1.000, 27 metrics)
+python scripts/compose_v8.py data/track_v8.mid            # regenerate the v8 composition
+python scripts/hitmetrics.py data/track_v7.mid --targets targets_v7  # v7 composition (v8's predecessor: root-position chords, flat velocity, composite 1.000, 19 metrics)
 python scripts/compose_v7.py data/track_v7.mid            # regenerate the v7 composition
 python scripts/hitmetrics.py data/track_v3.mid          # v4 canonical score
 python scripts/hitmetrics.py data/track_v6.mid            # v6 composition, superseded (see reports/targets_v7_diff.md for why its score changed under v7)

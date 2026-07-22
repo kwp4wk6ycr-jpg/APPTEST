@@ -298,6 +298,278 @@ function voiceChord(name){
 function seededRandom(seed){let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
+/* ============================================================
+   VOICE LEADING — a faithful port of scripts/voice_leading.py's exact-DP
+   chord voicer: SAME named cost terms, SAME candidate-generation rules,
+   SAME identity-preservation gate (re-running hitmetrics.py's own
+   best-template-match formula, whose three penalty/presence constants come
+   from PROJECT.chord_template_constants — extracted at build time from
+   hitmetrics.py itself, not re-guessed here, so the gate can't drift).
+   Kept function-for-function parallel to voice_leading.py so the two stay
+   checkable against each other (see scripts/verify_app_parity.py).
+   ============================================================ */
+const VL_BASS_LO=36, VL_BASS_HI=60, VL_UPPER_LO=48, VL_UPPER_HI=84;
+const VL_OCTAVES=[1,2,3,4,5,6];
+const VL_LOW_INTERVAL_LIMIT=40;
+const VL_MAX_ADJACENT_GAP=12;
+const VL_MELODY_GAP_MIN=3, VL_MELODY_CLASH_INTERVAL=1;
+const VL_W_MOVEMENT=1.0, VL_W_COMMON_TONE=-0.6, VL_W_CROSSING=4.0, VL_W_SPACING=2.0,
+      VL_W_LOW_INTERVAL=3.0, VL_W_PARALLEL=5.0, VL_W_REGISTER=2.0, VL_W_MELODY_GAP=1.5,
+      VL_W_MELODY_CLASH=6.0;
+
+// (root, quality, pitch-class template) -- mirrors hitmetrics.py's
+// TRIAD_TEMPLATES construction loop (same root order, same quality order:
+// maj, min, maj7, min7, dom7 per root), so tie-breaking (first-encountered
+// wins, same as Python dict insertion order) matches exactly.
+const VL_TEMPLATES=(()=>{
+  const out=[];
+  for(let r=0;r<12;r++){
+    out.push([r,"maj",[r,(r+4)%12,(r+7)%12]]);
+    out.push([r,"min",[r,(r+3)%12,(r+7)%12]]);
+    out.push([r,"maj7",[r,(r+4)%12,(r+7)%12,(r+11)%12]]);
+    out.push([r,"min7",[r,(r+3)%12,(r+7)%12,(r+10)%12]]);
+    out.push([r,"dom7",[r,(r+4)%12,(r+7)%12,(r+10)%12]]);
+  }
+  return out;
+})();
+const VL_MISMATCH_PENALTY=PROJECT.chord_template_constants.mismatch_penalty;
+const VL_MISSING_PENALTY=PROJECT.chord_template_constants.missing_penalty;
+const VL_PRESENCE_FRACTION=PROJECT.chord_template_constants.presence_fraction;
+
+// Reimplements hitmetrics.py's chord_metrics() inner best-template loop
+// EXACTLY (same constants, same formula) for a standalone 12-vector of
+// pitch-class weights -- mirrors voice_leading.py's _best_template_match().
+function vlBestTemplateMatch(pcw){
+  const total=pcw.reduce((a,b)=>a+b,0);
+  if(total===0) return null;
+  const floor=VL_PRESENCE_FRACTION*total;
+  const sounding=[];for(let p=0;p<12;p++) if(pcw[p]>floor) sounding.push(p);
+  const meanW=total/Math.max(sounding.length,1);
+  let best=null,bestS=-1e18;
+  for(const [root,qual,tpl] of VL_TEMPLATES){
+    let explained=0; for(const p of tpl) explained+=pcw[p];
+    let unexplained=0; for(let p=0;p<12;p++) if(!tpl.includes(p)) unexplained+=pcw[p];
+    let missing=0; for(const p of tpl) if(pcw[p]<=floor) missing++;
+    const s=explained - VL_MISMATCH_PENALTY*unexplained - VL_MISSING_PENALTY*meanW*missing;
+    if(s>bestS){bestS=s;best=[root,qual];}
+  }
+  return best;
+}
+// True iff feeding `pcMultiset` (one pitch class per voice, equal-duration
+// so each occurrence counts as one unit of weight) through the template
+// match above yields the SAME (root, quality) as the original chord -- the
+// hard gate every candidate voicing must pass. Mirrors
+// voice_leading.py's _infers_same_chord().
+function vlInfersSameChord(origRoot,origQual,pcMultiset){
+  const pcw=new Array(12).fill(0);
+  for(const pc of pcMultiset) pcw[pc]+=1.0;
+  const got=vlBestTemplateMatch(pcw);
+  return !!got && got[0]===origRoot && got[1]===origQual;
+}
+// Identify (root_pc, quality) for an original chord's absolute pitches the
+// same way hitmetrics would, using pitches[0] as the intended root -- this
+// project's existing convention. Mirrors voice_leading.py's _identify_chord().
+function vlIdentifyChord(pitches){
+  const rootPc=((pitches[0]%12)+12)%12;
+  const pcs=[...new Set(pitches.map(p=>((p%12)+12)%12))].sort((a,b)=>a-b);
+  const pcw=new Array(12).fill(0);
+  for(const p of pitches) pcw[((p%12)+12)%12]+=1.0;
+  let got=vlBestTemplateMatch(pcw);
+  if(!got || got[0]!==rootPc) got = got || [rootPc,"maj"];
+  return {root:got[0],qual:got[1],pcs};
+}
+function vlPcOctaveChoices(pc,lo,hi){
+  const out=[];
+  for(const o of VL_OCTAVES){ const v=pc+12*o; if(v>=lo&&v<=hi) out.push(v); }
+  return out;
+}
+// Pitch-class MULTISETS of length nVoices to try for this chord -- ONLY
+// ever built from `pcs` (the chord's own tones), plus the root-doubled /
+// 5th-omitted alternative (re-gated below). Mirrors
+// voice_leading.py's _assignments().
+function vlAssignments(rootPc,pcs,nVoices){
+  const out=[];
+  if(nVoices===pcs.length) out.push(pcs.slice());
+  else if(nVoices>pcs.length){
+    const extra=nVoices-pcs.length;
+    out.push(pcs.concat(new Array(extra).fill(rootPc)));
+  } else out.push(pcs.slice());
+  const fifthPc=(rootPc+7)%12;
+  if(pcs.length===3 && pcs.includes(fifthPc) && nVoices>=3){
+    const withoutFifth=pcs.filter(p=>p!==fifthPc);
+    const alt=withoutFifth.concat(new Array(nVoices-withoutFifth.length).fill(rootPc));
+    if(alt.length===nVoices) out.push(alt);
+  }
+  return out;
+}
+// All admissible (post-gate, post-hard-constraint) voicings for one chord
+// slot, as sorted arrays of MIDI pitches. Mirrors
+// voice_leading.py's _candidate_voicings().
+function vlCandidateVoicings(rootPc,pcs,nVoices,origRoot,origQual,melodyPitch,maxCandidates){
+  let candidates=[];
+  for(const assignment of vlAssignments(rootPc,pcs,nVoices)){
+    if(!vlInfersSameChord(origRoot,origQual,assignment)) continue; // HARD GATE
+    const seen=new Set(); const perVoice=[];
+    for(const pc of assignment){
+      const bassRole=!seen.has(pc);
+      const [lo,hi]= bassRole?[VL_BASS_LO,VL_BASS_HI]:[VL_UPPER_LO,VL_UPPER_HI];
+      seen.add(pc);
+      let choices=vlPcOctaveChoices(pc,lo,hi);
+      if(!choices.length) choices=vlPcOctaveChoices(pc,24,96);
+      perVoice.push(choices);
+    }
+    let combos=[[]];
+    for(const choices of perVoice){
+      const next=[];
+      for(const c of combos) for(const ch of choices) next.push(c.concat([ch]));
+      combos=next;
+    }
+    for(const combo of combos){
+      const pitches=[...combo].sort((a,b)=>a-b);
+      if(new Set(pitches).size!==pitches.length) continue; // no exact-unison doubling
+      if(pitches.length>=3){
+        let ok=true;
+        for(let i=1;i<pitches.length-1;i++) if(pitches[i+1]-pitches[i]>VL_MAX_ADJACENT_GAP){ok=false;break;}
+        if(!ok) continue;
+      }
+      if(pitches[0]<VL_BASS_LO-12 || pitches[pitches.length-1]>VL_UPPER_HI+12) continue;
+      if(melodyPitch!==null && melodyPitch!==undefined){
+        const top=pitches[pitches.length-1];
+        if(top>melodyPitch-1) continue;
+        if((((top-melodyPitch)%12)+12)%12===VL_MELODY_CLASH_INTERVAL) continue;
+      }
+      candidates.push(pitches);
+    }
+  }
+  const seenKey=new Set(); const uniq=[];
+  for(const c of candidates){ const k=c.join(","); if(!seenKey.has(k)){seenKey.add(k); uniq.push(c);} }
+  uniq.sort((a,b)=>Math.abs(a.reduce((x,y)=>x+y,0)/a.length-62)-Math.abs(b.reduce((x,y)=>x+y,0)/b.length-62));
+  return uniq.slice(0,maxCandidates);
+}
+// Named transition cost terms -- mirrors voice_leading.py's _transition_cost().
+function vlTransitionCost(prev,curr,melodyPitch){
+  const prevS=[...prev].sort((a,b)=>a-b), currS=[...curr].sort((a,b)=>a-b);
+  const n=Math.min(prevS.length,currS.length);
+  let cost=0;
+  // 1. total voice movement
+  let movement=0; for(let i=0;i<n;i++) movement+=Math.abs(currS[i]-prevS[i]);
+  cost+=VL_W_MOVEMENT*movement;
+  // 2. common-tone retention
+  const prevPcs=new Set(prevS.map(p=>((p%12)+12)%12));
+  const currPcs=new Set(currS.map(p=>((p%12)+12)%12));
+  const shared=new Set([...prevPcs].filter(x=>currPcs.has(x)));
+  for(let i=0;i<n;i++) if(currS[i]===prevS[i] && shared.has(((currS[i]%12)+12)%12)) cost+=VL_W_COMMON_TONE;
+  // 3. voice-crossing penalty
+  let crossings=0;
+  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++){
+    if((prevS[i]<prevS[j]) !== (currS[i]<=currS[j])) crossings++;
+  }
+  cost+=VL_W_CROSSING*crossings;
+  // 4. spacing
+  for(let i=1;i<currS.length-1;i++){
+    const gap=currS[i+1]-currS[i];
+    if(gap>VL_MAX_ADJACENT_GAP) cost+=VL_W_SPACING*(gap-VL_MAX_ADJACENT_GAP);
+  }
+  // 5. low-interval limit
+  if(currS.length>=2 && currS[0]<VL_LOW_INTERVAL_LIMIT){
+    const interval=currS[1]-currS[0];
+    if(interval<5) cost+=VL_W_LOW_INTERVAL*(5-interval);
+  }
+  // 6. parallel 5ths/8ves between outer voices
+  if(prevS.length>=2 && currS.length>=2){
+    const prevOuter=(((prevS[prevS.length-1]-prevS[0])%12)+12)%12;
+    const currOuter=(((currS[currS.length-1]-currS[0])%12)+12)%12;
+    const bassMoved=currS[0]!==prevS[0], topMoved=currS[currS.length-1]!==prevS[prevS.length-1];
+    if(bassMoved&&topMoved&&prevOuter===currOuter&&(prevOuter===0||prevOuter===7)) cost+=VL_W_PARALLEL;
+  }
+  // 7. register bounds
+  for(const p of currS){
+    if(p<VL_BASS_LO) cost+=VL_W_REGISTER*(VL_BASS_LO-p);
+    else if(p>VL_UPPER_HI) cost+=VL_W_REGISTER*(p-VL_UPPER_HI);
+  }
+  // melody awareness
+  if(melodyPitch!==null && melodyPitch!==undefined && currS.length){
+    const top=currS[currS.length-1];
+    const gap=melodyPitch-top;
+    if(gap<VL_MELODY_GAP_MIN) cost+=VL_W_MELODY_GAP*(VL_MELODY_GAP_MIN-gap);
+    if((((top-melodyPitch)%12)+12)%12===VL_MELODY_CLASH_INTERVAL) cost+=VL_W_MELODY_CLASH;
+  }
+  return cost;
+}
+// The melody pitch that most dominates (by overlap duration) [start,end).
+// Mirrors voice_leading.py's _melody_pitch_at().
+function vlMelodyPitchAt(melodyNotes,start,end){
+  let bestPitch=null,bestOverlap=0;
+  for(const n of melodyNotes){
+    const ov=Math.min(n.end,end)-Math.max(n.start,start);
+    if(ov>bestOverlap){bestOverlap=ov;bestPitch=n.pitch;}
+  }
+  return bestPitch;
+}
+// Public API: voice a chord progression under a melody, preserving harmony,
+// via an EXACT dynamic program over the full progression (not greedy).
+// chordEvents: [{start,end,pitches}] with pitches[0] treated as the root
+// (same convention as compose_v7/v8.py's CH dict). Mirrors
+// voice_leading.py's voice_progression().
+function voiceProgression(chordEvents,melodyNotes,maxCandidates){
+  maxCandidates=maxCandidates||250;
+  const idents=[],slots=[];
+  for(const ev of chordEvents){
+    const {root,qual,pcs}=vlIdentifyChord(ev.pitches);
+    idents.push([root,qual]);
+    slots.push({start:ev.start,end:ev.end,rootPc:root,pcs,nVoices:ev.pitches.length});
+  }
+  const allCandidates=[],melPitches=[];
+  for(let i=0;i<slots.length;i++){
+    const slot=slots[i], [rootPc,qual]=idents[i];
+    const mp=vlMelodyPitchAt(melodyNotes,slot.start,slot.end);
+    melPitches.push(mp);
+    const cands=vlCandidateVoicings(slot.rootPc,slot.pcs,slot.nVoices,rootPc,qual,mp,maxCandidates);
+    if(!cands.length) throw new Error("No admissible voicing found for chord at t="+slot.start);
+    allCandidates.push(cands);
+  }
+  const nChords=slots.length;
+  const dp=[allCandidates[0].map(()=>0.0)];
+  const back=[allCandidates[0].map(()=>-1)];
+  for(let i=1;i<nChords;i++){
+    const prevCands=allCandidates[i-1], currCands=allCandidates[i], mp=melPitches[i];
+    const rowDp=[],rowBack=[];
+    for(const curr of currCands){
+      let bestCost=Infinity,bestPrev=0;
+      for(let j=0;j<prevCands.length;j++){
+        const c=dp[i-1][j]+vlTransitionCost(prevCands[j],curr,mp);
+        if(c<bestCost){bestCost=c;bestPrev=j;}
+      }
+      rowDp.push(bestCost); rowBack.push(bestPrev);
+    }
+    dp.push(rowDp); back.push(rowBack);
+  }
+  let lastIdx=0,lastVal=Infinity;
+  for(let k=0;k<dp[dp.length-1].length;k++) if(dp[dp.length-1][k]<lastVal){lastVal=dp[dp.length-1][k];lastIdx=k;}
+  const path=[lastIdx];
+  for(let i=nChords-1;i>0;i--) path.push(back[i][path[path.length-1]]);
+  path.reverse();
+  const out=[];
+  for(let i=0;i<path.length;i++){
+    out.push({start:chordEvents[i].start,end:chordEvents[i].end,pitches:allCandidates[i][path[i]].slice()});
+  }
+  return out;
+}
+// Merge consecutive same-chord bars into single [start,end,pitches] events
+// (pitches from voiceChord()'s root-position rendering, anchored to the
+// song's own key) -- the shape voiceProgression() expects, matching
+// compose_v8.py's chord_events construction.
+function buildChordEvents(cand){
+  const rootPc=((cand.root%12)+12)%12;
+  const events=[];
+  for(const c of cand.chords){
+    const last=events[events.length-1];
+    if(last && last.name===c.chord){ last.end=c.end; continue; }
+    events.push({name:c.chord,start:c.start,end:c.end,pitches:voiceChord(c.chord).map(s=>48+rootPc+s)});
+  }
+  return events;
+}
+
 // --- least-squares slope, matches numpy.polyfit(x,y,1)[0] ---
 function slope(ys){
   const n=ys.length; if(n<2) return 0;
@@ -508,6 +780,40 @@ function degToPitch(root,scale,d){
   return root+scale[idx]+oct*12;
 }
 
+/* ============================================================
+   MELODY VELOCITY SHAPING — mirrors compose_v8.py's _phrase_velocities():
+   a downbeat/strong-beat metrical accent, an optional phrase-level dynamic
+   arc (build toward and ease off the phrase's high point), and a chorus
+   loudness lift, driven by the section names the generator already tracks.
+   Same named constants (same values) as compose_v8.py.
+   ============================================================ */
+const MELODY_BASE_VELOCITY=82;        // baseline melody velocity before shaping
+const MELODY_DOWNBEAT_BOOST=10;       // accent on a phrase's true downbeats
+const MELODY_STRONGBEAT_BOOST=5;      // smaller accent for other on-grid quarter beats
+const MELODY_CHORUS_BOOST=8;          // chorus sections louder than verses
+const MELODY_ARC_AMPLITUDE=10;        // peak-to-base velocity swing across a phrase
+const MELODY_ARC_SKIP_EVERY=3;        // every Nth phrase renders flat, not arced
+const MELODY_VELOCITY_LO=1, MELODY_VELOCITY_HI=127;
+
+// notes: list of {deg,beat} pairs (beat in quarter notes from the phrase's
+// own start). Mirrors compose_v8.py's _phrase_velocities().
+function phraseVelocities(notes,sectionName,phraseIdx){
+  const n=notes.length;
+  const chorus=sectionName.startsWith("chorus");
+  const arcOn=(phraseIdx % MELODY_ARC_SKIP_EVERY)!==(MELODY_ARC_SKIP_EVERY-1);
+  const vels=[];
+  for(let i=0;i<n;i++){
+    let v=MELODY_BASE_VELOCITY;
+    const beat=notes[i].beat;
+    if(beat%4===0) v+=MELODY_DOWNBEAT_BOOST;
+    else if(beat%1===0) v+=MELODY_STRONGBEAT_BOOST;
+    if(chorus) v+=MELODY_CHORUS_BOOST;
+    if(arcOn&&n>1) v+=MELODY_ARC_AMPLITUDE*Math.sin(Math.PI*i/(n-1));
+    vels.push(Math.round(clamp(v,MELODY_VELOCITY_LO,MELODY_VELOCITY_HI)));
+  }
+  return vels;
+}
+
 function generate(rng,cfg,tempo){
   const root=pick(rng,cfg.roots), scale=cfg.scale;
   const beatUnit=60/tempo, bar=4*beatUnit;
@@ -527,7 +833,7 @@ function generate(rng,cfg,tempo){
   };
 
   const melody=[],chords=[],drums=[];
-  let barI=0,hookUse=0;
+  let barI=0,hookUse=0,phraseIdx=0;
   for(const sec of cfg.sections){
     const loop=(sec.loop&&sec.loop.length)?sec.loop:(loops[sec.role]||loops.hook||["I","V","vi","IV"]);
     for(let b=0;b<sec.bars;b++){
@@ -545,10 +851,12 @@ function generate(rng,cfg,tempo){
       for(let r=0;r<reps;r++){
         const ph = sec.role==="hook" ? bank[(hookUse++)%bank.length] : bank[0];
         const t0=(barI+r*2)*bar;
-        for(const n of ph){
+        const vels=phraseVelocities(ph,sec.name,phraseIdx++);
+        ph.forEach((n,i)=>{
           melody.push({pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
-                       dur:cfg.melody.noteDur,isHook:sec.role==="hook",section:sec.name});
-        }
+                       dur:cfg.melody.noteDur,isHook:sec.role==="hook",section:sec.name,
+                       beat:n.beat,vel:vels[i]});
+        });
       }
     }
     barI+=sec.bars;
@@ -892,12 +1200,18 @@ $("play").onclick=()=>{
     o.connect(gn);gn.connect(master);o.start(now+start);o.stop(now+start+dur+0.05);
     voices.push(o);
   };
-  for(const n of cand.melody) tone(n.pitch,n.start,Math.max(n.dur,0.12),"triangle",0.85);
-  let prev=null;
-  const rootPc=((cand.root%12)+12)%12;   // chords must follow the melody's key,
-  for(const c of cand.chords){           // not sit in a fixed C (they used to)
-    if(c.chord===prev) continue; prev=c.chord;
-    for(const s of voiceChord(c.chord)) tone(48+rootPc+s,c.start,Math.min(c.end-c.start,1.6),"sine",0.28);
+  // melody note gain follows the shaped velocity (see phraseVelocities()),
+  // not a flat constant -- downbeats/chorus/phrase-arc read as louder/softer.
+  const velGain=v=>clamp((v||92)/108,0.35,1)*0.85;
+  for(const n of cand.melody) tone(n.pitch,n.start,Math.max(n.dur,0.12),"triangle",velGain(n.vel));
+  // chords: whole-progression DP voicing (voiceProgression), melody-aware
+  // and harmony-identity-preserving, not independent per-chord voiceChord()
+  // calls -- see the VOICE LEADING block above (a port of voice_leading.py).
+  const chordEvents=buildChordEvents(cand);
+  const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
+  const voicedChords=voiceProgression(chordEvents,melForVoicing);
+  for(const ev of voicedChords){
+    for(const p of ev.pitches) tone(p,ev.start,Math.min(ev.end-ev.start,1.6),"sine",0.28);
   }
   for(const d of cand.drums){
     const noise=actx.createOscillator(),gn=actx.createGain();
@@ -929,6 +1243,14 @@ function downloadBytes(name,bytes){
 $("dlJson").onclick=()=>{
   if(!RESULTS.length)return;
   const {cand,res}=RESULTS[SELECTED];
+  // Same whole-progression DP voicing used for playback/MIDI export,
+  // exported explicitly so scripts/verify_app_parity.py can diff its
+  // voice-leading quality against voice_leading.voice_progression() on the
+  // SAME chord progression + melody, not just re-derive a root-position
+  // approximation.
+  const chordEventsForExport=buildChordEvents(cand);
+  const melForVoicingExport=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
+  const voicedChordsForExport=voiceProgression(chordEventsForExport,melForVoicingExport);
   // Includes the raw event data as well as the scores, so
   // scripts/verify_app_parity.py can rebuild this exact music and re-score it
   // with the real hitmetrics.py to confirm the JS engine hasn't drifted.
@@ -937,11 +1259,23 @@ $("dlJson").onclick=()=>{
     project_build:{built_at:PROJECT.built_at,built_from:PROJECT.built_from},
     target_set:CFG.targetSet,
     tempo:cand.tempo,root:cand.root,duration:cand.duration,nBars:cand.nBars,
-    melody:cand.melody.map(n=>[n.pitch,+n.start.toFixed(6),+n.dur.toFixed(6)]),
+    melody:cand.melody.map(n=>[n.pitch,+n.start.toFixed(6),+n.dur.toFixed(6),n.vel||92,n.section||""]),
     chords:cand.chords.map(c=>[c.chord,+c.start.toFixed(6),+c.end.toFixed(6)]),
+    chords_voiced:voicedChordsForExport.map(ev=>[+ev.start.toFixed(6),+ev.end.toFixed(6),ev.pitches]),
     drums:cand.drums.map(d=>[d.kind,+d.start.toFixed(6)]),
     js_metrics:res.metrics,scores:res.scores,composite:res.composite,
     targets:CFG.targets,weights:CFG.weights,
+    // section spans (name + [start,end] in seconds), for hitmetrics.py's
+    // section-dependent dynamics metrics (chorus_vs_verse_velocity_delta,
+    // final_chorus_velocity_lift) -- same sidecar shape compose_v8.py writes.
+    sections:(()=>{const out=[];let cur=null;
+      for(const c of cand.chords){
+        if(!cur||cur.name!==c.section){ if(cur) out.push(cur); cur={name:c.section,start:c.start,end:c.end}; }
+        else cur.end=c.end;
+      }
+      if(cur) out.push(cur);
+      return out;
+    })(),
   },null,2),"application/json");
 };
 
@@ -976,16 +1310,20 @@ function midiBytes(cand){
 
   const melEv=[];
   for(const n of cand.melody){
-    melEv.push({t:secToTicks(n.start),type:"on",pitch:n.pitch,vel:92});
+    const vel=n.vel||92;   // shaped velocity (see phraseVelocities()), flat 92 fallback
+    melEv.push({t:secToTicks(n.start),type:"on",pitch:n.pitch,vel});
     melEv.push({t:secToTicks(n.start+n.dur),type:"off",pitch:n.pitch,vel:0});
   }
-  const chEv=[];let prev=null;
-  const rootPc=((cand.root%12)+12)%12;   // same key as the melody (see playback)
-  for(const c of cand.chords){
-    if(c.chord===prev) continue; prev=c.chord;
-    for(const s of voiceChord(c.chord)){
-      chEv.push({t:secToTicks(c.start),type:"on",pitch:48+rootPc+s,vel:70});
-      chEv.push({t:secToTicks(c.end),type:"off",pitch:48+rootPc+s,vel:0});
+  // chords: same whole-progression DP voicing as playback (voiceProgression),
+  // not independent per-chord voiceChord() calls.
+  const chEv=[];
+  const chordEvents=buildChordEvents(cand);
+  const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
+  const voicedChords=voiceProgression(chordEvents,melForVoicing);
+  for(const ev of voicedChords){
+    for(const p of ev.pitches){
+      chEv.push({t:secToTicks(ev.start),type:"on",pitch:p,vel:70});
+      chEv.push({t:secToTicks(ev.end),type:"off",pitch:p,vel:0});
     }
   }
   const drEv=[];

@@ -1,0 +1,1025 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hit Lab</title>
+<style>
+  :root{
+    --bg:#0c0c0a; --panel:#131311; --panel2:#191917; --line:#26261f;
+    --fg:#F2F0EA; --dim:#9a9890; --dim2:#6e6c66;
+    --ok:#5CFF9E; --warn:#FFB238; --bad:#FF6B6B; --accent:#5CFF9E;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+    font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px}
+  body{padding:18px 20px 60px}
+  h1{font-family:var(--mono);font-size:15px;font-weight:500;letter-spacing:.08em;
+     color:var(--dim);margin:0;text-transform:uppercase}
+  .sub{font-size:12.5px;color:var(--dim);margin-top:3px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .spread{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  button{font-family:inherit;font-size:13px;border-radius:7px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--fg);padding:7px 13px;cursor:pointer}
+  button:hover{border-color:#3a3a30}
+  button.primary{background:var(--accent);color:#06210f;border-color:transparent;font-weight:600}
+  button.primary:disabled{opacity:.5;cursor:default}
+  button.tab{background:transparent;border-color:transparent;color:var(--dim);padding:6px 11px}
+  button.tab.on{background:var(--panel2);border-color:var(--line);color:var(--fg)}
+  button.chip{padding:6px 11px;font-family:var(--mono);font-size:12px}
+  button.chip.on{border-color:var(--accent);color:var(--accent)}
+  button.mini{padding:3px 8px;font-size:11px}
+  input,select{font-family:var(--mono);font-size:12.5px;background:#0f0f0d;color:var(--fg);
+    border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+  input[type=number]{width:78px}
+  input.wide{width:100%}
+  label.lbl{font-size:12px;color:var(--dim)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin-top:12px}
+  .grid{display:grid;gap:10px}
+  .muted{color:var(--dim);font-size:12px;line-height:1.55}
+  .mono{font-family:var(--mono)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;font-weight:500;color:var(--dim2);font-size:11px;text-transform:uppercase;
+     letter-spacing:.05em;padding:5px 6px;border-bottom:1px solid var(--line)}
+  td{padding:4px 6px;border-bottom:1px solid #1c1c18;vertical-align:middle}
+  .bar{position:relative;height:5px;background:#1a1a18;border-radius:3px;overflow:hidden}
+  .bar > .band{position:absolute;height:100%;background:#26261f}
+  .bar > .mark{position:absolute;top:-2px;width:2px;height:9px;border-radius:1px}
+  .tag{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;
+       border:1px solid var(--line);color:var(--dim)}
+  .tag.corpus{color:var(--ok);border-color:#1d4630}
+  .tag.lit{color:var(--warn);border-color:#4a3410}
+  .scroll{overflow-x:auto}
+  #roll{display:block;width:100%;height:270px;background:#0a0a09;border:1px solid var(--line);border-radius:9px}
+  .big{font-family:var(--mono);font-size:34px;line-height:1}
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0}
+  .hide{display:none}
+  .note{font-size:11.5px;color:var(--dim2);margin-top:6px;line-height:1.5}
+  .sec-row{display:grid;grid-template-columns:1.1fr .5fr 1.5fr .8fr auto;gap:7px;align-items:center;margin-bottom:6px}
+  .warnbox{border:1px solid #4a3410;background:#1a1408;color:var(--warn);
+           border-radius:8px;padding:9px 12px;font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="spread">
+  <div>
+    <h1>Hit-Song Composition Lab</h1>
+    <div class="sub" id="provenance"></div>
+  </div>
+  <div class="row">
+    <label class="lbl">seed</label><input type="number" id="seed" value="1" style="width:70px">
+    <label class="lbl">iterations</label><input type="number" id="iters" value="220" style="width:74px">
+    <label class="lbl">variants</label><input type="number" id="family" value="5" style="width:56px">
+    <button class="primary" id="go">generate + refine</button>
+  </div>
+</div>
+
+<div class="row" style="margin-top:14px;gap:4px">
+  <button class="tab on" data-tab="compose">Compose</button>
+  <button class="tab" data-tab="targets">Targets</button>
+  <button class="tab" data-tab="weights">Weights</button>
+  <button class="tab" data-tab="harmony">Harmony</button>
+  <button class="tab" data-tab="structure">Structure</button>
+  <button class="tab" data-tab="melody">Melody</button>
+  <button class="tab" data-tab="drums">Drums</button>
+  <button class="tab" data-tab="config">Config</button>
+</div>
+
+<!-- ============ COMPOSE ============ -->
+<div id="tab-compose">
+  <div class="panel" id="resultPanel">
+    <div class="muted" id="emptyMsg">Press <b>generate + refine</b> to search for a composition that satisfies the
+      active targets. Everything the search uses — targets, weights, chord prior, song structure, melody shape and
+      drum pattern — is editable in the other tabs.</div>
+    <div id="resultBody" class="hide">
+      <div class="row" id="familyRow" style="margin-bottom:11px"></div>
+      <canvas id="roll"></canvas>
+      <div class="row" style="margin-top:11px">
+        <button class="primary" id="play">play</button>
+        <button id="stop">stop</button>
+        <button id="dlMidi">export MIDI</button>
+        <button id="dlJson">export analysis</button>
+        <span class="muted mono" id="meta"></span>
+      </div>
+      <div class="note">Bright notes are the hook; dim notes are verse / pre-chorus / bridge material.
+        Vertical bands mark chord changes.</div>
+    </div>
+  </div>
+  <div class="panel" id="scorePanel" style="display:none">
+    <div class="spread" style="align-items:center">
+      <div>
+        <div class="big" id="composite">—</div>
+        <div class="muted">weighted composite &middot; <span id="metricCount">0</span> metrics</div>
+      </div>
+      <div class="muted" style="max-width:430px;text-align:right" id="failSummary"></div>
+    </div>
+    <div style="margin-top:13px" class="scroll">
+      <table id="scoreTable">
+        <thead><tr><th>metric</th><th>value</th><th>target</th><th style="width:130px">position</th>
+          <th>score</th><th>provenance</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ TARGETS ============ -->
+<div id="tab-targets" class="hide">
+  <div class="panel">
+    <div class="spread">
+      <div class="muted" style="max-width:640px">
+        Every target range the scorer uses. Edited values take effect on the next generate. Loading a preset
+        replaces all 19 at once — <b>these are the project's real target files</b>, extracted at build time, not
+        approximations.
+      </div>
+      <div class="row" id="presetRow"></div>
+    </div>
+    <div class="scroll" style="margin-top:13px">
+      <table id="targetTable">
+        <thead><tr><th>metric</th><th>low</th><th>high</th><th>provenance</th><th>what it measures</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ WEIGHTS ============ -->
+<div id="tab-weights" class="hide">
+  <div class="panel">
+    <div class="muted">Each metric's contribution to the weighted composite. The composite is a weighted mean over
+      the metrics actually scored, so weights need not sum to 1 — they are normalised at scoring time
+      (this mirrors <span class="mono">hitmetrics.analyze()</span>).</div>
+    <div class="row" style="margin-top:10px">
+      <button class="mini" id="wEqual">make all equal</button>
+      <button class="mini" id="wReset">reset to project</button>
+      <span class="muted mono" id="wSum"></span>
+    </div>
+    <div class="scroll" style="margin-top:11px">
+      <table id="weightTable"><thead><tr><th>metric</th><th>weight</th><th>share</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ HARMONY ============ -->
+<div id="tab-harmony" class="hide">
+  <div class="panel">
+    <div class="muted">Chord prior used for <span class="mono">mean_chord_surprise</span> (surprise in bits =
+      −log₂ p). Defaults are the project's empirical prior. Chords not listed fall back to
+      <span class="mono">other</span>.</div>
+    <div class="row" style="margin-top:10px">
+      <button class="mini" id="priorReset">reset to project prior</button>
+      <button class="mini" id="priorNorm">normalise to sum 1</button>
+      <span class="muted mono" id="priorSum"></span>
+    </div>
+    <div class="scroll" style="margin-top:11px">
+      <table id="priorTable">
+        <thead><tr><th>chord</th><th>probability</th><th>surprise (bits)</th><th>diatonic</th></tr></thead>
+        <tbody></tbody></table>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="muted">Chord pools the generator draws from, one progression per section role.
+      Comma-separated roman numerals, 4 per loop. Unknown symbols are ignored.</div>
+    <div class="grid" style="margin-top:11px" id="loopPools"></div>
+  </div>
+</div>
+
+<!-- ============ STRUCTURE ============ -->
+<div id="tab-structure" class="hide">
+  <div class="panel">
+    <div class="spread">
+      <div class="muted" style="max-width:620px">Song structure. <b>role</b> decides which melodic phrase generator
+        fills the section (<span class="mono">none</span> = instrumental). Chord loop is chosen per-role from the
+        Harmony tab unless you pin one here.</div>
+      <div class="row">
+        <button class="mini" id="addSec">+ section</button>
+        <button class="mini" id="resetSec">reset</button>
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <div class="sec-row muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">
+        <div>name</div><div>bars</div><div>chord loop (blank = auto)</div><div>role</div><div></div>
+      </div>
+      <div id="secList"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="lbl">tempo range</label>
+      <input type="number" id="tempoLo" value="99" style="width:64px"> –
+      <input type="number" id="tempoHi" value="122" style="width:64px">
+      <span class="muted">bpm</span>
+      <label class="lbl" style="margin-left:14px">key roots</label>
+      <input id="roots" class="mono" value="60,62,64,65,67,69,61,63" style="width:210px">
+      <span class="muted">MIDI pitch classes the generator may transpose to</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MELODY ============ -->
+<div id="tab-melody" class="hide">
+  <div class="panel">
+    <div class="muted">Melodic generation parameters. The hook is generated once per candidate and reused, with
+      <b>tail variants</b> so repeated choruses don't all trace an identical contour — repeating one identical
+      arch across every chorus is what pushed <span class="mono">arch_score</span> out of band in earlier versions.</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(215px,1fr));margin-top:12px" id="melodyParams"></div>
+  </div>
+  <div class="panel">
+    <div class="muted">Scale the generator writes in. Degrees are semitone offsets from the root.</div>
+    <div class="row" style="margin-top:10px">
+      <select id="scaleSel"></select>
+      <input id="scaleCustom" class="mono" style="width:220px" placeholder="0,2,4,5,7,9,11">
+      <span class="muted">custom overrides the dropdown when non-empty</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ DRUMS ============ -->
+<div id="tab-drums" class="hide">
+  <div class="panel">
+    <div class="muted">Drum pattern, in beats-within-a-bar (0 = downbeat, 4/4 assumed). These feed the four
+      drum metrics, whose targets are <b>literature/convention</b> — Hooktheory has no drum data, so unlike the
+      melody and harmony targets they are not corpus-derived.</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));margin-top:12px" id="drumParams"></div>
+  </div>
+</div>
+
+<!-- ============ CONFIG ============ -->
+<div id="tab-config" class="hide">
+  <div class="panel">
+    <div class="muted">The entire configuration — targets, weights, prior, structure, melody and drum parameters —
+      as one JSON document. Paste a saved config and press Load to restore it exactly.</div>
+    <div class="row" style="margin-top:10px">
+      <button class="mini" id="cfgLoad">load from box</button>
+      <button class="mini" id="cfgDump">refresh box</button>
+      <button class="mini" id="cfgFile">download .json</button>
+      <button class="mini" id="cfgResetAll">reset everything to project defaults</button>
+    </div>
+    <textarea id="cfgBox" class="mono" style="width:100%;height:340px;margin-top:11px;background:#0f0f0d;
+      color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:11.5px"></textarea>
+    <div id="cfgMsg" class="note"></div>
+  </div>
+  <div class="panel">
+    <div class="muted" id="buildInfo"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   PROJECT DATA — injected at build time by scripts/build_app.py
+   from the real targets_*.py / chord_prior_2020s.json / hitmetrics.py.
+   Never hand-edit here; edit the project and rebuild.
+   ============================================================ */
+const PROJECT = /*__PROJECT_DATA__*/;
+
+/* ============================================================
+   ENGINE — a faithful port of scripts/hitmetrics.py (v7 definitions).
+   Kept deliberately close to the Python, function for function, so the
+   two can be checked against each other; scripts/build_app.py verifies
+   parity on the canonical composition at build time.
+   ============================================================ */
+const DIATONIC = new Set(PROJECT.diatonic_major);
+const CHORD_SEMIS = PROJECT.chord_tones;
+
+// Voice a chord in root position: the table lists the root first, but later
+// tones can have a smaller pitch-class number (e.g. vi = [9,0,4]). Rendering
+// those literally puts the wrong note in the bass -- vi would sound as C-E-A
+// rather than A-C-E, which also made key detection read it as IV.
+function voiceChord(name){
+  const t=CHORD_SEMIS[name]||[0,4,7], out=[t[0]];
+  for(let i=1;i<t.length;i++){
+    let v=t[i]; while(v<out[out.length-1]) v+=12;
+    out.push(v);
+  }
+  return out;
+}
+
+function seededRandom(seed){let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+// --- least-squares slope, matches numpy.polyfit(x,y,1)[0] ---
+function slope(ys){
+  const n=ys.length; if(n<2) return 0;
+  let sx=0,sy=0,sxy=0,sxx=0;
+  for(let i=0;i<n;i++){sx+=i;sy+=ys[i];sxy+=i*ys[i];sxx+=i*i;}
+  const d=n*sxx-sx*sx; if(d===0) return 0;
+  return (n*sxy-sx*sy)/d;
+}
+
+const ARCH_SLOPE_EPS = 0.15;   // hitmetrics.melody_metrics
+const MONO_CLUSTER_S = 0.03;   // hitmetrics.MONO_ONSET_CLUSTER_S
+
+function monoReduce(notes){
+  const s=[...notes].sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+  const out=[];let last=-1;
+  for(const n of s){
+    if(out.length && Math.abs(n.start-last)<MONO_CLUSTER_S){
+      if(n.pitch>out[out.length-1].pitch) out[out.length-1]=n;
+    } else { out.push(n); last=n.start; }
+  }
+  return out;
+}
+
+function melodyMetrics(notes){
+  const mono=monoReduce(notes);
+  const pitches=mono.map(n=>n.pitch), onsets=mono.map(n=>n.start);
+  const ivs=[];for(let i=1;i<pitches.length;i++)ivs.push(pitches[i]-pitches[i-1]);
+  const abs=ivs.map(Math.abs);
+  const out={
+    n_melody_notes:mono.length,
+    pct_stepwise_or_repeat:abs.length?abs.filter(v=>v<=2).length/abs.length:0,
+    pct_repeated_notes:abs.length?abs.filter(v=>v===0).length/abs.length:0,
+    pitch_range_semitones:pitches.length?Math.max(...pitches)-Math.min(...pitches):0,
+    mean_abs_interval:abs.length?abs.reduce((a,b)=>a+b,0)/abs.length:0,
+    // v7: DISTINCT leap sizes, not raw occurrences ("the one anomaly")
+    leap_anomaly_count:new Set(abs.filter(v=>v>=5).map(v=>Math.round(v))).size,
+  };
+  // v7 arch: regression slope over every note in each half of a phrase
+  const bounds=[];
+  for(let i=0;i<onsets.length-1;i++) if(onsets[i+1]-onsets[i]>1.0) bounds.push(i+1);
+  bounds.push(mono.length);
+  const scores=[];let start=0;
+  for(const b of bounds){
+    const seg=pitches.slice(start,b);
+    if(seg.length>=4){
+      const mid=Math.floor(seg.length/2);
+      const s1=slope(seg.slice(0,mid)), s2=slope(seg.slice(mid));
+      scores.push(s1>ARCH_SLOPE_EPS&&s2<-ARCH_SLOPE_EPS?1:(s1<-ARCH_SLOPE_EPS&&s2>ARCH_SLOPE_EPS?-1:0));
+    }
+    start=b;
+  }
+  out.arch_score=scores.length?scores.reduce((a,b)=>a+b,0)/scores.length:0;
+  return {metrics:out,mono};
+}
+
+const LHL_W=[4,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0];
+function syncFromOnsets(times,beatLen){
+  if(!times.length||!beatLen) return 0;
+  const six=beatLen/4, set=new Set(times.map(t=>Math.round(t/six)));
+  let events=0;
+  for(const pos of set){
+    const w=LHL_W[((pos%16)+16)%16];
+    if(w>=4) continue;
+    let nxt=pos+1;
+    for(let k=1;k<=16;k++){ if(LHL_W[((pos+k)%16+16)%16]>w){nxt=pos+k;break;} }
+    if(!set.has(nxt)) events+=(4-w)/4;
+  }
+  return events/Math.max(set.size,1);
+}
+
+function chordMetrics(chords,prior){
+  if(!chords.length) return {mean_chord_surprise:0,n_unique_chords:0,chromatic_chord_share:0};
+  const fallback=prior.other!==undefined?prior.other:0.01;
+  const bits=chords.map(c=>-Math.log2(prior[c.chord]!==undefined?prior[c.chord]:fallback));
+  return {
+    mean_chord_surprise:bits.reduce((a,b)=>a+b,0)/bits.length,
+    n_unique_chords:new Set(chords.map(c=>c.chord)).size,
+    chromatic_chord_share:chords.filter(c=>!DIATONIC.has(c.chord)).length/chords.length,
+  };
+}
+
+function hookMetrics(mono,duration){
+  if(mono.length<8) return {time_to_first_hook_s:duration,hook_occurrences:0};
+  const ivs=[],iois=[];
+  for(let i=0;i<mono.length-1;i++){
+    ivs.push(mono[i+1].pitch-mono[i].pitch);
+    iois.push(Math.round((mono[i+1].start-mono[i].start)*4)/4); // quarter-second grid, as in Python
+  }
+  const n=5,grams=new Map();
+  for(let i=0;i<=ivs.length-n;i++){
+    const key=ivs.slice(i,i+n).map((v,j)=>v+"@"+iois[i+j]).join("|");
+    if(!grams.has(key)) grams.set(key,[]);
+    grams.get(key).push(mono[i].start);
+  }
+  if(!grams.size) return {time_to_first_hook_s:duration,hook_occurrences:0};
+  const dedup=ts=>{const o=[];for(const t of [...ts].sort((a,b)=>a-b)) if(!o.length||t-o[o.length-1]>=2.0) o.push(t);return o;};
+  let best=null,bestKey=null;
+  for(const [k,ts] of grams){
+    const d=dedup(ts);
+    if(!best||d.length>best.length||(d.length===best.length&&Math.min(...ts)<Math.min(...grams.get(bestKey)))){
+      best=d;bestKey=k;
+    }
+  }
+  return {time_to_first_hook_s:best[0],hook_occurrences:best.length};
+}
+
+function drumMetrics(drums,beatLen,nBars){
+  if(!drums||!drums.length) return {kicks_per_bar:0,snare_backbeat_score:0,hihat_regularity:0,drum_syncopation_index:0};
+  const kicks=drums.filter(d=>d.kind==="kick"), snares=drums.filter(d=>d.kind==="snare");
+  const hats=drums.filter(d=>d.kind==="hat").map(d=>d.start).sort((a,b)=>a-b);
+  let back=0;
+  for(const s of snares){
+    const f=((s.start/beatLen)%4+4)%4;
+    if(Math.min(Math.abs(f-1),Math.abs(f-3))<0.25) back++;
+  }
+  let reg=0;
+  if(hats.length>2){
+    const iv=[];for(let i=1;i<hats.length;i++) iv.push(hats[i]-hats[i-1]);
+    const sorted=[...iv].sort((a,b)=>a-b), med=sorted[Math.floor(sorted.length/2)];
+    const tol=Math.max(med*0.15,0.02);
+    reg=iv.filter(v=>Math.abs(v-med)<tol).length/iv.length;
+  }
+  return {
+    kicks_per_bar:kicks.length/Math.max(nBars,1),
+    snare_backbeat_score:snares.length?back/snares.length:0,
+    hihat_regularity:reg,
+    drum_syncopation_index:syncFromOnsets(kicks.concat(snares).map(d=>d.start),beatLen),
+  };
+}
+
+function scoreMetric(v,lo,hi){
+  if(v>=lo&&v<=hi) return 1;
+  const span=hi>lo?hi-lo:1;
+  return Math.max(0,1-((v<lo?lo-v:v-hi)/span));
+}
+
+function analyze(cand,cfg){
+  const {metrics:mel,mono}=melodyMetrics(cand.melody);
+  const beatLen=60/cand.tempo;
+  const m={...mel,
+    syncopation_index:syncFromOnsets(mono.map(n=>n.start),beatLen),
+    tempo_bpm:cand.tempo,
+    onset_density:cand.duration?mono.length/cand.duration:0,
+    ...chordMetrics(cand.chords,cfg.prior),
+    ...hookMetrics(mono,cand.duration),
+    duration_s:cand.duration,
+    ...drumMetrics(cand.drums,beatLen,cand.nBars),
+  };
+  const scores={};let wsum=0,acc=0;
+  for(const k of Object.keys(cfg.targets)){
+    if(m[k]===undefined) continue;
+    const [lo,hi]=cfg.targets[k];
+    scores[k]=scoreMetric(m[k],lo,hi);
+    const w=cfg.weights[k]!==undefined?cfg.weights[k]:0;
+    wsum+=w;acc+=w*scores[k];
+  }
+  return {metrics:m,scores,composite:wsum?acc/wsum:0};
+}
+
+/* ============================================================
+   GENERATOR
+   ============================================================ */
+function pick(rng,arr){return arr[Math.floor(rng()*arr.length)];}
+
+function buildPhrase(rng,cfg,role,anchorDeg,len){
+  const p=cfg.melody, degs=[anchorDeg], beats=[];
+  let deg=anchorDeg,t=0;
+  for(let i=0;i<len;i++){
+    beats.push(t);
+    // rhythm: mixture of straight and offbeat placements
+    t += rng()<p.offbeatChance ? p.offbeatStep : (rng()<0.5?0.5:1.0);
+  }
+  for(let i=1;i<len;i++){
+    if(role==="hook"&&i===p.leapAt) deg+=p.leapSize;
+    else if(role==="hook") deg += rng()<p.stepChance?(rng()<0.5?1:-1):(rng()<0.5?0:2);
+    else if(role==="verse"){deg += rng()<p.stepChance?(rng()<0.5?1:-1):0; deg=clamp(deg,p.verseLo,p.verseHi);}
+    else if(role==="pre") deg += rng()<0.8?1:0;
+    else { // bridge: dip then climb
+      if(i<len*0.4) deg -= rng()<0.6?1:0; else deg += rng()<0.7?1:0;
+    }
+    degs.push(deg);
+  }
+  return degs.map((d,i)=>({deg:d,beat:beats[i]}));
+}
+
+// Hook tail variants: share the opening riff (so the hook still reads as
+// "the same hook" to hookMetrics' n-gram) but vary the back half, so
+// repeated choruses don't all trace one identical arch.
+function hookVariants(rng,cfg,base){
+  const p=cfg.melody, keep=Math.min(p.sharedHead,base.length);
+  const out=[base];
+  for(let v=1;v<p.hookVariants;v++){
+    const tail=base.slice(keep).map((n,i)=>({...n}));
+    let d=base[keep-1].deg;
+    for(let i=0;i<tail.length;i++){
+      // stepwise-only tails, alternating direction per variant
+      const dir = (v%2===0) ? (i%2?-1:1) : (i<tail.length/2?-1:1);
+      d += rng()<0.75?dir:0;
+      tail[i].deg=d;
+    }
+    out.push(base.slice(0,keep).concat(tail));
+  }
+  return out;
+}
+
+function degToPitch(root,scale,d){
+  const n=scale.length, oct=Math.floor(d/n), idx=((d%n)+n)%n;
+  return root+scale[idx]+oct*12;
+}
+
+function generate(rng,cfg,tempo){
+  const root=pick(rng,cfg.roots), scale=cfg.scale;
+  const beatUnit=60/tempo, bar=4*beatUnit;
+  const loops={};
+  for(const role of Object.keys(cfg.loopPools)){
+    const pool=cfg.loopPools[role].filter(l=>l.length);
+    loops[role]=pool.length?pick(rng,pool):["I","V","vi","IV"];
+  }
+  const p=cfg.melody;
+  const hookBase=buildPhrase(rng,cfg,"hook",pick(rng,p.hookAnchors),p.hookLen);
+  const hooks=hookVariants(rng,cfg,hookBase);
+  const phrases={
+    hook:hooks,
+    verse:[buildPhrase(rng,cfg,"verse",pick(rng,p.verseAnchors),p.hookLen)],
+    pre:[buildPhrase(rng,cfg,"pre",pick(rng,p.hookAnchors)-3,p.hookLen)],
+    bridge:[buildPhrase(rng,cfg,"bridge",-2,p.hookLen)],
+  };
+
+  const melody=[],chords=[],drums=[];
+  let barI=0,hookUse=0;
+  for(const sec of cfg.sections){
+    const loop=(sec.loop&&sec.loop.length)?sec.loop:(loops[sec.role]||loops.hook||["I","V","vi","IV"]);
+    for(let b=0;b<sec.bars;b++){
+      const t0=(barI+b)*bar;
+      chords.push({start:t0,end:t0+bar,chord:loop[b%loop.length],section:sec.name});
+      const d=cfg.drums;
+      for(const kb of d.kick) drums.push({kind:"kick",start:t0+kb*beatUnit});
+      for(const sb of d.snare) drums.push({kind:"snare",start:t0+sb*beatUnit});
+      const step=4/d.hatsPerBar;
+      for(let h=0;h<d.hatsPerBar;h++) drums.push({kind:"hat",start:t0+h*step*beatUnit});
+    }
+    if(sec.role&&sec.role!=="none"){
+      const bank=phrases[sec.role]||phrases.hook;
+      const reps=Math.max(1,Math.floor(sec.bars/2));
+      for(let r=0;r<reps;r++){
+        const ph = sec.role==="hook" ? bank[(hookUse++)%bank.length] : bank[0];
+        const t0=(barI+r*2)*bar;
+        for(const n of ph){
+          melody.push({pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
+                       dur:cfg.melody.noteDur,isHook:sec.role==="hook",section:sec.name});
+        }
+      }
+    }
+    barI+=sec.bars;
+  }
+  return {melody,chords,drums,tempo,root,duration:barI*bar,nBars:barI};
+}
+
+function search(cfg,seed,iters,familySize){
+  const out=[];
+  for(let f=0;f<familySize;f++){
+    const rng=seededRandom(seed+f*7919);
+    let best=null;
+    const budget=f===0?iters:Math.max(20,Math.floor(iters/3));
+    for(let i=0;i<budget;i++){
+      const tempo=cfg.tempoLo+Math.floor(rng()*Math.max(1,cfg.tempoHi-cfg.tempoLo+1));
+      const cand=generate(rng,cfg,tempo);
+      const res=analyze(cand,cfg);
+      if(!best||res.composite>best.res.composite){best={cand,res,tries:i+1};}
+      if(res.composite>=0.999) break;
+    }
+    if(best) out.push(best);
+  }
+  out.sort((a,b)=>b.res.composite-a.res.composite);
+  return out;
+}
+
+/* ============================================================
+   CONFIG STATE
+   ============================================================ */
+const SCALES={major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],dorian:[0,2,3,5,7,9,10],
+  mixolydian:[0,2,4,5,7,9,10],lydian:[0,2,4,6,7,9,11],harmonicMinor:[0,2,3,5,7,8,11]};
+
+function defaultConfig(){
+  return {
+    targetSet:PROJECT.default_target_set,
+    targets:JSON.parse(JSON.stringify(PROJECT.target_sets[PROJECT.default_target_set])),
+    weights:{...PROJECT.weights},
+    prior:{...PROJECT.chord_prior},
+    tempoLo:99,tempoHi:122,
+    roots:[60,62,64,65,67,69,61,63],
+    scaleName:"major",scale:SCALES.major.slice(),
+    loopPools:{
+      hook:[["I","V","vi","IV"],["vi","IV","I","V"],["I","vi","IV","V"],["vi","V","IV","V"],["I","IV","vi","V"],["I","V","IV","V"]],
+      verse:[["vi","IV","I","bVII"],["vi","bVI","I","bVII"],["ii","IV","I","V"],["I","V","ii","IV"],["vi","ii","IV","V"],["I","bVII","IV","I"]],
+      pre:[["IV","IV","V","V"],["ii","ii","V","V"],["vi","IV","V","V"]],
+      bridge:[["iv","bVII","I","V"],["vi","bVI","bVII","V"],["ii","iv","I","V"]],
+    },
+    sections:[
+      {name:"chorus_open",bars:8,loop:null,role:"hook"},
+      {name:"verse1",bars:8,loop:null,role:"verse"},
+      {name:"pre1",bars:4,loop:null,role:"pre"},
+      {name:"chorus1",bars:8,loop:null,role:"hook"},
+      {name:"post1",bars:4,loop:null,role:"none"},
+      {name:"verse2",bars:8,loop:null,role:"verse"},
+      {name:"pre2",bars:4,loop:null,role:"pre"},
+      {name:"chorus2",bars:8,loop:null,role:"hook"},
+      {name:"bridge",bars:8,loop:null,role:"bridge"},
+      {name:"chorus3",bars:8,loop:null,role:"hook"},
+      {name:"chorus_out",bars:8,loop:null,role:"hook"},
+    ],
+    melody:{hookLen:11,sharedHead:6,hookVariants:3,leapAt:4,leapSize:5,
+      hookAnchors:[0,4,7,9],verseAnchors:[-1,0,2],verseLo:-4,verseHi:3,
+      stepChance:0.72,offbeatChance:0.3,offbeatStep:0.5,noteDur:0.3},
+    drums:{kick:[0,2.5],snare:[1,3],hatsPerBar:8},
+  };
+}
+let CFG=defaultConfig();
+let RESULTS=[],SELECTED=0;
+
+/* ============================================================
+   UI
+   ============================================================ */
+const $=id=>document.getElementById(id);
+const el=(tag,props={},kids=[])=>{const n=document.createElement(tag);
+  for(const[k,v] of Object.entries(props)){ if(k==="class")n.className=v; else if(k==="text")n.textContent=v;
+    else if(k.startsWith("on"))n.addEventListener(k.slice(2),v); else n.setAttribute(k,v);}
+  for(const c of [].concat(kids)) if(c) n.appendChild(typeof c==="string"?document.createTextNode(c):c);
+  return n;};
+
+$("provenance").textContent=PROJECT.provenance_line;
+$("buildInfo").innerHTML="Built from <b>"+PROJECT.built_from.join("</b>, <b>")+
+  "</b> on "+PROJECT.built_at+". Rebuild with <span class='mono'>python scripts/build_app.py</span> after "+
+  "changing any of those files — this page never diverges from the project because it is generated from it.";
+
+document.querySelectorAll("button.tab").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll("button.tab").forEach(x=>x.classList.toggle("on",x===b));
+  ["compose","targets","weights","harmony","structure","melody","drums","config"].forEach(t=>
+    $("tab-"+t).classList.toggle("hide",t!==b.dataset.tab));
+  if(b.dataset.tab==="config") dumpCfg();
+}));
+
+// ---- Targets tab ----
+function renderPresets(){
+  const row=$("presetRow");row.innerHTML="";
+  for(const name of Object.keys(PROJECT.target_sets)){
+    row.appendChild(el("button",{class:"chip"+(CFG.targetSet===name?" on":""),text:name,
+      onclick:()=>{CFG.targetSet=name;CFG.targets=JSON.parse(JSON.stringify(PROJECT.target_sets[name]));
+        renderPresets();renderTargets();}}));
+  }
+}
+function renderTargets(){
+  const tb=$("targetTable").querySelector("tbody");tb.innerHTML="";
+  for(const k of PROJECT.metric_order){
+    if(!CFG.targets[k]) continue;
+    const info=PROJECT.metric_info[k]||{};
+    const mk=(idx)=>el("input",{type:"number",step:"0.01",value:String(CFG.targets[k][idx]),
+      oninput:e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){CFG.targets[k][idx]=v;CFG.targetSet="custom";renderPresets();}}});
+    tb.appendChild(el("tr",{},[el("td",{class:"mono",text:k}),el("td",{},[mk(0)]),el("td",{},[mk(1)]),
+      el("td",{},[el("span",{class:"tag "+(info.provenance||"").split("-")[0],text:info.provenance||"—"})]),
+      el("td",{class:"muted",text:info.desc||""})]));
+  }
+}
+
+// ---- Weights tab ----
+function renderWeights(){
+  const tb=$("weightTable").querySelector("tbody");tb.innerHTML="";
+  const total=Object.values(CFG.weights).reduce((a,b)=>a+b,0);
+  $("wSum").textContent="sum = "+total.toFixed(4);
+  for(const k of PROJECT.metric_order){
+    if(CFG.weights[k]===undefined) continue;
+    tb.appendChild(el("tr",{},[el("td",{class:"mono",text:k}),
+      el("td",{},[el("input",{type:"number",step:"0.005",value:String(CFG.weights[k]),
+        oninput:e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){CFG.weights[k]=v;renderWeights();}}})]),
+      el("td",{class:"muted mono",text:total?(100*CFG.weights[k]/total).toFixed(1)+"%":"—"})]));
+  }
+}
+$("wEqual").onclick=()=>{for(const k of Object.keys(CFG.weights))CFG.weights[k]=1;renderWeights();};
+$("wReset").onclick=()=>{CFG.weights={...PROJECT.weights};renderWeights();};
+
+// ---- Harmony tab ----
+function renderPrior(){
+  const tb=$("priorTable").querySelector("tbody");tb.innerHTML="";
+  const total=Object.values(CFG.prior).reduce((a,b)=>a+b,0);
+  $("priorSum").textContent="sum = "+total.toFixed(4);
+  for(const c of Object.keys(CFG.prior)){
+    tb.appendChild(el("tr",{},[el("td",{class:"mono",text:c}),
+      el("td",{},[el("input",{type:"number",step:"0.001",value:String(CFG.prior[c]),
+        oninput:e=>{const v=parseFloat(e.target.value);if(!isNaN(v)&&v>0){CFG.prior[c]=v;renderPrior();}}})]),
+      el("td",{class:"muted mono",text:(-Math.log2(CFG.prior[c])).toFixed(2)}),
+      el("td",{class:"muted",text:DIATONIC.has(c)?"yes":"—"})]));
+  }
+}
+$("priorReset").onclick=()=>{CFG.prior={...PROJECT.chord_prior};renderPrior();};
+$("priorNorm").onclick=()=>{const t=Object.values(CFG.prior).reduce((a,b)=>a+b,0);
+  for(const k of Object.keys(CFG.prior))CFG.prior[k]=CFG.prior[k]/t;renderPrior();};
+
+function renderLoops(){
+  const box=$("loopPools");box.innerHTML="";
+  for(const role of Object.keys(CFG.loopPools)){
+    const ta=el("input",{class:"wide mono",value:CFG.loopPools[role].map(l=>l.join(" ")).join(", "),
+      oninput:e=>{CFG.loopPools[role]=e.target.value.split(",").map(s=>s.trim().split(/\s+/).filter(Boolean)).filter(a=>a.length);}});
+    box.appendChild(el("div",{},[el("label",{class:"lbl",text:role+" progressions"}),ta]));
+  }
+}
+
+// ---- Structure tab ----
+function renderSections(){
+  const box=$("secList");box.innerHTML="";
+  CFG.sections.forEach((s,i)=>{
+    const roleSel=el("select",{onchange:e=>{s.role=e.target.value;}});
+    for(const r of ["hook","verse","pre","bridge","none"])
+      roleSel.appendChild(el("option",{value:r,...(s.role===r?{selected:"selected"}:{})},r));
+    box.appendChild(el("div",{class:"sec-row"},[
+      el("input",{value:s.name,oninput:e=>s.name=e.target.value}),
+      el("input",{type:"number",value:String(s.bars),oninput:e=>s.bars=Math.max(1,parseInt(e.target.value)||1)}),
+      el("input",{class:"mono",value:s.loop?s.loop.join(" "):"",placeholder:"auto",
+        oninput:e=>{const v=e.target.value.trim();s.loop=v?v.split(/\s+/):null;}}),
+      roleSel,
+      el("button",{class:"mini",text:"✕",onclick:()=>{CFG.sections.splice(i,1);renderSections();}})]));
+  });
+}
+$("addSec").onclick=()=>{CFG.sections.push({name:"section",bars:8,loop:null,role:"hook"});renderSections();};
+$("resetSec").onclick=()=>{CFG.sections=defaultConfig().sections;renderSections();};
+$("tempoLo").oninput=e=>CFG.tempoLo=parseInt(e.target.value)||99;
+$("tempoHi").oninput=e=>CFG.tempoHi=parseInt(e.target.value)||122;
+$("roots").oninput=e=>{const r=e.target.value.split(",").map(s=>parseInt(s.trim())).filter(n=>!isNaN(n));
+  if(r.length)CFG.roots=r;};
+
+// ---- Melody tab ----
+const MELODY_FIELDS=[
+  ["hookLen","hook length (notes)","int"],["sharedHead","shared head before variants","int"],
+  ["hookVariants","hook tail variants","int"],["leapAt","signature leap at note #","int"],
+  ["leapSize","signature leap size (scale steps)","int"],
+  ["stepChance","stepwise probability","float"],["offbeatChance","offbeat placement chance","float"],
+  ["offbeatStep","offbeat step (beats)","float"],["noteDur","note duration (s)","float"],
+  ["verseLo","verse lowest degree","int"],["verseHi","verse highest degree","int"],
+];
+function renderMelody(){
+  const box=$("melodyParams");box.innerHTML="";
+  for(const [key,label,kind] of MELODY_FIELDS){
+    box.appendChild(el("div",{},[el("label",{class:"lbl",text:label}),el("br"),
+      el("input",{type:"number",step:kind==="float"?"0.01":"1",value:String(CFG.melody[key]),
+        oninput:e=>{const v=kind==="float"?parseFloat(e.target.value):parseInt(e.target.value);
+          if(!isNaN(v))CFG.melody[key]=v;}})]));
+  }
+  for(const [key,label] of [["hookAnchors","hook start degrees"],["verseAnchors","verse start degrees"]]){
+    box.appendChild(el("div",{},[el("label",{class:"lbl",text:label}),el("br"),
+      el("input",{class:"mono",value:CFG.melody[key].join(","),
+        oninput:e=>{const a=e.target.value.split(",").map(s=>parseInt(s.trim())).filter(n=>!isNaN(n));
+          if(a.length)CFG.melody[key]=a;}})]));
+  }
+}
+function renderScale(){
+  const sel=$("scaleSel");sel.innerHTML="";
+  for(const n of Object.keys(SCALES))
+    sel.appendChild(el("option",{value:n,...(CFG.scaleName===n?{selected:"selected"}:{})},n));
+  sel.onchange=e=>{CFG.scaleName=e.target.value;CFG.scale=SCALES[e.target.value].slice();$("scaleCustom").value="";};
+  $("scaleCustom").oninput=e=>{const a=e.target.value.split(",").map(s=>parseInt(s.trim())).filter(n=>!isNaN(n));
+    if(a.length>=2){CFG.scale=a;CFG.scaleName="custom";}};
+}
+
+// ---- Drums tab ----
+function renderDrums(){
+  const box=$("drumParams");box.innerHTML="";
+  box.appendChild(el("div",{},[el("label",{class:"lbl",text:"kick beats in bar (0–4)"}),el("br"),
+    el("input",{class:"mono wide",value:CFG.drums.kick.join(","),
+      oninput:e=>{const a=e.target.value.split(",").map(s=>parseFloat(s.trim())).filter(n=>!isNaN(n));CFG.drums.kick=a;}})]));
+  box.appendChild(el("div",{},[el("label",{class:"lbl",text:"snare beats in bar"}),el("br"),
+    el("input",{class:"mono wide",value:CFG.drums.snare.join(","),
+      oninput:e=>{const a=e.target.value.split(",").map(s=>parseFloat(s.trim())).filter(n=>!isNaN(n));CFG.drums.snare=a;}})]));
+  box.appendChild(el("div",{},[el("label",{class:"lbl",text:"hi-hats per bar"}),el("br"),
+    el("input",{type:"number",value:String(CFG.drums.hatsPerBar),
+      oninput:e=>{const v=parseInt(e.target.value);if(v>0)CFG.drums.hatsPerBar=v;}})]));
+}
+
+// ---- Config tab ----
+function dumpCfg(){$("cfgBox").value=JSON.stringify(CFG,null,2);}
+$("cfgDump").onclick=dumpCfg;
+$("cfgLoad").onclick=()=>{
+  try{const c=JSON.parse($("cfgBox").value);CFG=c;renderAll();$("cfgMsg").textContent="Loaded.";}
+  catch(err){$("cfgMsg").textContent="Parse error: "+err.message;}
+};
+$("cfgFile").onclick=()=>download("hit-lab-config.json",JSON.stringify(CFG,null,2),"application/json");
+$("cfgResetAll").onclick=()=>{CFG=defaultConfig();renderAll();dumpCfg();$("cfgMsg").textContent="Reset to project defaults.";};
+
+function renderAll(){renderPresets();renderTargets();renderWeights();renderPrior();renderLoops();
+  renderSections();renderMelody();renderScale();renderDrums();
+  $("tempoLo").value=CFG.tempoLo;$("tempoHi").value=CFG.tempoHi;$("roots").value=CFG.roots.join(",");}
+renderAll();
+
+/* ============================================================
+   RESULTS RENDERING
+   ============================================================ */
+function renderResults(){
+  if(!RESULTS.length) return;
+  $("emptyMsg").classList.add("hide");
+  $("resultBody").classList.remove("hide");
+  $("scorePanel").style.display="";
+  const fr=$("familyRow");fr.innerHTML="";
+  RESULTS.forEach((r,i)=>fr.appendChild(el("button",{class:"chip"+(i===SELECTED?" on":""),
+    text:"#"+(i+1)+"  "+(100*r.res.composite).toFixed(1)+"%",
+    onclick:()=>{SELECTED=i;renderResults();}})));
+  const {cand,res,tries}=RESULTS[SELECTED];
+  $("composite").textContent=(100*res.composite).toFixed(1)+"%";
+  $("composite").style.color=res.composite>=0.999?"var(--ok)":"var(--warn)";
+  $("metricCount").textContent=Object.keys(res.scores).length;
+  const fails=Object.keys(res.scores).filter(k=>res.scores[k]<0.999);
+  $("failSummary").innerHTML=fails.length
+    ? "Outside band: <span class='mono'>"+fails.join("</span>, <span class='mono'>")+"</span>"
+    : "Every active metric is inside its target band.";
+  $("meta").textContent="resolved in "+tries+" tries · "+cand.duration.toFixed(0)+"s · "+
+    cand.tempo+" bpm · root "+noteName(cand.root)+" · "+cand.melody.length+" melody notes";
+  const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
+  for(const k of PROJECT.metric_order){
+    if(res.scores[k]===undefined) continue;
+    const [lo,hi]=CFG.targets[k],v=res.metrics[k],s=res.scores[k];
+    const info=PROJECT.metric_info[k]||{};
+    const pad=(hi-lo)*0.55||1, vmin=lo-pad, vmax=hi+pad;
+    const pos=clamp((v-vmin)/(vmax-vmin),0,1);
+    const bandL=clamp((lo-vmin)/(vmax-vmin),0,1), bandR=clamp((hi-vmin)/(vmax-vmin),0,1);
+    const bar=el("div",{class:"bar"},[
+      el("div",{class:"band",style:"left:"+(100*bandL)+"%;width:"+(100*(bandR-bandL))+"%"}),
+      el("div",{class:"mark",style:"left:"+(100*pos)+"%;background:"+(s>=0.999?"var(--ok)":"var(--warn)")})]);
+    tb.appendChild(el("tr",{},[
+      el("td",{class:"mono",text:k}),
+      el("td",{class:"mono",style:"color:"+(s>=0.999?"var(--ok)":"var(--warn)"),text:fmt(v)}),
+      el("td",{class:"mono muted",text:fmt(lo)+" – "+fmt(hi)}),
+      el("td",{},[bar]),
+      el("td",{class:"mono muted",text:s.toFixed(2)}),
+      el("td",{},[el("span",{class:"tag "+(info.provenance||"").split("-")[0],text:info.provenance||"—"})])]));
+  }
+  drawRoll(cand);
+}
+const fmt=v=>Math.abs(v)>=100?v.toFixed(0):(Number.isInteger(v)?String(v):v.toFixed(2));
+const NOTE_NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const noteName=p=>NOTE_NAMES[((p%12)+12)%12]+(Math.floor(p/12)-1);
+
+function drawRoll(cand){
+  const cv=$("roll"),dpr=window.devicePixelRatio||1;
+  const w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;
+  const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  const dur=cand.duration||1;
+  const ps=cand.melody.map(n=>n.pitch);
+  const lo=Math.min(...ps)-2,hi=Math.max(...ps)+2,span=Math.max(hi-lo,1);
+  const x=t=>t/dur*w, y=p=>h-((p-lo)/span)*(h-26)-13;
+  // chord bands
+  let prev=null;
+  for(const c of cand.chords){
+    if(c.chord!==prev){
+      g.fillStyle="rgba(92,255,158,0.05)";g.fillRect(x(c.start),0,Math.max(x(c.end-c.start),1),h);
+      g.fillStyle="#4a4a42";g.font="9px ui-monospace,monospace";
+      g.fillText(c.chord,x(c.start)+3,11);
+      prev=c.chord;
+    }
+  }
+  // drums (thin ticks at the bottom)
+  for(const d of cand.drums){
+    g.fillStyle=d.kind==="kick"?"#2f4f3a":(d.kind==="snare"?"#42423a":"#232320");
+    g.fillRect(x(d.start),h-6,1.4,d.kind==="hat"?2.5:5);
+  }
+  // melody
+  for(const n of cand.melody){
+    g.fillStyle=n.isHook?"#5CFF9E":"#3f6b52";
+    g.fillRect(x(n.start),y(n.pitch)-2.5,Math.max(x(n.dur),2),4.5);
+  }
+}
+window.addEventListener("resize",()=>{if(RESULTS.length)drawRoll(RESULTS[SELECTED].cand);});
+
+/* ============================================================
+   AUDIO
+   ============================================================ */
+let actx=null,voices=[];
+function stopAll(){for(const v of voices){try{v.stop();}catch(e){}}voices=[];}
+$("stop").onclick=stopAll;
+$("play").onclick=()=>{
+  if(!RESULTS.length) return;
+  if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)();
+  if(actx.state==="suspended") actx.resume();
+  stopAll();
+  const {cand}=RESULTS[SELECTED],now=actx.currentTime+0.05;
+  const master=actx.createGain();master.gain.value=0.16;master.connect(actx.destination);
+  const f=m=>440*Math.pow(2,(m-69)/12);
+  const tone=(pitch,start,dur,type,vol)=>{
+    const o=actx.createOscillator(),gn=actx.createGain();
+    o.type=type;o.frequency.value=f(pitch);
+    gn.gain.setValueAtTime(0,now+start);
+    gn.gain.linearRampToValueAtTime(vol,now+start+0.015);
+    gn.gain.exponentialRampToValueAtTime(0.0008,now+start+dur);
+    o.connect(gn);gn.connect(master);o.start(now+start);o.stop(now+start+dur+0.05);
+    voices.push(o);
+  };
+  for(const n of cand.melody) tone(n.pitch,n.start,Math.max(n.dur,0.12),"triangle",0.85);
+  let prev=null;
+  const rootPc=((cand.root%12)+12)%12;   // chords must follow the melody's key,
+  for(const c of cand.chords){           // not sit in a fixed C (they used to)
+    if(c.chord===prev) continue; prev=c.chord;
+    for(const s of voiceChord(c.chord)) tone(48+rootPc+s,c.start,Math.min(c.end-c.start,1.6),"sine",0.28);
+  }
+  for(const d of cand.drums){
+    const noise=actx.createOscillator(),gn=actx.createGain();
+    noise.type=d.kind==="kick"?"sine":"square";
+    noise.frequency.value=d.kind==="kick"?52:(d.kind==="snare"?190:1150);
+    const vol=d.kind==="kick"?0.6:(d.kind==="snare"?0.28:0.06);
+    const dur=d.kind==="kick"?0.14:(d.kind==="snare"?0.10:0.03);
+    gn.gain.setValueAtTime(0,now+d.start);
+    gn.gain.linearRampToValueAtTime(vol,now+d.start+0.004);
+    gn.gain.exponentialRampToValueAtTime(0.0008,now+d.start+dur);
+    noise.connect(gn);gn.connect(master);noise.start(now+d.start);noise.stop(now+d.start+dur+0.02);
+    voices.push(noise);
+  }
+};
+
+/* ============================================================
+   EXPORT
+   ============================================================ */
+function download(name,text,mime){
+  const b=new Blob([text],{type:mime||"text/plain"}),u=URL.createObjectURL(b);
+  const a=el("a",{href:u,download:name});document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+function downloadBytes(name,bytes){
+  const b=new Blob([bytes],{type:"audio/midi"}),u=URL.createObjectURL(b);
+  const a=el("a",{href:u,download:name});document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+$("dlJson").onclick=()=>{
+  if(!RESULTS.length)return;
+  const {cand,res}=RESULTS[SELECTED];
+  // Includes the raw event data as well as the scores, so
+  // scripts/verify_app_parity.py can rebuild this exact music and re-score it
+  // with the real hitmetrics.py to confirm the JS engine hasn't drifted.
+  download("hit-lab-analysis.json",JSON.stringify({
+    generated_by:"Hit Lab (app) — engine ported from scripts/hitmetrics.py",
+    project_build:{built_at:PROJECT.built_at,built_from:PROJECT.built_from},
+    target_set:CFG.targetSet,
+    tempo:cand.tempo,root:cand.root,duration:cand.duration,nBars:cand.nBars,
+    melody:cand.melody.map(n=>[n.pitch,+n.start.toFixed(6),+n.dur.toFixed(6)]),
+    chords:cand.chords.map(c=>[c.chord,+c.start.toFixed(6),+c.end.toFixed(6)]),
+    drums:cand.drums.map(d=>[d.kind,+d.start.toFixed(6)]),
+    js_metrics:res.metrics,scores:res.scores,composite:res.composite,
+    targets:CFG.targets,weights:CFG.weights,
+  },null,2),"application/json");
+};
+
+// --- minimal type-1 MIDI writer (melody / chords / drums on separate tracks) ---
+function midiBytes(cand){
+  const TPQ=480;
+  function encodeVLQ(n){n=Math.max(0,n|0);const bytes=[n&0x7f];n>>>=7;
+    while(n>0){bytes.unshift((n&0x7f)|0x80);n>>>=7;}return bytes;}
+  const str=s=>[...s].map(c=>c.charCodeAt(0));
+  const u32=n=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];
+  const u16=n=>[(n>>>8)&255,n&255];
+  const secToTicks=s=>Math.round(s*(cand.tempo/60)*TPQ);
+
+  function track(events,name,channel){
+    // events: {t (ticks), type:'on'|'off', pitch, vel}
+    events.sort((a,b)=>a.t-b.t||(a.type==="off"?-1:1));
+    let out=[],last=0;
+    out=out.concat(encodeVLQ(0),[0xFF,0x03],encodeVLQ(name.length),str(name));
+    for(const e of events){
+      out=out.concat(encodeVLQ(e.t-last));
+      out=out.concat([(e.type==="on"?0x90:0x80)|channel,e.pitch&127,e.vel&127]);
+      last=e.t;
+    }
+    out=out.concat(encodeVLQ(0),[0xFF,0x2F,0x00]);
+    return [].concat(str("MTrk"),u32(out.length),out);
+  }
+  // tempo track
+  const mpqn=Math.round(60000000/cand.tempo);
+  let t0=[].concat(encodeVLQ(0),[0xFF,0x51,0x03],[(mpqn>>16)&255,(mpqn>>8)&255,mpqn&255],
+    encodeVLQ(0),[0xFF,0x2F,0x00]);
+  const tempoTrack=[].concat(str("MTrk"),u32(t0.length),t0);
+
+  const melEv=[];
+  for(const n of cand.melody){
+    melEv.push({t:secToTicks(n.start),type:"on",pitch:n.pitch,vel:92});
+    melEv.push({t:secToTicks(n.start+n.dur),type:"off",pitch:n.pitch,vel:0});
+  }
+  const chEv=[];let prev=null;
+  const rootPc=((cand.root%12)+12)%12;   // same key as the melody (see playback)
+  for(const c of cand.chords){
+    if(c.chord===prev) continue; prev=c.chord;
+    for(const s of voiceChord(c.chord)){
+      chEv.push({t:secToTicks(c.start),type:"on",pitch:48+rootPc+s,vel:70});
+      chEv.push({t:secToTicks(c.end),type:"off",pitch:48+rootPc+s,vel:0});
+    }
+  }
+  const drEv=[];
+  for(const d of cand.drums){
+    const p=d.kind==="kick"?36:(d.kind==="snare"?38:42);
+    drEv.push({t:secToTicks(d.start),type:"on",pitch:p,vel:d.kind==="hat"?64:100});
+    drEv.push({t:secToTicks(d.start+0.05),type:"off",pitch:p,vel:0});
+  }
+  const head=[].concat(str("MThd"),u32(6),u16(1),u16(4),u16(TPQ));
+  const all=head.concat(tempoTrack,track(melEv,"melody",0),track(chEv,"chords",1),track(drEv,"drums",9));
+  return new Uint8Array(all);
+}
+$("dlMidi").onclick=()=>{if(RESULTS.length)downloadBytes("hit-lab.mid",midiBytes(RESULTS[SELECTED].cand));};
+
+/* ============================================================
+   RUN
+   ============================================================ */
+$("go").onclick=()=>{
+  const btn=$("go");btn.disabled=true;btn.textContent="searching…";
+  setTimeout(()=>{
+    try{
+      const seed=parseInt($("seed").value)||1;
+      const iters=Math.max(1,parseInt($("iters").value)||200);
+      const fam=Math.max(1,parseInt($("family").value)||5);
+      RESULTS=search(CFG,seed,iters,fam);SELECTED=0;
+      renderResults();
+    }catch(err){
+      $("emptyMsg").classList.remove("hide");
+      $("emptyMsg").innerHTML="<span style='color:var(--bad)'>Generation failed: "+err.message+"</span>";
+      console.error(err);
+    }
+    btn.disabled=false;btn.textContent="generate + refine";
+  },20);
+};
+</script>
+</body>
+</html>

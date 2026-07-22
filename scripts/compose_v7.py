@@ -52,6 +52,21 @@ track_v6.mid scored 0.947 against targets_v7 with 2 metrics outside band:
     of stepping down to 52 -- BRIDGE's dip to 52 alone still carries the
     pitch_range_semitones floor).
 
+  - mean_chord_surprise: after the chord-template superset defect was found
+    and fixed (targets_v7.py header, item 3b) the corpus's real surprise
+    floor rose to 3.25 bits, and the old I-V-vi-IV chorus -- repeated 5
+    times, so 40 of the song's 76 bars -- averages only 3.0 bits and was
+    dragging the whole song under it. The chorus loop is now
+    I-V-vi-bVII: same chord COUNT (bVII was already in the verse, so
+    n_unique_chords stays at 6, its ceiling), but bVII carries 5.15 bits
+    against IV's 3.36. That is a deliberately musical choice rather than an
+    arbitrary one -- the bVII is one of the most characteristic chords in
+    current pop, and swapping it in where the progression repeats most is
+    exactly the "familiar loop + one surprising chord" shape the project's
+    founding principle describes. Adding `ii` to the pre-chorus was tried
+    first and rejected: it raised surprise far less and pushed
+    n_unique_chords to 7, over its own ceiling.
+
 All other metrics were unaffected by the audit's fixes (chord ground-truth
 timing changed mean_chord_surprise/n_unique_chords/chromatic_chord_share's
 underlying computation, but track_v6.mid's plain-triad chords still land
@@ -113,18 +128,18 @@ BRIDGE_ASC = [(58,0),(60,.75),(62,1.5),(64,2.25),(65,3.0),(67,3.75),
               (67,4.5),(69,5.25),(67,5.75),(69,6.0)]                        # NEW: plain ascending run (scores 0, not -1) -- used for one of the 4 bridge repeats to fix arch_score
 
 SECTIONS = [  # (name, bars, chord loop [1/bar], melody phrase per 2 bars)
-    ("chorus_open", 8, ['I','V','vi','IV'],       HOOK_A),
+    ("chorus_open", 8, ['I','V','vi','bVII'],     HOOK_A),
     ("verse1",      8, ['vi','IV','I','bVII'],    VERSE_A),
     ("pre1",        4, ['IV','IV','V','V'],       PRE),
-    ("chorus1",     8, ['I','V','vi','IV'],       HOOK_B),
+    ("chorus1",     8, ['I','V','vi','bVII'],     HOOK_B),
     ("post1",       4, ['I','V','vi','IV'],       None),
     ("verse2",      8, ['vi','IV','I','bVII'],    VERSE_B),
     ("pre2",        4, ['IV','IV','V','V'],       PRE),
-    ("chorus2",     8, ['I','V','vi','IV'],       HOOK_C),
+    ("chorus2",     8, ['I','V','vi','bVII'],     HOOK_C),
     ("post2",       4, ['I','V','vi','IV'],       None),
     ("bridge",      8, ['iv','bVII','I','V'],     "BRIDGE_MIX"),  # special-cased below: reps 0,1,3 = BRIDGE, rep 2 = BRIDGE_ASC
-    ("chorus3",     8, ['I','V','vi','IV'],       HOOK_B),
-    ("chorus_out",  8, ['I','V','vi','IV'],       HOOK_C),
+    ("chorus3",     8, ['I','V','vi','bVII'],     HOOK_B),
+    ("chorus_out",  8, ['I','V','vi','bVII'],     HOOK_C),
 ]
 
 def build(path):

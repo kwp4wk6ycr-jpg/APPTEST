@@ -26,6 +26,18 @@ corpus" guardrail) instead of erasing the record of what was tried.
   do not build on this path. `data/full40_clean.json` (still in `data/`,
   not moved) is the evidence of its contamination.
 
+- **app/hit-lab.jsx** and **app/index.html** — the previous React-based
+  interactive app and its zero-build CDN loader. Superseded by
+  `app/hit-lab.template.html` + `scripts/build_app.py`, which generate a
+  single self-contained `app/hit-lab.html` with no React, no Babel, no CDN
+  and no `fetch()`. Two reasons for the rewrite: (1) the old app could not
+  be launched as a Mac app at all — macOS TCC blocks a Finder-launched
+  unsigned app from reading `~/Desktop`, so the local server it needed
+  could never read `hit-lab.jsx`; (2) its targets and chord prior were
+  hand-copied constants that had already drifted (it was pinned to
+  `targets_v6` while the project moved to v7), which the generated build
+  makes structurally impossible. Kept for reference; do not build on it.
+
 Everything still actively used remains in `scripts/`: `targets_v3.py`
 (imported by `compose_v4.py`), `targets_v5.py` (`compose_v5.py`),
 `targets_v6.py` (`compose_v6.py`), `targets_v7.py` (`compose_v7.py`,

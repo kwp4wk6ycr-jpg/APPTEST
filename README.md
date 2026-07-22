@@ -27,21 +27,25 @@ repeatedly:
   drum data, so there's no way for drum targets to be corpus-derived from
   this pipeline; see `hitmetrics.py`'s `drum_metrics()` docstring and
   "Known issues" for the full reasoning and lower-confidence caveat.
-- **Interactive app: runnable, melody+chords only.** `app/hit-lab.jsx` — a
-  React component that ports the melody+chord scoring + generation loop to
-  client-side JS, with piano roll, live scorecard, Web Audio playback, and
-  candidate families. It does not generate or score drums (out of scope for
-  this pass — see "Known issues"). `app/index.html` is a zero-build dev
-  harness (React + Babel Standalone from CDN, no npm install needed) that
-  loads and runs it directly. To use it:
+- **Interactive app: DONE, launchable, generated from the project.**
+  `Hit Lab.app` (repo root) is a double-clickable Mac app. It opens a single
+  self-contained page — no server, no Node, no CDN — that ports the full
+  19-metric v7 scorer (melody, rhythm, harmony, structure **and** drums) to
+  JavaScript, with a piano roll, live scorecard, Web Audio playback,
+  candidate families, MIDI export and analysis export.
   ```
-  cd app && python3 -m http.server 8000
+  python3 scripts/build_app.py     # build + install, then double-click the app
   ```
-  then open `http://localhost:8000` — click "generate + refine". (Must be
-  served over http, not opened as a bare `file://` URL, since it fetches
-  `hit-lab.jsx` at runtime.) If Node/npm are available later, `hit-lab.jsx`
-  drops into any real Vite/CRA app unchanged — `index.html` is a loader, not
-  a build step.
+  **It cannot drift from the project:** `scripts/build_app.py` generates it
+  from `targets_v5/v6/v7.py`, `hitmetrics.py`'s `WEIGHTS` and
+  `data/chord_prior_2020s.json`, so the app's numbers *are* the project's
+  numbers, and `scripts/verify_app_parity.py` re-scores an app-generated
+  song with the real `hitmetrics.py` to prove the two engines agree (they
+  currently match on all 19 metrics). Nearly everything is editable live in
+  the app — all 19 target ranges, all 19 weights, the chord prior, song
+  structure, chord-progression pools, melody generation parameters, scale,
+  key set, tempo range and drum pattern — with presets for v5/v6/v7 and
+  JSON config import/export.
 - **Corpus calibration: DONE (small-sample), current targets in `targets_v7.py`.**
   The two auto-transcription attempts (full-mix; then Demucs+pYIN) both
   produced contaminated melody data and were abandoned. The replacement
@@ -134,6 +138,16 @@ not changing how it works. See "Where the vision goes next" below.
   changes only — see the file's header for exactly what changed and why.
   **CURRENT canonical composition:** `data/track_v7.mid`, composite
   **1.000**, all 19 metrics pass (score report: `data/track_v7_score.txt`).
+- **build_app.py** — generates `app/hit-lab.html` from the project's real
+  target files, weights and chord prior, and installs it to
+  `~/Library/Application Support/Hit Lab/` (where `Hit Lab.app` reads it).
+  Runs on system `python3` — no venv, no numpy needed. Run it after any
+  change to `targets_*.py`, `hitmetrics.py`'s `WEIGHTS`, or the chord prior.
+- **verify_app_parity.py** — rebuilds a song exported from the app as a
+  real MIDI file, scores it with `hitmetrics.py`, and diffs that against
+  the metrics the app's own JS engine reported. This is what keeps the JS
+  port honest (audit finding #9 was exactly this class of drift); it found
+  two genuine bugs on its first run — see "Known issues".
 - **fetch_theorytab.py** — acquisition step 1: pulls Hooktheory Theorytab
   public JSON (melody+chords per song section) for a song list.
 - **hookpad_to_midi.py** — acquisition step 2: converts fetched Theorytab
@@ -222,36 +236,67 @@ not changing how it works. See "Where the vision goes next" below.
   freely.
 
 ### app/
-- **hit-lab.jsx** — React artifact. Self-contained; paste into a Claude artifact
-  or any React environment. `TARGETS` object at top mirrors `targets_v6.py`'s
-  15 melody/chord metrics — edit there to recalibrate the tool (not yet
-  synced to `targets_v7.py`'s revised arch/leap/harmony numbers; the app's
-  scorer is a from-scratch JS approximation, not a wrapper around
-  `hitmetrics.py`, and wasn't in scope for the v7 scorer-shortcut audit).
-  Generates melody for every section (hook/verse/pre/bridge — pre and
-  bridge used to be chord-only instrumental gaps in every candidate) and
-  picks pre/bridge/root/hook-anchor from randomized pools (previously
-  hardcoded, causing every generated candidate to sound near-identical
-  regardless of seed — fixed, see git history for detail). Does NOT
-  generate or score drums (`hitmetrics.py`/`targets_v7.py`'s 4 drum metrics
-  have no JS-side equivalent — out of scope). Only one song plays at a time.
-- **index.html** — zero-build dev harness for `hit-lab.jsx` (see below).
+- **hit-lab.template.html** — SOURCE of the interactive app. Plain HTML +
+  vanilla JS: no React, no Babel, no CDN, no `fetch()`, no build toolchain
+  and no Node. Contains a JS port of `hitmetrics.py`'s scorer (all 19 v7
+  metrics including drums), the generator, piano roll, Web Audio playback,
+  MIDI export, and the customisation UI. The `/*__PROJECT_DATA__*/` marker
+  is where the build injects the project's real values.
+- **hit-lab.html** — GENERATED, do not hand-edit. Produced by
+  `scripts/build_app.py`; regenerate after changing any target file,
+  `hitmetrics.py`'s weights, or the chord prior.
 
 ### Hit Lab.app (repo root)
-Double-clickable macOS app wrapping `app/index.html` — no Terminal, no
-Node/npm needed. `Contents/MacOS/Hit Lab` is a shell script that starts a
-local static server for `app/` (system `python3`'s stdlib `http.server` —
-`index.html` only needs that, not the project's numpy/pretty_midi `.venv`)
-if one isn't already running on port 8934, then opens it in your default
-browser. Safe to double-click repeatedly (checks a pidfile, won't spawn a
-duplicate server). Drag it to `/Applications` or the Dock to launch like
-any other app. First launch may need right-click → Open once (unsigned
-app, Gatekeeper). Server log/pidfile: `.hitlab_server.log`/`.pid` at repo
-root (gitignored).
+Double-clickable macOS app — no Terminal, no Node/npm, no server, no
+background process. It opens the self-contained page installed at
+`~/Library/Application Support/Hit Lab/hit-lab.html`.
+
+**Why it installs a copy instead of reading the repo:** macOS TCC blocks a
+Finder-launched unsigned app from reading anything under `~/Desktop` —
+verified directly, `ls` and `head` both return "Operation not permitted"
+and no permission prompt is ever shown. That is why the earlier
+server-based version silently failed to open. `~/Library/Application
+Support` is not TCC-protected, so the app reads from there reliably.
+`scripts/build_app.py` runs from a normal shell (which *does* have Desktop
+access) and installs the copy.
+
+Setup / update:
+```
+python3 scripts/build_app.py     # system python3 is fine — no venv needed
+```
+Then double-click `Hit Lab.app`, or drag it to `/Applications` or the Dock.
+First launch may need right-click → Open once (unsigned app, Gatekeeper).
+If the app was never built, it shows an alert telling you to run the build.
 
 ---
 
 ## Known issues (fixed)
+- **Chord-template supersets made triads tie with the 7th chords containing
+  them.** Found immediately by the new `scripts/verify_app_parity.py`. The
+  v7 fix that added `maj7`/`min7`/`dom7` templates had a defect: a D-minor
+  triad `{2,5,9}` is a subset of B♭maj7 `{10,2,5,9}`, and an *absent*
+  template tone cost nothing, so both scored identically — the tie broke on
+  floating-point summation order, labelling plain triads as 7th chords at
+  random (a D minor came out `A#maj7`, shifting its numeral `vi`→`IV`).
+  **Fixed** with `CHORD_TEMPLATE_MISSING_PENALTY` (a template must account
+  for its own tones) and `CHORD_TONE_PRESENCE_FRACTION` (a pitch class must
+  carry a non-negligible share of the window to count as sounding — MIDI
+  tick quantisation leaks a neighbour's tone in for microseconds, which was
+  letting incomplete 7ths look complete). `targets_v7.py`'s three harmony
+  targets were re-derived from the same 22 songs under the corrected
+  matcher; the app and `hitmetrics.py` now agree on 76/76 chord labels
+  across a full song. See `reports/targets_v7_diff.md`.
+- **The app could not be launched as a Mac app at all, and had drifted.**
+  macOS TCC blocks a Finder-launched unsigned app from reading `~/Desktop`
+  (verified: `ls`/`head` return EPERM, no prompt), so the old server-based
+  launcher could never read its own `hit-lab.jsx`. Separately, the app's
+  targets were hand-copied constants pinned to `targets_v6` while the
+  project had moved to v7. **Fixed** by generating a self-contained page
+  from the project (`scripts/build_app.py`) and installing it outside the
+  TCC-protected tree. Two real bugs in the app surfaced while proving
+  parity: chords were voiced at a fixed `48+semitone` so they played in C
+  regardless of the melody's key, and the chord-tone table was rendered
+  literally (`vi = [9,0,4]` → C-E-A) putting the wrong note in the bass.
 - **Eagle-eye scoring audit (targets_v7): 5 shortcuts in `hitmetrics.py`
   found and fixed, all harmony-related except two melody-metric
   definitions.** Full detail and before/after numbers:

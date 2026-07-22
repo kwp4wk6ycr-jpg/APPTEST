@@ -376,6 +376,23 @@ CHORD_TEMPLATE_MISMATCH_PENALTY = 0.3  # per-pitch-class weight against a
 # window (a hard 0 tolerance would make any melody note outside the chord
 # flip the match).
 
+CHORD_TONE_PRESENCE_FRACTION = 0.01  # a pitch class must carry at least this
+# share of a window's total weight to count as actually sounding in it.
+
+CHORD_TEMPLATE_MISSING_PENALTY = 0.5  # per template tone that is ENTIRELY
+# absent from the window, scaled by the window's mean per-tone weight.
+# Without this, adding the 7th-chord templates made every triad tie exactly
+# with the 7th chords that contain it: a D-minor triad {2,5,9} is a subset
+# of Bb-major-7 {10,2,5,9}, and since an absent template tone contributed
+# nothing either way, both scored identically. The tie then broke on
+# floating-point summation order, so plain triads were being labelled as
+# 7th chords essentially at random (observed: D minor -> "A#maj7", which
+# then shifted the roman numeral from vi to IV). Requiring a template to
+# actually account for all of its own tones restores "simplest template
+# that explains the content wins", while a genuine 7th chord -- where the
+# 7th really does sound -- still beats the triad, which is the whole point
+# of having the 7th templates.
+
 
 def load_chord_ground_truth(midi_path):
     """Look for a hookpad_to_midi.py `<midi_path>.chords.json` sidecar (the
@@ -447,10 +464,22 @@ def chord_metrics(pm, tonic, mode, prior=None, segments=None):
                     pcw[n.pitch % 12] += ov
         if pcw.sum() == 0:
             continue
-        best, best_s = None, -1
+        # A pitch class only counts as *sounding* if it carries a
+        # non-negligible share of the window. Note boundaries quantised to
+        # MIDI ticks routinely leak a neighbouring chord's tone in for a
+        # few microseconds; without this floor such a sliver reads as a
+        # real chord tone and lets a 7th template claim it is complete.
+        presence_floor = CHORD_TONE_PRESENCE_FRACTION * pcw.sum()
+        sounding = [p for p in range(12) if pcw[p] > presence_floor]
+        mean_tone_w = pcw.sum() / max(len(sounding), 1)
+        best, best_s = None, -1e18
         for (root, qual), tpl in TRIAD_TEMPLATES.items():
-            sscore = sum(pcw[p] for p in tpl) - CHORD_TEMPLATE_MISMATCH_PENALTY * sum(
-                pcw[p] for p in range(12) if p not in tpl)
+            explained = sum(pcw[p] for p in tpl)
+            unexplained = sum(pcw[p] for p in range(12) if p not in tpl)
+            missing = sum(1 for p in tpl if pcw[p] <= presence_floor)
+            sscore = (explained
+                      - CHORD_TEMPLATE_MISMATCH_PENALTY * unexplained
+                      - CHORD_TEMPLATE_MISSING_PENALTY * mean_tone_w * missing)
             if sscore > best_s:
                 best_s, best = sscore, (root, qual)
         root, qual = best

@@ -48,6 +48,23 @@
 #    workaround (distinct-size counts saturate quickly and aren't nearly
 #    as excerpt-length-sensitive as raw counts were) -- v7 uses direct
 #    corpus p20/p80, no projection step.
+# 3b. FOLLOW-UP DEFECT IN FIX 3, found while building the app's parity check
+#    (scripts/verify_app_parity.py) and corrected here: adding the 7th-chord
+#    templates made every triad tie EXACTLY with the 7th chords that contain
+#    it. A D-minor triad {2,5,9} is a subset of Bb-major-7 {10,2,5,9}, and
+#    since a template tone that is absent from the window cost nothing, both
+#    scored identically -- the tie then broke on floating-point summation
+#    order, labelling plain triads as 7th chords essentially at random (a
+#    D-minor chord came out as "A#maj7", which shifted its roman numeral from
+#    vi to IV and cascaded into all three harmony metrics). Fixed with
+#    CHORD_TEMPLATE_MISSING_PENALTY (a template must account for its own
+#    tones) plus CHORD_TONE_PRESENCE_FRACTION (a pitch class must carry a
+#    non-negligible share of the window to count as sounding, so MIDI tick
+#    quantisation leaking a neighbouring chord's tone in for a few
+#    microseconds can't make a 7th look complete). The three harmony targets
+#    below are re-derived from the same 22 songs under the corrected matcher;
+#    with it, the app's known-by-construction chord labels and hitmetrics.py's
+#    inferred ones agree 76/76 on a full generated song.
 # 5. arch_score judged each phrase's shape from exactly 3 notes (first,
 #    middle, last), so a real W/M-shaped phrase could score identically
 #    to a smooth arch as long as those 3 points happened to align. Fixed:
@@ -105,9 +122,15 @@ TARGETS = {
     # this is the headline fix in this file: real per-chord-event timing
     # instead of one-guess-per-bar, on real 7th/9th-inclusive harmony
     # instead of triad-collapsed harmony. ---
-    "mean_chord_surprise":     (3.50, 4.64),   # corpus-hooktheory (n=22, p20/p80, ground-truth timing + empirical prior; v6 was 3.14-4.41 under one-chord-per-bar detection -- NOT comparable, different segmentation)
-    "n_unique_chords":         (4, 8),         # corpus-hooktheory (n=22, p20/p80; v6 was 4-6 -- real per-chord-event timing reveals more genuine harmonic variety than one-guess-per-bar could see)
-    "chromatic_chord_share":   (0.00, 0.80),   # corpus-hooktheory (n=22, p20/p80; v6 was 0.00-0.89 -- still wide/low-confidence, but no longer inflated by 7th-chord tones being scored as "chromatic leakage")
+    # CORRECTED after first commit -- see the "template superset" note in the
+    # header. The originally-committed v7 harmony numbers (3.50-4.64, 4-8,
+    # 0.00-0.80) were derived while the 7th-chord templates could tie with,
+    # and beat, the plain triads they contain, so a share of the corpus's
+    # chords were mislabelled. These are the same 22 songs re-measured once
+    # chord_metrics() picked the simplest template that explains the window.
+    "mean_chord_surprise":     (3.25, 4.31),   # corpus-hooktheory (n=22, p20/p80, ground-truth timing + empirical prior)
+    "n_unique_chords":         (3, 6),         # corpus-hooktheory (n=22, p20/p80)
+    "chromatic_chord_share":   (0.00, 0.79),   # corpus-hooktheory (n=22, p20/p80 -- still wide/low-confidence)
 
     # --- structure: UNCHANGED from v6, see header ---
     "time_to_first_hook_s":    (0.0, 15.0),    # literature (UNCHANGED)

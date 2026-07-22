@@ -109,6 +109,43 @@ previously-invisible gap in the composer's design, not just a number to
 satisfy. Result: `data/track_v7.mid`, composite **1.000**, all 19 metrics
 pass — see `data/track_v7_score.txt`.
 
+## Follow-up defect found in fix #2 (corrected in the same version)
+
+Building the app's parity check (`scripts/verify_app_parity.py`) immediately
+caught a defect introduced by fix #2 itself. Adding the 7th-chord templates
+made **every triad tie exactly with the 7th chords that contain it**: a
+D-minor triad `{2,5,9}` is a subset of B♭-major-7 `{10,2,5,9}`, and because a
+template tone that is *absent* from the window cost nothing, both scored
+identically. The tie then broke on floating-point summation order — so plain
+triads were being labelled as 7th chords essentially at random. Observed
+directly: a D-minor chord scored as `A#maj7`, which shifted its roman numeral
+from `vi` to `IV` and cascaded into all three harmony metrics.
+
+Fixed with two constants in `hitmetrics.py`:
+- `CHORD_TEMPLATE_MISSING_PENALTY` — a template must account for its own
+  tones, so the simplest template that explains the window wins. A genuine
+  7th chord, where the 7th really does sound, still beats the triad — which
+  is the whole point of having the 7th templates.
+- `CHORD_TONE_PRESENCE_FRACTION` — a pitch class must carry a
+  non-negligible share of the window to count as sounding. MIDI tick
+  quantisation routinely leaks a neighbouring chord's tone in for a few
+  microseconds, and without a floor that sliver read as a real chord tone
+  and let a 7th template claim it was complete.
+
+The three harmony targets above are the values **after** this correction; the
+initially-committed v7 numbers (`3.50-4.64`, `4-8`, `0.00-0.80`) were measured
+with the defective matcher and are superseded. With the fix, the app's
+known-by-construction chord labels and `hitmetrics.py`'s inferred ones agree
+**76/76** across a full generated song.
+
+`data/track_v7.mid` needed one composition change as a result: the corpus's
+real surprise floor rose to 3.25 bits, and the `I-V-vi-IV` chorus — repeated
+5 times, so 40 of the song's 76 bars — averages only 3.0 bits. The chorus loop
+is now `I-V-vi-bVII`: same chord *count* (so `n_unique_chords` stays at its
+ceiling of 6), but bVII carries 5.15 bits against IV's 3.36. Composite is
+1.000 again, all 19 metrics in band. Per guardrail #2 this is a composition
+change, not a target change.
+
 ## Confidence read
 
 Same caveats as v6 (n=22 is still modest; `chromatic_chord_share` still

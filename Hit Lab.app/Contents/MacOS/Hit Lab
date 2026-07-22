@@ -1,36 +1,31 @@
 #!/bin/bash
-# Hit Lab.app launcher: starts a local static server for app/ (if not
-# already running) and opens it in the default browser. Uses system
-# python3's stdlib http.server -- app/index.html only needs that (React +
-# Babel load from CDN), not the numpy/pretty_midi pipeline the rest of the
-# project needs, so this works even without the project's .venv.
+# Hit Lab.app launcher.
+#
+# Opens the self-contained app page installed at
+#   ~/Library/Application Support/Hit Lab/hit-lab.html
+#
+# WHY NOT SERVE FROM THE REPO: macOS TCC blocks a Finder-launched unsigned
+# app from reading anything under ~/Desktop -- verified directly: both `ls`
+# and `head` on the repo return "Operation not permitted", with no permission
+# prompt ever shown. Application Support is not TCC-protected, so the app
+# reads fine from there. scripts/build_app.py (run from a normal shell, which
+# does have Desktop access) generates and installs that copy.
+#
+# WHY NO LOCAL SERVER: the page is fully self-contained -- no fetch(), no CDN,
+# no external assets -- so it opens straight off file:// with no port, no
+# background process, and nothing to clean up.
 
-set -e
+set -u
 
-# Resolve the repo root: this script lives at
-# "Hit Lab.app/Contents/MacOS/Hit Lab", repo root is 4 levels up.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-APP_DIR="$REPO_ROOT/app"
-PORT=8934
-LOG="$REPO_ROOT/.hitlab_server.log"
-PIDFILE="$REPO_ROOT/.hitlab_server.pid"
+APP_HTML="$HOME/Library/Application Support/Hit Lab/hit-lab.html"
 
-is_running() {
-  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
-}
+if [ ! -f "$APP_HTML" ]; then
+  osascript -e 'display alert "Hit Lab is not installed yet" message "Open Terminal in the project folder and run:
 
-if ! is_running; then
-  cd "$APP_DIR"
-  nohup python3 -m http.server "$PORT" >"$LOG" 2>&1 &
-  echo $! > "$PIDFILE"
-  # give it a moment to bind the port before we open the browser
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -s -o /dev/null "http://localhost:$PORT/index.html"; then
-      break
-    fi
-    sleep 0.3
-  done
+    python3 scripts/build_app.py
+
+That generates the app from the project'"'"'s current targets and installs it." as critical'
+  exit 1
 fi
 
-open "http://localhost:$PORT/index.html"
+open "$APP_HTML"

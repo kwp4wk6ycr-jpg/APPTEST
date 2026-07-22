@@ -28,7 +28,13 @@ original music to those specs.
    `reports/targets_v7_diff.md`'s confidence note, especially
    `chromatic_chord_share`). Growing the corpus via the now-proven, de-biased
    fetch→convert→QC pipeline is the highest-value next step.
-5. Quick sanity check that everything runs:
+5. **The app**: `Hit Lab.app` (repo root) is a double-clickable Mac app.
+   Build/refresh it with `python3 scripts/build_app.py` (system python3 is
+   fine). It is GENERATED from targets_v7.py + hitmetrics.py + the chord
+   prior, so it cannot drift from the project; `scripts/verify_app_parity.py`
+   proves its JS engine matches hitmetrics.py. Nearly every knob (targets,
+   weights, prior, structure, melody params, drums) is editable in-app.
+6. Quick sanity check that everything runs:
      pip install -r requirements.txt
      python scripts/hitmetrics.py data/track_v7.mid    # CURRENT canonical composition (melody+chords+drums, composite 1.000 vs targets_v7)
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition

@@ -72,6 +72,8 @@
     <label class="lbl">seed</label><input type="number" id="seed" value="1" style="width:70px">
     <label class="lbl">iterations</label><input type="number" id="iters" value="220" style="width:74px">
     <label class="lbl">variants</label><input type="number" id="family" value="5" style="width:56px">
+    <label class="lbl">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span>
+    <label class="lbl">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span>
     <button class="primary" id="go">generate + refine</button>
   </div>
 </div>
@@ -89,6 +91,22 @@
 
 <!-- ============ COMPOSE ============ -->
 <div id="tab-compose">
+  <div class="panel" id="importPanel">
+    <div class="row spread">
+      <div>
+        <b style="font-size:12.5px">Import MIDI</b>
+        <div class="muted" style="margin-top:2px">Drag a .mid/.midi file in, or click to choose one. Melody is
+          required; chords and drums are detected if present.</div>
+      </div>
+      <input type="file" id="importFile" accept=".mid,.midi,audio/midi" style="display:none">
+    </div>
+    <div id="importDrop" style="margin-top:10px;border:1.5px dashed var(--line);border-radius:9px;
+         padding:18px;text-align:center;color:var(--dim);font-size:12.5px;cursor:pointer">
+      drop MIDI file here, or click to browse
+    </div>
+    <div id="importResult" class="mono" style="margin-top:10px;font-size:12px;line-height:1.7"></div>
+    <div id="riffCard" style="margin-top:10px"></div>
+  </div>
   <div class="panel" id="resultPanel">
     <div class="muted" id="emptyMsg">Press <b>generate + refine</b> to search for a composition that satisfies the
       active targets. Everything the search uses — targets, weights, chord prior, song structure, melody shape and
@@ -115,6 +133,8 @@
       </div>
       <div class="muted" style="max-width:430px;text-align:right" id="failSummary"></div>
     </div>
+    <div class="muted" id="kinshipRow" style="margin-top:6px"></div>
+    <div class="muted" id="dualScoreRow" style="margin-top:4px"></div>
     <div style="margin-top:13px" class="scroll">
       <table id="scoreTable">
         <thead><tr><th>metric</th><th>value</th><th>target</th><th style="width:130px">position</th>
@@ -183,6 +203,19 @@
     <div class="muted">Chord pools the generator draws from, one progression per section role.
       Comma-separated roman numerals, 4 per loop. Unknown symbols are ignored.</div>
     <div class="grid" style="margin-top:11px" id="loopPools"></div>
+  </div>
+  <div class="panel" id="harmonyPriorPanel">
+    <div class="muted">Harmony prior blend. When a riff with a detected chord track is imported, its own
+      roman-numeral transition patterns can be blended into chord-sequence generation, on top of the
+      empirical loop-pool transition prior above. At 0 this has zero effect on generation (stock behavior).
+      <b>Note:</b> this is a standalone control for now — it should eventually share the same style-blend
+      <span class="mono">s</span> slider used for melody blending once that lands.</div>
+    <div class="row" style="margin-top:10px">
+      <label class="lbl">harmony blend weight (0 = off)</label>
+      <input type="range" id="harmonyBlendSlider" min="0" max="1" step="0.05" value="0">
+      <span class="muted mono" id="harmonyBlendVal">0.00</span>
+    </div>
+    <div class="muted" id="harmonyBlendStatus" style="margin-top:6px"></div>
   </div>
 </div>
 
@@ -706,6 +739,34 @@ function scoreMetric(v,lo,hi){
   return Math.max(0,1-((v<lo?lo-v:v-hi)/span));
 }
 
+/* blendTargets: pure function producing a targets-shaped object that
+   interpolates between universal (corpus-wide) target ranges and a
+   riff-centered range built around a specific riff's own measured metric
+   values, per-metric, at blend factor s in [0,1].
+     s=0 -> universalTargets unchanged.
+     s=1 -> riff-centered range [riffValue-width/2, riffValue+width/2] for
+            every metric that has a principled dispersion width AND a
+            measured riff value.
+   Metrics absent from `dispersion` (no principled riff-centered width) or
+   absent from `riffFingerprint` (uncomputable for this riff) always fall
+   back to the universal range, regardless of s -- we never fabricate a
+   dispersion width or a riff value. */
+function blendTargets(universalTargets,riffFingerprint,dispersion,s){
+  const out={};
+  for(const k of Object.keys(universalTargets)){
+    const [lo,hi]=universalTargets[k];
+    const width=dispersion[k];
+    const rv=riffFingerprint[k];
+    if(width===undefined||rv===undefined){
+      out[k]=[lo,hi];
+      continue;
+    }
+    const rLo=rv-width/2, rHi=rv+width/2;
+    out[k]=[lo+(rLo-lo)*s, hi+(rHi-hi)*s];
+  }
+  return out;
+}
+
 function analyze(cand,cfg){
   const {metrics:mel,mono}=melodyMetrics(cand.melody);
   const beatLen=60/cand.tempo;
@@ -814,22 +875,200 @@ function phraseVelocities(notes,sectionName,phraseIdx){
   return vels;
 }
 
+/* ============================================================
+   HARMONY PRIOR OVERLAY
+   ------------------------------------------------------------
+   Blends an imported riff's own roman-numeral chord-transition pattern
+   into chord-loop generation, on top of the project's existing empirical
+   transition data (which, absent a real per-transition prior artifact,
+   IS cfg.loopPools -- every hand-authored progression across every
+   section role is itself empirical transition data; CFG.prior/
+   PROJECT.chord_prior is a UNIGRAM table used only for the
+   mean_chord_surprise scoring metric, not for sequencing, so it is left
+   completely untouched by this feature). Gated on IMPORTED chords being
+   present AND cfg.harmonyBlend>0; at weight 0 or no import, generate()
+   falls back to the exact stock loopPools.pick() path, unchanged.
+   ============================================================ */
+
+// Roman numeral (relative to a reference tonic pitch-class), indexed by
+// semitone distance above that tonic. Case (upper/lower) is decided
+// separately from the detected chord quality -- this table only encodes
+// scale-degree position, matching the vocabulary already used throughout
+// cfg.loopPools (I, ii, bVII, iv, ...).
+const ROMAN_BASE_BY_SEMITONE=["I","bII","II","bIII","III","IV","bV","V","bVI","VI","bVII","VII"];
+
+// Hoisted above their original (later) point of use: chordRootPc() below
+// needs CHORD_ROOT_NAMES at module-evaluation time (_ROOT_NAMES_BY_LEN is
+// built eagerly, not lazily), so these two tables must be declared before
+// this point, not down near chordEventsFromTrack() where they used to
+// live -- a `const` declared after a top-level statement that reads it is
+// a TDZ ReferenceError, not just an ordering nicety.
+const CHORD_ROOT_NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const CHORD_QUAL_SUFFIX={maj:"",min:"m",maj7:"maj7",min7:"m7",dom7:"7"};
+
+// Longest-prefix match against CHORD_ROOT_NAMES (checks 2-char names like
+// "C#" before 1-char names like "C") -- inverse of the
+// CHORD_ROOT_NAMES[id.root]+suffix concatenation chordEventsFromTrack()
+// uses to build IMPORTED.chords[i].chord strings.
+const _ROOT_NAMES_BY_LEN=CHORD_ROOT_NAMES.map((n,i)=>({n,i})).sort((a,b)=>b.n.length-a.n.length);
+function chordRootPc(chordName){
+  for(const {n,i} of _ROOT_NAMES_BY_LEN) if(chordName.startsWith(n)) return {pc:i,rest:chordName.slice(n.length)};
+  return {pc:0,rest:chordName};
+}
+// Inverse of CHORD_QUAL_SUFFIX (used the same way chordEventsFromTrack()
+// builds chord name strings from {root,qual}).
+const _QUAL_BY_SUFFIX=(()=>{const m={};for(const[q,suf]of Object.entries(CHORD_QUAL_SUFFIX))m[suf]=q;return m;})();
+function chordQualityFromSuffix(rest){
+  return _QUAL_BY_SUFFIX[rest]!==undefined?_QUAL_BY_SUFFIX[rest]:(rest.startsWith("m")?"min":"maj");
+}
+// Roman numeral for one imported chord name, relative to tonicPc. Case
+// encodes quality: minor/min7 chords render lowercase (ii, vi, iv, ...),
+// everything else uppercase -- same convention cfg.loopPools already uses.
+function chordNameToRoman(chordName,tonicPc){
+  const {pc,rest}=chordRootPc(chordName);
+  const offset=(((pc-tonicPc)%12)+12)%12;
+  const base=ROMAN_BASE_BY_SEMITONE[offset];
+  const qual=chordQualityFromSuffix(rest);
+  return (qual==="min"||qual==="min7")?base.toLowerCase():base;
+}
+// Estimate the riff's own tonic as the root of its FIRST chord event. This
+// is a simple heuristic (no separate key-detection pass exists in this
+// file), but it's a safe one for this purpose: every roman numeral in the
+// resulting sequence is relative to the SAME fixed reference, so a
+// different tonic choice would only rotate every label by a constant
+// interval -- it can never change which (from,to) transitions recur, which
+// is the only thing this feature actually consumes.
+function estimateRiffTonicPc(chordEvents){
+  return chordEvents.length?chordRootPc(chordEvents[0].chord).pc:0;
+}
+function riffRomanSequence(chordEvents){
+  if(!chordEvents.length) return [];
+  const tonicPc=estimateRiffTonicPc(chordEvents);
+  return chordEvents.map(c=>chordNameToRoman(c.chord,tonicPc));
+}
+// First-order transition COUNT table {from:{to:count}} from an ordered
+// roman-numeral sequence (adjacent pairs only).
+function transitionCountsFromSequence(seq){
+  const t={};
+  for(let i=0;i<seq.length-1;i++){
+    const a=seq[i],b=seq[i+1];
+    if(!t[a]) t[a]={};
+    t[a][b]=(t[a][b]||0)+1;
+  }
+  return t;
+}
+// Flatten cfg.loopPools (every progression, every role) into a transition
+// count table of the same shape -- this project's existing empirical
+// chord-SEQUENCING data. Each loop is treated as a cycle (last->first
+// counted too) since loops repeat when played.
+function baseLoopTransitionCounts(cfg){
+  const t={};
+  for(const role of Object.keys(cfg.loopPools)){
+    for(const loop of cfg.loopPools[role]){
+      if(loop.length<2) continue;
+      for(let i=0;i<loop.length;i++){
+        const a=loop[i], b=loop[(i+1)%loop.length];
+        if(!t[a]) t[a]={};
+        t[a][b]=(t[a][b]||0)+1;
+      }
+    }
+  }
+  return t;
+}
+// Pure additive (Dirichlet-style pseudo-count) blend over two count
+// tables: blended = base + weight*SCALE*riff. At weight<=0 this returns
+// baseCounts UNCHANGED (same object, not a copy-that-happens-to-match) --
+// callers rely on this to make the weight=0 no-op boundary exact, not
+// approximate. SCALE compensates for the riff table having far fewer
+// observed transitions (one riff's worth) than the base table (six loop
+// pools' worth), so a nonzero weight is actually felt.
+const HARMONY_RIFF_PSEUDOCOUNT_SCALE=8;
+function blendTransitionCounts(baseCounts,riffCounts,weight){
+  if(!(weight>0)) return baseCounts;
+  const out={};
+  const froms=new Set([...Object.keys(baseCounts),...Object.keys(riffCounts)]);
+  for(const from of froms){
+    out[from]={};
+    const tos=new Set([...Object.keys(baseCounts[from]||{}),...Object.keys(riffCounts[from]||{})]);
+    for(const to of tos){
+      const b=(baseCounts[from]||{})[to]||0;
+      const r=(riffCounts[from]||{})[to]||0;
+      out[from][to]=b+weight*HARMONY_RIFF_PSEUDOCOUNT_SCALE*r;
+    }
+  }
+  return out;
+}
+// {from:{to:count}} -> {from:{to:probability}}, each `from` row normalized
+// independently.
+function normalizeTransitions(counts){
+  const out={};
+  for(const from of Object.keys(counts)){
+    const total=Object.values(counts[from]).reduce((a,b)=>a+b,0);
+    out[from]={};
+    if(total<=0) continue;
+    for(const to of Object.keys(counts[from])) out[from][to]=counts[from][to]/total;
+  }
+  return out;
+}
+const HARMONY_FALLBACK_STARTS=["I","vi","IV","V"];
+// Sample a chord loop of `len` roman numerals by walking transProbs as a
+// first-order Markov chain starting from `start`.
+function sampleLoopFromTransitions(rng,transProbs,start,len){
+  let cur=(transProbs[start]&&Object.keys(transProbs[start]).length)?start:null;
+  if(!cur){
+    const starts=Object.keys(transProbs).filter(k=>Object.keys(transProbs[k]).length);
+    cur=starts.length?pick(rng,starts):pick(rng,HARMONY_FALLBACK_STARTS);
+  }
+  const out=[cur];
+  for(let i=1;i<len;i++){
+    const dist=transProbs[cur];
+    if(!dist||!Object.keys(dist).length){ cur=pick(rng,HARMONY_FALLBACK_STARTS); out.push(cur); continue; }
+    const r=rng();
+    let acc=0,next=null;
+    for(const [to,p] of Object.entries(dist)){ acc+=p; if(r<=acc){next=to;break;} }
+    if(next===null){ const keys=Object.keys(dist); next=keys[keys.length-1]; }
+    cur=next; out.push(cur);
+  }
+  return out;
+}
+// Top-level entry point: builds the blended transition-probability table
+// for the CURRENT cfg + IMPORTED state, or returns null when there's
+// nothing to blend (no import, no detected chords, or weight<=0) so
+// generate() can cheaply fall back to the exact stock path.
+function currentHarmonyBlend(cfg){
+  if(!(cfg.harmonyBlend>0)) return null;
+  if(!IMPORTED || !IMPORTED.chords || IMPORTED.chords.length<2) return null;
+  const riffSeq=riffRomanSequence(IMPORTED.chords);
+  const riffCounts=transitionCountsFromSequence(riffSeq);
+  const baseCounts=baseLoopTransitionCounts(cfg);
+  const blended=blendTransitionCounts(baseCounts,riffCounts,cfg.harmonyBlend);
+  return {probs:normalizeTransitions(blended),riffSeq,riffCounts};
+}
+
 function generate(rng,cfg,tempo){
   const root=pick(rng,cfg.roots), scale=cfg.scale;
   const beatUnit=60/tempo, bar=4*beatUnit;
   const loops={};
+  // Gate: harmonyBlendState is null unless an import with >=2 detected
+  // chords exists AND cfg.harmonyBlend>0 -- so with no import, or blend
+  // weight 0, this loop is byte-for-byte the original stock behavior
+  // (pool.length?pick(rng,pool):fallback), completely unaffected.
+  const harmonyBlendState=currentHarmonyBlend(cfg);
   for(const role of Object.keys(cfg.loopPools)){
     const pool=cfg.loopPools[role].filter(l=>l.length);
-    loops[role]=pool.length?pick(rng,pool):["I","V","vi","IV"];
+    const stockLoop=pool.length?pick(rng,pool):["I","V","vi","IV"];
+    loops[role]=harmonyBlendState
+      ? sampleLoopFromTransitions(rng,harmonyBlendState.probs,stockLoop[0],stockLoop.length)
+      : stockLoop;
   }
   const p=cfg.melody;
-  const hookBase=buildPhrase(rng,cfg,"hook",pick(rng,p.hookAnchors),p.hookLen);
+  const hookBase=phraseOrSeed(rng,cfg,"hook",pick(rng,p.hookAnchors),p.hookLen,root,scale);
   const hooks=hookVariants(rng,cfg,hookBase);
   const phrases={
     hook:hooks,
-    verse:[buildPhrase(rng,cfg,"verse",pick(rng,p.verseAnchors),p.hookLen)],
-    pre:[buildPhrase(rng,cfg,"pre",pick(rng,p.hookAnchors)-3,p.hookLen)],
-    bridge:[buildPhrase(rng,cfg,"bridge",-2,p.hookLen)],
+    verse:[phraseOrSeed(rng,cfg,"verse",pick(rng,p.verseAnchors),p.hookLen,root,scale)],
+    pre:[phraseOrSeed(rng,cfg,"pre",pick(rng,p.hookAnchors)-3,p.hookLen,root,scale)],
+    bridge:[phraseOrSeed(rng,cfg,"bridge",-2,p.hookLen,root,scale)],
   };
 
   const melody=[],chords=[],drums=[];
@@ -853,7 +1092,11 @@ function generate(rng,cfg,tempo){
         const t0=(barI+r*2)*bar;
         const vels=phraseVelocities(ph,sec.name,phraseIdx++);
         ph.forEach((n,i)=>{
-          melody.push({pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
+          // n.pitch is only ever set by seedPhraseFromMotif() (a quoted
+          // phrase carrying its own exact transposed pitch); stock
+          // buildPhrase() output never has it, so this is a no-op for
+          // every non-seeded phrase, seeded or not.
+          melody.push({pitch:n.pitch!==undefined?n.pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
                        dur:cfg.melody.noteDur,isHook:sec.role==="hook",section:sec.name,
                        beat:n.beat,vel:vels[i]});
         });
@@ -865,6 +1108,18 @@ function generate(rng,cfg,tempo){
 }
 
 function search(cfg,seed,iters,familySize){
+  // Style blend "s": when >0 and a riff fingerprint is available (from the
+  // Import MIDI analysis card -- IMPORTED.fingerprint.metrics), candidates
+  // are scored against blendTargets(cfg.targets, riffFingerprint,
+  // PROJECT.dispersion, s) instead of cfg.targets verbatim. At s<=0 (or no
+  // import) scoringCfg IS cfg (same reference, not a copy), so
+  // analyze(cand,scoringCfg) is byte-for-byte the stock call.
+  const riffFingerprint=(cfg.styleBlend>0 && IMPORTED && IMPORTED.fingerprint)
+    ? IMPORTED.fingerprint.metrics : null;
+  const blendedTargets=riffFingerprint
+    ? blendTargets(cfg.targets,riffFingerprint,PROJECT.dispersion,cfg.styleBlend) : null;
+  const scoringCfg=blendedTargets ? {...cfg,targets:blendedTargets} : cfg;
+  const seedData=getSeedMotifs();
   const out=[];
   for(let f=0;f<familySize;f++){
     const rng=seededRandom(seed+f*7919);
@@ -873,11 +1128,20 @@ function search(cfg,seed,iters,familySize){
     for(let i=0;i<budget;i++){
       const tempo=cfg.tempoLo+Math.floor(rng()*Math.max(1,cfg.tempoHi-cfg.tempoLo+1));
       const cand=generate(rng,cfg,tempo);
-      const res=analyze(cand,cfg);
+      const res=analyze(cand,scoringCfg);
       if(!best||res.composite>best.res.composite){best={cand,res,tries:i+1};}
       if(res.composite>=0.999) break;
     }
-    if(best) out.push(best);
+    if(best){
+      // Dual readout: when blending, also score the same winning candidate
+      // against the pure universal targets so the cost of blending is
+      // always visible. Kinship (n-gram overlap with the seed riff's own
+      // top motifs) is a separate readout too -- never folded into
+      // best.res.composite, which is what family-ranking sorts on below.
+      if(blendedTargets) best.universalRes=analyze(best.cand,cfg);
+      best.kinship=(seedData&&seedData.motifs.length)?kinshipScore(best.cand,seedData.motifs):null;
+      out.push(best);
+    }
   }
   out.sort((a,b)=>b.res.composite-a.res.composite);
   return out;
@@ -889,12 +1153,312 @@ function search(cfg,seed,iters,familySize){
 const SCALES={major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],dorian:[0,2,3,5,7,9,10],
   mixolydian:[0,2,4,5,7,9,10],lydian:[0,2,4,6,7,9,11],harmonicMinor:[0,2,3,5,7,8,11]};
 
+/* ============================================================
+   MOTIF EXTRACTION ENGINE
+   ------------------------------------------------------------
+   extractMotifs(notes) scans a melody (in the app's own note shape --
+   {pitch,start,dur,beat,vel,...}, as produced by generate() above) for
+   recurring interval/rhythm n-grams and ranks them by salience.
+
+   Salience formula (no prior spec existed for this, so it's designed to
+   mirror conventions already established elsewhere in this file):
+     score = length^MOTIF_LENGTH_EXPONENT * count   -- length is squared,
+                                                         not linear: tested
+                                                         against compose_v8.py's
+                                                         HOOK_A/B/C (see repo
+                                                         verification notes),
+                                                         a length*count (linear)
+                                                         formula let a trivial
+                                                         2-note repeated-note
+                                                         fragment (which
+                                                         recurs incidentally
+                                                         59 times) outscore
+                                                         the real 6-note hook
+                                                         motif (recurs 20
+                                                         times) -- length^2
+                                                         fixes that by making
+                                                         each extra note worth
+                                                         more than one more
+                                                         repetition, matching
+                                                         the intuition that a
+                                                         6-note match is far
+                                                         less likely to be a
+                                                         coincidence than a
+                                                         2-note one
+           + DOWNBEAT_BONUS   * downbeatStarts   -- occurrences whose first
+           + STRONGBEAT_BONUS * strongbeatStarts    note lands on a true
+                                                     downbeat/strong beat are
+                                                     more perceptually salient
+                                                     ("the hook that always
+                                                     lands on beat 1")
+   The downbeat/strongbeat convention (beat%4===0 / beat%1===0, "beat" =
+   quarter notes from the phrase's own start) is copied verbatim from
+   phraseVelocities() above (and matches compose_v8.py's
+   DOWNBEAT_VELOCITY_BOOST/STRONGBEAT_VELOCITY_BOOST convention) rather than
+   invented fresh. DOWNBEAT_BONUS/STRONGBEAT_BONUS stay well below the
+   length^2*count term (a 6-note motif repeated twice already scores 72) so
+   metric placement nudges the ranking without ever letting a short, rare,
+   on-the-beat fragment outrank a real recurring hook -- deliberately the
+   same "modifier, not driver" relationship MELODY_DOWNBEAT_BOOST(10) has
+   to MELODY_BASE_VELOCITY(82) above.
+   ============================================================ */
+const MOTIF_LENGTH_EXPONENT=2;
+const MOTIF_DOWNBEAT_BONUS=2, MOTIF_STRONGBEAT_BONUS=1;
+const MOTIF_MIN_LEN=2, MOTIF_MAX_LEN=6, MOTIF_MIN_COUNT=1;
+
+// Rhythm n-grams are expressed as ratios of consecutive inter-onset
+// intervals (each IOI divided by the pattern's own first IOI), never as
+// raw seconds -- so the same rhythmic figure at 90bpm and 140bpm produces
+// an identical pattern (this is what "beat-relative, not absolute
+// seconds" buys us without even needing to know the tempo/beatUnit).
+function _rhythmRatioPattern(ioiSlice){
+  const base=ioiSlice[0];
+  if(!(base>0)) return ioiSlice.map(()=>1);
+  return ioiSlice.map(x=>Math.round((x/base)*1000)/1000);
+}
+
+function extractMotifs(notes,opts){
+  opts=opts||{};
+  const minLen=opts.minLen||MOTIF_MIN_LEN, maxLen=opts.maxLen||MOTIF_MAX_LEN;
+  const sorted=notes.slice().sort((a,b)=>a.start-b.start);
+  const n=sorted.length;
+  if(n<minLen) return [];
+  const pitches=sorted.map(x=>x.pitch);
+  const intervals=[]; // intervals[i] = pitch[i+1]-pitch[i]
+  for(let i=1;i<n;i++) intervals.push(pitches[i]-pitches[i-1]);
+  const iois=[]; // iois[i] = start[i+1]-start[i]
+  for(let i=1;i<n;i++) iois.push(sorted[i].start-sorted[i-1].start);
+
+  const groups=new Map(); // key -> {intervals,rhythm,length,occurrences:[{noteStart,noteEnd}]}
+  for(let len=minLen;len<=Math.min(maxLen,n);len++){
+    for(let i=0;i+len<=n;i++){
+      const noteStart=i, noteEnd=i+len-1;
+      const intervalPattern=intervals.slice(i,i+len-1);
+      const rhythmPattern=_rhythmRatioPattern(iois.slice(i,i+len-1));
+      const key=len+"|"+intervalPattern.join(",")+"|"+rhythmPattern.join(",");
+      let g=groups.get(key);
+      if(!g){g={intervals:intervalPattern,rhythm:rhythmPattern,length:len,occurrences:[]};groups.set(key,g);}
+      g.occurrences.push({noteStart,noteEnd});
+    }
+  }
+
+  const out=[];
+  for(const g of groups.values()){
+    const count=g.occurrences.length;
+    if(count<MOTIF_MIN_COUNT) continue;
+    let downbeatStarts=0,strongbeatStarts=0;
+    for(const occ of g.occurrences){
+      const b=sorted[occ.noteStart].beat;
+      if(b===undefined||b===null) continue;
+      if(b%4===0) downbeatStarts++;
+      else if(b%1===0) strongbeatStarts++;
+    }
+    const score=Math.pow(g.length,MOTIF_LENGTH_EXPONENT)*count+MOTIF_DOWNBEAT_BONUS*downbeatStarts+MOTIF_STRONGBEAT_BONUS*strongbeatStarts;
+    out.push({
+      intervals:g.intervals.slice(),
+      rhythm:g.rhythm.slice(),
+      length:g.length,
+      count,
+      downbeatStarts,
+      strongbeatStarts,
+      score,
+      occurrences:g.occurrences.map(o=>({noteStart:o.noteStart,noteEnd:o.noteEnd})),
+    });
+  }
+  out.sort((a,b)=>b.score-a.score||b.count-a.count||b.length-a.length);
+  return out;
+}
+
+/* ============================================================
+   MOTIF TRANSFORM LIBRARY
+   ------------------------------------------------------------
+   A "transform motif" here is a concrete, playable fragment:
+     {pitches:[midi,...], durs:[beat-lengths,...]}
+   (as opposed to the abstract interval/rhythm-ratio n-grams extractMotifs
+   returns -- motifFromNotes()/notesToMotif() below bridge the two: take a
+   note range straight out of a generated melody, or one of extractMotifs'
+   occurrences, and turn it into a transform motif.)
+
+   Diatonic transforms reuse this file's own scale representation (the
+   SCALES table + degToPitch()) rather than reimplementing key/scale
+   logic -- pitchToDeg() below is simply degToPitch()'s inverse.
+   ============================================================ */
+
+// Inverse of degToPitch(root,scale,d): returns {deg,rem} such that
+// degToPitch(root,scale,deg)+rem === pitch, exactly, for ANY input pitch
+// (rem is 0 for diatonic pitches, and the leftover semitone offset for
+// chromatic/passing tones -- carrying rem through a transform keeps
+// non-diatonic notes at a musically sane distance from their nearest
+// scale tone instead of silently snapping them onto the scale).
+function pitchToDeg(root,scale,pitch){
+  const n=scale.length;
+  const rel=pitch-root;
+  const oct=Math.floor(rel/12);
+  const within=rel-oct*12;
+  let best=0,bestDiff=Infinity;
+  for(let i=0;i<n;i++){
+    const diff=within-scale[i];
+    if(Math.abs(diff)<Math.abs(bestDiff)){bestDiff=diff;best=i;}
+  }
+  return {deg:best+oct*n,rem:bestDiff};
+}
+
+function motifFromNotes(notes,root,scale){
+  const degs=notes.map(nt=>pitchToDeg(root,scale,nt.pitch));
+  return {
+    pitches:notes.map(nt=>nt.pitch),
+    durs:notes.map(nt=>nt.dur),
+    _degs:degs, // cached deg/rem per note, reused by transposeDiatonic/invert
+    root,scale,
+  };
+}
+
+function _motifDegs(motif){
+  return motif._degs||motif.pitches.map(p=>pitchToDeg(motif.root,motif.scale,p));
+}
+
+function transposeDiatonic(motif,steps,scale){
+  scale=scale||motif.scale;
+  const degs=_motifDegs(motif);
+  const newDegs=degs.map(d=>({deg:d.deg+steps,rem:d.rem}));
+  return {
+    pitches:newDegs.map(d=>degToPitch(motif.root,scale,d.deg)+d.rem),
+    durs:motif.durs.slice(),
+    _degs:newDegs,
+    root:motif.root,scale,
+  };
+}
+
+function invert(motif,scale){
+  scale=scale||motif.scale;
+  const degs=_motifDegs(motif);
+  const d0=degs[0];
+  const newDegs=degs.map(d=>({deg:2*d0.deg-d.deg,rem:-d.rem}));
+  return {
+    pitches:newDegs.map(d=>degToPitch(motif.root,scale,d.deg)+d.rem),
+    durs:motif.durs.slice(),
+    _degs:newDegs,
+    root:motif.root,scale,
+  };
+}
+
+function retrograde(motif){
+  const degs=_motifDegs(motif).slice().reverse();
+  return {
+    pitches:motif.pitches.slice().reverse(),
+    durs:motif.durs.slice().reverse(),
+    _degs:degs,
+    root:motif.root,scale:motif.scale,
+  };
+}
+
+function augment(motif,factor){
+  return {
+    pitches:motif.pitches.slice(),
+    durs:motif.durs.map(d=>d*factor),
+    _degs:motif._degs?motif._degs.slice():undefined,
+    root:motif.root,scale:motif.scale,
+  };
+}
+
+function diminish(motif,factor){
+  return augment(motif,1/factor);
+}
+
+/* ============================================================
+   SEEDED GENERATION (quote knob "q") + KINSHIP READOUT
+   ------------------------------------------------------------
+   getSeedMotifs() caches extractMotifs(IMPORTED.melody) plus a start-sorted
+   copy of IMPORTED.melody (occurrence indices from extractMotifs are
+   indices into that sorted array), keyed on IMPORTED object identity so a
+   fresh import invalidates the cache automatically.
+   ============================================================ */
+let _seedMotifCacheSrc=null,_seedMotifCache=null;
+function getSeedMotifs(){
+  if(!IMPORTED) return null;
+  if(_seedMotifCacheSrc!==IMPORTED){
+    const sortedNotes=IMPORTED.melody.slice().sort((a,b)=>a.start-b.start);
+    _seedMotifCache={motifs:extractMotifs(IMPORTED.melody),sortedNotes};
+    _seedMotifCacheSrc=IMPORTED;
+  }
+  return _seedMotifCache;
+}
+
+// A 12-tone "scale" (degree === semitone, rem always 0) -- passing this to
+// motifFromNotes/transposeDiatonic instead of the current musical scale
+// makes their diatonic-transposition math degenerate to an exact chromatic
+// shift, so the seed motif's own interval+rhythm shape (the very
+// fingerprint extractMotifs()/kinshipScore() key off) survives
+// transposition note-for-note instead of being reshaped to fit scale steps.
+const CHROMATIC_SCALE=[0,1,2,3,4,5,6,7,8,9,10,11];
+
+// Turns extractMotifs' top-salience motif occurrence into a concrete,
+// playable {deg,pitch,beat} phrase anchored in the CURRENT section's key --
+// reuses motifFromNotes/transposeDiatonic/degToPitch/pitchToDeg rather than
+// reimplementing transposition by hand. The anchor pitch itself is chosen
+// diatonically (degToPitch(root,scale,anchorDeg), same as every other
+// buildPhrase() caller); the motif's own shape is then carried over to that
+// anchor via CHROMATIC_SCALE so the quote stays recognizable.
+function seedPhraseFromMotif(motifRec,seedData,root,scale,anchorDeg){
+  const occ=motifRec.occurrences[0];
+  const notes=seedData.sortedNotes.slice(occ.noteStart,occ.noteEnd+1);
+  const importedBpm=(IMPORTED&&IMPORTED.tempo)||120;
+  const importedBeatUnit=60/importedBpm;
+  const t0=notes[0].start;
+  const beats=notes.map(nt=>(nt.start-t0)/importedBeatUnit);
+  const anchorPitch=degToPitch(root,scale,anchorDeg);
+  const motif=motifFromNotes(notes,anchorPitch,CHROMATIC_SCALE);
+  const degs0=_motifDegs(motif);
+  const transposed=transposeDiatonic(motif,-degs0[0].deg,CHROMATIC_SCALE);
+  return transposed.pitches.map((pch,i)=>({deg:pitchToDeg(root,scale,pch).deg,pitch:pch,beat:beats[i]}));
+}
+
+// Phrase-construction step used by generate() in place of a bare
+// buildPhrase() call. At cfg.quote<=0 this is a byte-for-byte no-op: the
+// `cfg.quote>0 && ...` short-circuit means neither getSeedMotifs() nor
+// rng() is ever called, so the RNG call sequence (and therefore every
+// downstream random draw) is identical to stock generation.
+function phraseOrSeed(rng,cfg,role,anchorDeg,len,root,scale){
+  if(cfg.quote>0){
+    const seedData=getSeedMotifs();
+    if(seedData&&seedData.motifs.length&&rng()<cfg.quote){
+      return seedPhraseFromMotif(seedData.motifs[0],seedData,root,scale,anchorDeg);
+    }
+  }
+  return buildPhrase(rng,cfg,role,anchorDeg,len);
+}
+
+// Kinship metric: fraction of the seed riff's top-salience motifs (by the
+// same interval+rhythm-pattern key extractMotifs groups on) that also
+// appear somewhere in a generated candidate's own melody. A separate
+// readout, never folded into the composite score.
+function _motifPatternKey(m){return m.intervals.join(",")+"|"+m.rhythm.join(",");}
+const KINSHIP_TOP_N=10;
+function kinshipScore(cand,seedMotifs){
+  if(!seedMotifs||!seedMotifs.length) return null;
+  const candMotifs=extractMotifs(cand.melody);
+  const candKeys=new Set(candMotifs.map(_motifPatternKey));
+  const topSeed=seedMotifs.slice(0,Math.min(KINSHIP_TOP_N,seedMotifs.length));
+  let hit=0;
+  for(const m of topSeed) if(candKeys.has(_motifPatternKey(m))) hit++;
+  return hit/topSeed.length;
+}
+
 function defaultConfig(){
   return {
     targetSet:PROJECT.default_target_set,
     targets:JSON.parse(JSON.stringify(PROJECT.target_sets[PROJECT.default_target_set])),
     weights:{...PROJECT.weights},
     prior:{...PROJECT.chord_prior},
+    harmonyBlend:0, // 0..1: how strongly IMPORTED's own roman-numeral transition
+                     // pattern is blended into chord-loop generation. 0 = stock
+                     // behavior (loopPools picked verbatim, unaffected).
+    styleBlend:0, // "s": 0..1, how strongly cfg.targets get pulled toward
+                  // IMPORTED's own riff fingerprint (via blendTargets()) when
+                  // scoring candidates. 0 = score against cfg.targets verbatim.
+    quote:0, // "q": 0..1, per-phrase probability of substituting a
+             // transformed seed motif (from IMPORTED's melody) for the
+             // stock buildPhrase() output. 0 = stock generation, unaffected.
     tempoLo:99,tempoHi:122,
     roots:[60,62,64,65,67,69,61,63],
     scaleName:"major",scale:SCALES.major.slice(),
@@ -923,6 +1487,15 @@ function defaultConfig(){
     drums:{kick:[0,2.5],snare:[1,3],hatsPerBar:8},
   };
 }
+// Hoisted above its original (later, near importMidi()) declaration point:
+// renderAll() -> renderHarmonyBlend() reads IMPORTED synchronously, and
+// renderAll() is called immediately below (at CFG-init time), so IMPORTED
+// must already be declared by then -- a `let` declared later in the file
+// but read by code that runs earlier is a TDZ ReferenceError, not just an
+// ordering nicety. The real IMPORTED lifecycle (import UI wiring,
+// importMidi(), fingerprinting) still lives at its original spot below;
+// only the declaration moved.
+let IMPORTED=null; // {melody, chords, drumTrackName, meta} or null
 let CFG=defaultConfig();
 let RESULTS=[],SELECTED=0;
 
@@ -1012,6 +1585,23 @@ function renderLoops(){
   }
 }
 
+// ---- Harmony prior blend (riff-derived) ----
+function renderHarmonyBlend(){
+  $("harmonyBlendSlider").value=String(CFG.harmonyBlend);
+  $("harmonyBlendVal").textContent=CFG.harmonyBlend.toFixed(2);
+  const status=$("harmonyBlendStatus");
+  if(!IMPORTED || !IMPORTED.chords || IMPORTED.chords.length<2){
+    status.textContent="No riff with a detected chord track is imported — harmony blend has no effect regardless of weight.";
+  } else if(!(CFG.harmonyBlend>0)){
+    status.textContent="Weight is 0 — generation uses the stock loop pools only.";
+  } else {
+    const seq=riffRomanSequence(IMPORTED.chords);
+    status.textContent="Blending riff progression ("+seq.length+" chords): "+seq.join(" ")+
+      " into generation at weight "+CFG.harmonyBlend.toFixed(2)+".";
+  }
+}
+$("harmonyBlendSlider").oninput=e=>{CFG.harmonyBlend=parseFloat(e.target.value)||0;renderHarmonyBlend();};
+
 // ---- Structure tab ----
 function renderSections(){
   const box=$("secList");box.innerHTML="";
@@ -1092,10 +1682,18 @@ $("cfgLoad").onclick=()=>{
 $("cfgFile").onclick=()=>download("hit-lab-config.json",JSON.stringify(CFG,null,2),"application/json");
 $("cfgResetAll").onclick=()=>{CFG=defaultConfig();renderAll();dumpCfg();$("cfgMsg").textContent="Reset to project defaults.";};
 
-function renderAll(){renderPresets();renderTargets();renderWeights();renderPrior();renderLoops();
+function renderAll(){renderPresets();renderTargets();renderWeights();renderPrior();renderLoops();renderHarmonyBlend();
   renderSections();renderMelody();renderScale();renderDrums();
-  $("tempoLo").value=CFG.tempoLo;$("tempoHi").value=CFG.tempoHi;$("roots").value=CFG.roots.join(",");}
+  $("tempoLo").value=CFG.tempoLo;$("tempoHi").value=CFG.tempoHi;$("roots").value=CFG.roots.join(",");
+  $("styleBlend").value=String(CFG.styleBlend);$("styleBlendVal").textContent=CFG.styleBlend.toFixed(2);
+  $("quoteAmt").value=String(CFG.quote);$("quoteAmtVal").textContent=CFG.quote.toFixed(2);}
 renderAll();
+
+// "s" (style blend) and "q" (quote amount) knobs -- both default to 0 and
+// are strict no-ops at 0 (see search()/generate() below for the
+// short-circuit gating that guarantees this).
+$("styleBlend").oninput=e=>{CFG.styleBlend=parseFloat(e.target.value)||0;$("styleBlendVal").textContent=CFG.styleBlend.toFixed(2);};
+$("quoteAmt").oninput=e=>{CFG.quote=parseFloat(e.target.value)||0;$("quoteAmtVal").textContent=CFG.quote.toFixed(2);};
 
 /* ============================================================
    RESULTS RENDERING
@@ -1119,6 +1717,15 @@ function renderResults(){
     : "Every active metric is inside its target band.";
   $("meta").textContent="resolved in "+tries+" tries · "+cand.duration.toFixed(0)+"s · "+
     cand.tempo+" bpm · root "+noteName(cand.root)+" · "+cand.melody.length+" melody notes";
+  const kinship=RESULTS[SELECTED].kinship;
+  $("kinshipRow").textContent=(kinship!=null)
+    ? "kinship to imported riff: "+(100*kinship).toFixed(0)+"% of its top motifs recur in this variant (readout only, not scored into the composite)"
+    : "";
+  const universalRes=RESULTS[SELECTED].universalRes;
+  $("dualScoreRow").textContent=(CFG.styleBlend>0 && universalRes)
+    ? "composite vs blended targets (s="+CFG.styleBlend.toFixed(2)+"): "+(100*res.composite).toFixed(1)+
+      "%   ·   vs pure universal targets: "+(100*universalRes.composite).toFixed(1)+"%"
+    : "";
   const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
   for(const k of PROJECT.metric_order){
     if(res.scores[k]===undefined) continue;
@@ -1276,6 +1883,17 @@ $("dlJson").onclick=()=>{
       if(cur) out.push(cur);
       return out;
     })(),
+    // Riff fingerprint from an imported MIDI file (if one has been
+    // imported this session), added alongside -- not in place of -- the
+    // generated-candidate fields above. null when nothing has been
+    // imported yet.
+    imported_riff_fingerprint:IMPORTED?{
+      source_meta:IMPORTED.meta,
+      metrics:IMPORTED.fingerprint.metrics,
+      scores:IMPORTED.fingerprint.scores,
+      composite:IMPORTED.fingerprint.composite,
+      target_set:CFG.targetSet,
+    }:null,
   },null,2),"application/json");
 };
 
@@ -1337,6 +1955,467 @@ function midiBytes(cand){
   return new Uint8Array(all);
 }
 $("dlMidi").onclick=()=>{if(RESULTS.length)downloadBytes("hit-lab.mid",midiBytes(RESULTS[SELECTED].cand));};
+
+/* ============================================================
+   STANDARD MIDI FILE PARSER (format 0 / format 1, vanilla JS)
+   Returns {division, tracks:[{name, notes:[{pitch,start,dur,vel}]}]}
+   note shape matches the app's internal melody-note fields
+   (pitch, start (sec), dur (sec), vel) — see generate()/midiBytes() above.
+   ============================================================ */
+function parseMidi(arrayBuffer){
+  const bytes=new Uint8Array(arrayBuffer);
+  let pos=0;
+  function need(n){ if(pos+n>bytes.length) throw new Error("parseMidi: truncated file at byte "+pos+" (need "+n+" more bytes)"); }
+  function u8(){ need(1); return bytes[pos++]; }
+  function u16(){ need(2); const v=(bytes[pos]<<8)|bytes[pos+1]; pos+=2; return v; }
+  function u32(){ need(4); const v=(bytes[pos]*0x1000000)+((bytes[pos+1]<<16)|(bytes[pos+2]<<8)|bytes[pos+3]); pos+=4; return v; }
+  function str(n){ need(n); let s=""; for(let i=0;i<n;i++) s+=String.fromCharCode(bytes[pos+i]); pos+=n; return s; }
+  function readVLQ(){
+    let v=0,b;
+    for(let i=0;i<5;i++){
+      b=u8();
+      v=(v<<7)|(b&0x7f);
+      if((b&0x80)===0) return v>>>0;
+    }
+    throw new Error("parseMidi: malformed variable-length quantity at byte "+pos);
+  }
+
+  if(bytes.length<14) throw new Error("parseMidi: file too small to be a valid MIDI file");
+  if(str(4)!=="MThd") throw new Error("parseMidi: missing MThd header chunk");
+  const hdrLen=u32();
+  const hdrEnd=pos+hdrLen;
+  const format=u16();
+  const numTracks=u16();
+  const division=u16();
+  if(division & 0x8000) throw new Error("parseMidi: SMPTE time-division format is not supported (only ticks-per-quarter-note)");
+  pos=hdrEnd; // honor declared header length, skip any extra header bytes
+  if(format!==0 && format!==1) throw new Error("parseMidi: unsupported SMF format "+format+" (only 0 and 1 are supported)");
+
+  // --- pass 1: read raw chunks, and build a single global tempo map (in ticks)
+  // from Set Tempo meta events across all tracks (standard practice: tempo
+  // meta events live on track 0 in format 1, but be lenient and merge from
+  // any track since nothing in the spec forbids it elsewhere).
+  const trackChunks=[];
+  for(let i=0;i<numTracks;i++){
+    need(8);
+    const ckId=str(4);
+    const ckLen=u32();
+    if(ckId!=="MTrk"){
+      // unknown/foreign chunk type at top level: skip it by declared length
+      pos+=ckLen;
+      continue;
+    }
+    need(ckLen);
+    trackChunks.push({start:pos,end:pos+ckLen});
+    pos+=ckLen;
+  }
+
+  // Collect tempo-change events (absolute tick, microseconds-per-quarter) from every track.
+  const tempoEventsByTick=new Map();
+  tempoEventsByTick.set(0,500000); // default 120bpm if no Set Tempo event ever appears
+  for(const chunk of trackChunks){
+    let p=chunk.start, tick=0, runningStatus=0;
+    while(p<chunk.end){
+      // local VLQ reader bound to this scan (re-use global pos/bytes)
+      let delta=0,b;
+      for(let i=0;i<5;i++){
+        if(p>=chunk.end) throw new Error("parseMidi: truncated track while reading delta-time");
+        b=bytes[p++]; delta=(delta<<7)|(b&0x7f);
+        if((b&0x80)===0) break;
+      }
+      tick+=delta;
+      if(p>=chunk.end) throw new Error("parseMidi: truncated track: missing event after delta-time");
+      let status=bytes[p];
+      if(status<0x80){ status=runningStatus; } else { p++; runningStatus=status; }
+      if(status===0xFF){
+        const metaType=bytes[p++];
+        let len=0,b2;
+        for(let i=0;i<5;i++){ b2=bytes[p++]; len=(len<<7)|(b2&0x7f); if((b2&0x80)===0) break; }
+        if(metaType===0x51 && len===3){
+          const mpqn=(bytes[p]<<16)|(bytes[p+1]<<8)|bytes[p+2];
+          tempoEventsByTick.set(tick,mpqn);
+        }
+        p+=len;
+      } else if(status===0xF0 || status===0xF7){
+        let len=0,b3;
+        for(let i=0;i<5;i++){ b3=bytes[p++]; len=(len<<7)|(b3&0x7f); if((b3&0x80)===0) break; }
+        p+=len;
+      } else {
+        const type=status & 0xF0;
+        if(type===0xC0 || type===0xD0) p+=1; else p+=2;
+      }
+    }
+  }
+  const tempoTicks=Array.from(tempoEventsByTick.keys()).sort((a,b)=>a-b);
+  // precompute cumulative seconds at each tempo-change tick, for fast tick->sec conversion
+  const tempoMap=[]; // {tick, secAtTick, mpqn}
+  { let secAcc=0, prevTick=0, prevMpqn=tempoEventsByTick.get(0);
+    for(const t of tempoTicks){
+      const mpqn=tempoEventsByTick.get(t);
+      if(t>prevTick){ secAcc += (t-prevTick)*prevMpqn/1e6/division; }
+      tempoMap.push({tick:t, secAtTick:secAcc, mpqn});
+      prevTick=t; prevMpqn=mpqn;
+    }
+  }
+  function ticksToSeconds(tick){
+    // find last tempo segment with tick0<=tick
+    let lo=0,hi=tempoMap.length-1,idx=0;
+    while(lo<=hi){ const mid=(lo+hi)>>1; if(tempoMap[mid].tick<=tick){idx=mid;lo=mid+1;} else hi=mid-1; }
+    const seg=tempoMap[idx];
+    return seg.secAtTick + (tick-seg.tick)*seg.mpqn/1e6/division;
+  }
+
+  // --- pass 2: decode each track's note events into {pitch,start,dur,vel}
+  const tracks=[];
+  for(const chunk of trackChunks){
+    let p=chunk.start, tick=0, runningStatus=0, trackName="";
+    const notes=[];
+    const active=new Map(); // key "chan:pitch" -> array of {tick,vel} stack (handles overlapping same-pitch notes)
+    while(p<chunk.end){
+      let delta=0,b;
+      for(let i=0;i<5;i++){
+        if(p>=chunk.end) throw new Error("parseMidi: truncated track while reading delta-time");
+        b=bytes[p++]; delta=(delta<<7)|(b&0x7f);
+        if((b&0x80)===0) break;
+      }
+      tick+=delta;
+      if(p>=chunk.end) throw new Error("parseMidi: truncated track: missing event after delta-time");
+      let status=bytes[p];
+      if(status<0x80){ status=runningStatus; } else { p++; runningStatus=status; }
+      if(status===0xFF){
+        const metaType=bytes[p++];
+        let len=0,b2;
+        for(let i=0;i<5;i++){ b2=bytes[p++]; len=(len<<7)|(b2&0x7f); if((b2&0x80)===0) break; }
+        if(metaType===0x03){ // track name
+          let s=""; for(let i=0;i<len;i++) s+=String.fromCharCode(bytes[p+i]);
+          trackName=s;
+        }
+        // all other meta types (end-of-track, time sig, key sig, etc.) are
+        // intentionally ignored, but we still must skip exactly `len` bytes
+        p+=len;
+      } else if(status===0xF0 || status===0xF7){
+        let len=0,b3;
+        for(let i=0;i<5;i++){ b3=bytes[p++]; len=(len<<7)|(b3&0x7f); if((b3&0x80)===0) break; }
+        p+=len;
+      } else {
+        const type=status & 0xF0, chan=status & 0x0F;
+        if(type===0xC0 || type===0xD0){
+          p+=1; // program change / channel aftertouch: 1 data byte
+        } else {
+          need2(p,chunk.end);
+          const d1=bytes[p++], d2=bytes[p++];
+          if(type===0x90 && d2>0){
+            const key=chan+":"+d1;
+            if(!active.has(key)) active.set(key,[]);
+            active.get(key).push({tick,vel:d2});
+          } else if(type===0x80 || (type===0x90 && d2===0)){
+            // note off, OR note-on with velocity 0 (equivalent to note off).
+            // Convention (matches pretty_midi / most MIDI tooling): a
+            // note-off closes EVERY currently-open note-on for this
+            // pitch/channel that started on an earlier tick, not just the
+            // single earliest one — this correctly handles the common case
+            // of a retriggered/overlapping note where an intervening
+            // note-on for the same pitch arrived before the previous one's
+            // note-off. Any open note-on that started on this exact tick
+            // (on/off coincide) is left open to be closed by a later event.
+            const key=chan+":"+d1;
+            const open=active.get(key);
+            if(open && open.length){
+              const toClose=open.filter(o=>o.tick!==tick);
+              const toKeep=open.filter(o=>o.tick===tick);
+              const endSec=ticksToSeconds(tick);
+              for(const on of toClose){
+                const startSec=ticksToSeconds(on.tick);
+                notes.push({pitch:d1, start:startSec, dur:Math.max(0,endSec-startSec), vel:on.vel, chan});
+              }
+              if(toClose.length>0 && toKeep.length>0) active.set(key,toKeep);
+              else active.delete(key);
+            }
+            // a note-off with no matching open note-on is ignored (malformed/defensive)
+          }
+          // other channel messages (0xA0 poly-aftertouch, 0xB0 CC, 0xE0 pitch-bend)
+          // already consumed their 2 data bytes above; nothing further to do
+        }
+      }
+    }
+    // any notes left "active" at end-of-track (missing note-off) are dropped;
+    // this mirrors how most tools treat a track that never explicitly closes a note
+    notes.sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+    tracks.push({name:trackName, notes});
+  }
+  function need2(p,end){ if(p+1>=end) throw new Error("parseMidi: truncated track: incomplete channel-message data bytes"); }
+
+  // tempo_bpm: median of the bpm implied by each unique tempo-change event,
+  // matching hitmetrics.py's `float(np.median(pm.get_tempo_changes()[1]))`
+  // (pretty_midi returns one tempo value per Set Tempo event, not
+  // duration-weighted; numpy's median averages the two middle values for
+  // an even-length array, which we replicate below instead of the
+  // "pick the lower-middle element" shortcut used elsewhere in this file).
+  const tempiBpm=tempoMap.map(seg=>60e6/seg.mpqn).sort((a,b)=>a-b);
+  let tempoBpm=0;
+  if(tempiBpm.length){
+    const mid=tempiBpm.length/2;
+    tempoBpm = tempiBpm.length%2===0
+      ? (tempiBpm[mid-1]+tempiBpm[mid])/2
+      : tempiBpm[Math.floor(mid)];
+  }
+
+  return {division, format, tracks, tempoBpm};
+}
+
+/* ============================================================
+   MIDI IMPORT — TRACK-ROLE DETECTION
+   ------------------------------------------------------------
+   Given parseMidi()'s {tracks:[{name,notes}]}, decide which track is the
+   melody, which (if any) is chords, and which (if any) is drums. These
+   heuristics are ported, not invented: they mirror scripts/hitmetrics.py's
+   pick_melody_track() and drum_metrics()'s drum-track selection exactly
+   (same trust-the-name-first rule, same fallback ordering), so a file that
+   analyzes one way under the Python pipeline identifies the same way here.
+   ============================================================ */
+
+// GM convention: channel 10 (0-indexed 9) is the percussion channel. A
+// track counts as drums if a majority of its notes use channel 9 -- mirrors
+// pretty_midi's is_drum flag, which parseMidi() has no direct equivalent
+// for (SMF has no per-track "this is drums" flag; pretty_midi derives it
+// from the channel too), so majority-of-notes-on-chan-9 is the closest
+// faithful reconstruction of that same signal from raw channel bytes.
+function trackIsDrum(track){
+  if(!track.notes.length) return false;
+  const nDrumChan=track.notes.filter(n=>n.chan===9).length;
+  return nDrumChan/track.notes.length>0.5;
+}
+
+// Direct port of hitmetrics.py's pick_melody_track(): explicit "melody"
+// naming (e.g. hookpad_to_midi.py's convention) is trusted first and wins
+// outright; otherwise, among non-drum tracks with >=8 notes, the
+// highest-mean-pitch track (ties broken by note count) is the usual
+// topline heuristic.
+function pickMelodyTrackJS(tracks){
+  const named=tracks.filter(t=>t.name==="melody");
+  if(named.length) return named[0];
+  const cands=tracks.filter(t=>!trackIsDrum(t) && t.notes.length>=8)
+    .map(t=>({t,meanPitch:t.notes.reduce((a,n)=>a+n.pitch,0)/t.notes.length}));
+  if(!cands.length) return null;
+  cands.sort((a,b)=> (b.meanPitch-a.meanPitch) || (b.t.notes.length-a.t.notes.length));
+  return cands[0].t;
+}
+
+// Direct port of hitmetrics.py's drum_metrics() track-selection preamble:
+// a track literally named "drums" (and drum-channel) wins outright;
+// otherwise the first drum-channel track, if any. Optional -- returns null
+// if no drum track exists, mirroring drum_metrics()'s "drums are optional"
+// comment.
+function pickDrumTrackJS(tracks){
+  const named=tracks.filter(t=>t.name==="drums" && trackIsDrum(t));
+  if(named.length) return named[0];
+  return tracks.find(t=>trackIsDrum(t)) || null;
+}
+
+// Cluster a track's notes into simultaneous-onset groups (same
+// MONO_ONSET_CLUSTER_S-style tolerance idea as melody_metrics()'s
+// monophonic reduction in hitmetrics.py, but here used the opposite way:
+// grouping near-simultaneous onsets together as one chord voicing instead
+// of reducing them to one note).
+const CHORD_ONSET_CLUSTER_S=0.05;
+function clusterChordOnsets(track){
+  const notes=[...track.notes].sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+  const clusters=[];
+  for(const n of notes){
+    const last=clusters[clusters.length-1];
+    if(last && Math.abs(n.start-last.start)<CHORD_ONSET_CLUSTER_S) last.notes.push(n);
+    else clusters.push({start:n.start,notes:[n]});
+  }
+  return clusters;
+}
+// Runs each onset cluster through the app's own triad-template matcher
+// (vlBestTemplateMatch/vlIdentifyChord — the same code voice_leading.py
+// parity and midiBytes() export already use for chord identification, see
+// above), rather than any separate/new chord-matching logic.
+function chordEventsFromTrack(track){
+  const clusters=clusterChordOnsets(track);
+  const out=[];
+  for(const c of clusters){
+    const pitches=c.notes.map(n=>n.pitch);
+    const end=Math.max(...c.notes.map(n=>n.start+n.dur));
+    const id=vlIdentifyChord(pitches);
+    const name=CHORD_ROOT_NAMES[id.root]+(CHORD_QUAL_SUFFIX[id.qual]!==undefined?CHORD_QUAL_SUFFIX[id.qual]:id.qual);
+    out.push({start:c.start,end,chord:name,pitches,nVoices:pitches.length});
+  }
+  return out;
+}
+// A track "is a chord track" if a healthy fraction of its onset clusters
+// are actually polyphonic (>=2 simultaneous notes) -- a monophonic
+// countermelody or bass line will fail this even if it happens to share a
+// track slot, and a track with zero >=2-note clusters can never plausibly
+// be voicing chords.
+function chordTrackScore(track){
+  const clusters=clusterChordOnsets(track);
+  if(!clusters.length) return 0;
+  const poly=clusters.filter(c=>c.notes.length>=2).length;
+  return poly/clusters.length;
+}
+const CHORD_TRACK_MIN_SCORE=0.3, CHORD_TRACK_MIN_CLUSTERS=2;
+function pickChordTrackJS(tracks,exclude){
+  let best=null,bestScore=-1;
+  for(const t of tracks){
+    if(exclude.has(t)) continue;
+    if(t.notes.length<3) continue;
+    const clusters=clusterChordOnsets(t);
+    if(clusters.length<CHORD_TRACK_MIN_CLUSTERS) continue;
+    const score=chordTrackScore(t);
+    if(score>=CHORD_TRACK_MIN_SCORE && score>bestScore){bestScore=score;best=t;}
+  }
+  return best;
+}
+
+// Top-level orchestration: parse + detect roles + shape the result into
+// the app's own melody/chords data model (cand.melody / cand.chords shape
+// from generate() above), so downstream code (motif extraction, blended
+// generation) can consume imported data the same way it consumes a
+// generated candidate. (IMPORTED itself is declared earlier, right before
+// CFG-init, so renderAll()'s render-time reads of it aren't a TDZ error.)
+function importMidi(arrayBuffer){
+  const parsed=parseMidi(arrayBuffer);
+  const tracks=parsed.tracks.filter(t=>t.notes.length>0);
+  const melTrack=pickMelodyTrackJS(tracks);
+  if(!melTrack) throw new Error("no melody track found (need a non-drum track with >=8 notes, or one explicitly named \"melody\")");
+  const drumTrack=pickDrumTrackJS(tracks);
+  const exclude=new Set([melTrack]); if(drumTrack) exclude.add(drumTrack);
+  const chordTrack=pickChordTrackJS(tracks,exclude);
+
+  const melody=melTrack.notes.map(n=>({pitch:n.pitch,start:n.start,dur:n.dur,vel:n.vel}));
+  const chords=chordTrack?chordEventsFromTrack(chordTrack):[];
+  // duration_s: end of the LAST event across every track in the file
+  // (mirrors pretty_midi's pm.get_end_time(), which hitmetrics.py uses --
+  // not just the melody track's own last note).
+  let duration=0;
+  for(const t of tracks) for(const n of t.notes) duration=Math.max(duration,n.start+n.dur);
+  const meta={
+    division:parsed.division, format:parsed.format, nTracks:tracks.length,
+    tempoBpm:parsed.tempoBpm, duration,
+    melodyTrack:{name:melTrack.name||"(unnamed)",nNotes:melTrack.notes.length,
+      pitchLo:Math.min(...melTrack.notes.map(n=>n.pitch)),pitchHi:Math.max(...melTrack.notes.map(n=>n.pitch))},
+    chordTrack:chordTrack?{name:chordTrack.name||"(unnamed)",nNotes:chordTrack.notes.length,nChords:chords.length}:null,
+    drumTrack:drumTrack?{name:drumTrack.name||"(unnamed)",nNotes:drumTrack.notes.length}:null,
+  };
+  IMPORTED={melody,chords,drums:[],meta,tempo:parsed.tempoBpm,duration};
+  IMPORTED.fingerprint=analyzeImportedRiff(IMPORTED);
+  return IMPORTED;
+}
+
+// Runs the app's own analyze() scoring engine (same function used to score
+// generated candidates, ported from scripts/hitmetrics.py) against the
+// just-imported riff, producing a metric-name -> measured-value
+// "fingerprint". Reuses CFG.targets/CFG.prior/CFG.weights as-is (whatever
+// target set + chord prior is currently active in the Targets/Harmony
+// tabs), same convention analyze() already follows for generated
+// candidates -- no separate/new target source invented for import.
+function analyzeImportedRiff(imported){
+  const cand={
+    melody:imported.melody, chords:imported.chords, drums:[],
+    tempo:imported.tempo||120, duration:imported.duration, nBars:1,
+  };
+  return analyze(cand,CFG);
+}
+
+/* ------------------------------------------------------------
+   Import UI wiring: drag-and-drop + click-to-browse over #importDrop,
+   reads the file as an ArrayBuffer, runs importMidi(), and renders a
+   melody/chords/drums summary (or a clear error state) into #importResult.
+   ------------------------------------------------------------ */
+function renderImportResult(){
+  const el=$("importResult");
+  if(!IMPORTED){ el.innerHTML=""; return; }
+  const m=IMPORTED.meta;
+  let html="";
+  html+="<div style='color:var(--ok)'>melody</div> "+
+    "track \""+m.melodyTrack.name+"\" — "+m.melodyTrack.nNotes+" notes, "+
+    "pitch range "+m.melodyTrack.pitchLo+"–"+m.melodyTrack.pitchHi+"<br>";
+  if(m.chordTrack){
+    html+="<div style='color:var(--ok);display:inline-block;margin-top:4px'>chords</div> "+
+      "track \""+m.chordTrack.name+"\" — "+m.chordTrack.nNotes+" notes, "+
+      m.chordTrack.nChords+" chord events<br>";
+  } else {
+    html+="<span style='color:var(--dim2)'>chords: none detected</span><br>";
+  }
+  if(m.drumTrack){
+    html+="<div style='color:var(--ok);display:inline-block;margin-top:4px'>drums</div> "+
+      "track \""+m.drumTrack.name+"\" — "+m.drumTrack.nNotes+" notes";
+  } else {
+    html+="<span style='color:var(--dim2)'>drums: none detected</span>";
+  }
+  el.innerHTML=html;
+}
+// Renders the "riff analysis card": every metric analyzeImportedRiff()
+// computed, alongside the currently-active universal target range
+// (CFG.targets — same range analyze() itself scored against, so the card
+// never invents a second notion of "the target"). Metrics whose measured
+// value falls OUTSIDE that range are the riff's "niche signature" --
+// distinctive character that differs from the universal-hit norm; metrics
+// inside the range are labeled "universal-friendly".
+function renderRiffCard(){
+  const card=$("riffCard");
+  if(!IMPORTED || !IMPORTED.fingerprint){ card.innerHTML=""; return; }
+  const {metrics}=IMPORTED.fingerprint;
+  const targets=CFG.targets;
+  const rows=Object.keys(targets).filter(k=>metrics[k]!==undefined).map(k=>{
+    const v=metrics[k], [lo,hi]=targets[k];
+    const inRange=v>=lo&&v<=hi;
+    const vStr=(typeof v==="number"&&!Number.isInteger(v))?v.toFixed(3):String(v);
+    return "<tr>"+
+      "<td class='mono' style='padding:2px 8px 2px 0'>"+k+"</td>"+
+      "<td class='mono' style='padding:2px 8px;text-align:right'>"+vStr+"</td>"+
+      "<td class='mono muted' style='padding:2px 8px;text-align:right'>"+lo+"–"+hi+"</td>"+
+      "<td style='padding:2px 0;color:"+(inRange?"var(--ok)":"var(--warn)")+"'>"+
+        (inRange?"universal-friendly":"niche signature")+"</td>"+
+    "</tr>";
+  }).join("");
+  card.innerHTML=
+    "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
+    "<b style='font-size:12.5px'>Riff analysis</b>"+
+    "<div class='muted' style='margin-top:2px;font-size:11.5px'>Measured against the active target set (\""+CFG.targetSet+"\"). "+
+    "<span style='color:var(--warn)'>Niche signature</span> = outside the universal range (the riff's distinctive "+
+    "character); <span style='color:var(--ok)'>universal-friendly</span> = already inside it.</div>"+
+    "<table style='margin-top:8px;border-collapse:collapse;font-size:12px'><tbody>"+rows+"</tbody></table>"+
+    "<div class='muted' style='margin-top:6px;font-size:11.5px'>composite: "+IMPORTED.fingerprint.composite.toFixed(3)+"</div>"+
+    "</div>";
+}
+function handleImportFile(file){
+  if(!file) return;
+  const el=$("importResult");
+  el.innerHTML="<span style='color:var(--dim)'>parsing "+file.name+"…</span>";
+  $("riffCard").innerHTML="";
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      importMidi(reader.result);
+      renderImportResult();
+      renderRiffCard();
+      renderHarmonyBlend();
+    }catch(err){
+      IMPORTED=null;
+      el.innerHTML="<span style='color:var(--bad)'>Import failed: "+err.message+"</span>";
+      $("riffCard").innerHTML="";
+      renderHarmonyBlend();
+      console.error(err);
+    }
+  };
+  reader.onerror=()=>{ el.innerHTML="<span style='color:var(--bad)'>Failed to read file.</span>"; };
+  reader.readAsArrayBuffer(file);
+}
+(function wireImportUI(){
+  const drop=$("importDrop"), fileInput=$("importFile");
+  drop.onclick=()=>fileInput.click();
+  fileInput.onchange=()=>{ if(fileInput.files[0]) handleImportFile(fileInput.files[0]); fileInput.value=""; };
+  drop.addEventListener("dragover",e=>{ e.preventDefault(); drop.style.borderColor="var(--accent)"; });
+  drop.addEventListener("dragleave",()=>{ drop.style.borderColor="var(--line)"; });
+  drop.addEventListener("drop",e=>{
+    e.preventDefault(); drop.style.borderColor="var(--line)";
+    const f=e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleImportFile(f);
+  });
+})();
 
 /* ============================================================
    RUN

@@ -156,6 +156,23 @@ def load_from_hitmetrics():
     return weights, sorted(diatonic or []), chord_template_constants
 
 
+def load_dispersion():
+    """DISPERSION (per-metric corpus [p20, p80] spread). Unlike load_targets()
+    / load_from_hitmetrics(), this one actually IMPORTS targets_v8_dispersion
+    rather than AST-parsing it as a literal: DISPERSION is itself computed
+    (TARGETS[k][1] - TARGETS[k][0]) rather than hardcoded, specifically so it
+    can't drift from targets_v8.TARGETS -- see that file's header. Both
+    targets_v8.py and targets_v8_dispersion.py are pure data/arithmetic (no
+    numpy/pretty_midi), so importing them keeps this script's
+    no-heavy-deps property intact. Feeds the app's riff-centered
+    melody-analysis mode: the width to put around a riff's own measured
+    value, taken from the same corpus statistic that produced TARGETS
+    itself."""
+    sys.path.insert(0, SCRIPTS)
+    import targets_v8_dispersion
+    return dict(targets_v8_dispersion.DISPERSION)
+
+
 def load_chord_prior():
     path = os.path.join(REPO, "data", "chord_prior_2020s.json")
     with open(path) as fh:
@@ -188,9 +205,11 @@ def main():
 
     weights, diatonic, chord_template_constants = load_from_hitmetrics()
     prior, prior_meta = load_chord_prior()
+    dispersion = load_dispersion()
     print(f"  [ok] hitmetrics.py: {len(weights)} weights")
     print(f"  [ok] chord_prior_2020s.json: {len(prior)} chords "
           f"(n={prior_meta.get('n_songs_final', '?')} songs)")
+    print(f"  [ok] targets_v8_dispersion.py: {len(dispersion)} dispersion widths")
 
     # Metric display order = the default target set's own key order.
     metric_order = list(target_sets[DEFAULT_SET].keys())
@@ -212,6 +231,7 @@ def main():
         "default_target_set": DEFAULT_SET,
         "target_sets": target_sets,
         "weights": weights,
+        "dispersion": dispersion,
         "chord_prior": prior,
         "diatonic_major": diatonic,
         "chord_tones": CHORD_TONES,

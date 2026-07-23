@@ -182,6 +182,65 @@ def load_chord_prior():
     return {k: round(float(v), 6) for k, v in prior.items()}, meta
 
 
+# --- v9 theory-analysis corpus models (Waves 1-4) --------------------------
+# The Python analysis engine builds three corpus caches (norm_model.json,
+# schema_frames.json, ppm_model.json). The app must stay a single
+# self-contained HTML, so we cannot dump all three in wholesale: schema_frames
+# is 4.7 MB (17k frames) and ppm_model is 3.1 MB. The reductions below keep
+# the injected payload small while preserving what the in-app per-riff
+# analysis needs.
+
+SCHEMA_FRAMES_TOP_K = 400  # keep the K most spread-weighted-salient corpus
+# schemata. K chosen so the injected table is ~90 KB (verified at build time);
+# these are the frames the app checks a riff's usage/avoidance against. The
+# long tail (16.7k rare frames, mostly count<=2) is irrelevant to
+# "does this riff use / conspicuously avoid the genre's stock schemata."
+
+
+def load_norm_model():
+    """The melody-over-harmony conditional norm + deviation-engine corpus side
+    (scripts/norm_model.py's data/norm_model.json, ~38 KB). Small enough to
+    inject whole -- it is the P(scale-degree | chord, metrical-position)
+    backoff table plus the NCT-treatment and modal-inflection corpus rates the
+    app's deviation scoring reads. Built from QC-passed sections only, matching
+    how targets_v7/v8 were calibrated."""
+    path = os.path.join(REPO, "data", "norm_model.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def load_schema_frames():
+    """Top-K corpus schemata by spread-weighted salience (from
+    scripts/schema_mine.py's data/schema_frames.json). We drop each frame's
+    per-song name list (the bulk of the size) but keep its integer `spread`,
+    so the app can still weight cross-song currency and compute
+    conspicuous-avoidance expected counts. totalWindowsByLen + params are kept
+    verbatim (the avoidance math needs the corpus window totals)."""
+    path = os.path.join(REPO, "data", "schema_frames.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as fh:
+        full = json.load(fh)
+    frames = full.get("frames", {})
+    ranked = sorted(frames.items(),
+                    key=lambda kv: kv[1].get("salience", 0.0), reverse=True)
+    top = {}
+    for key, f in ranked[:SCHEMA_FRAMES_TOP_K]:
+        slim = {k: v for k, v in f.items() if k != "songs"}
+        top[key] = slim
+    return {
+        "params": full.get("params", {}),
+        "nSongs": full.get("nSongs"),
+        "nSections": full.get("nSections"),
+        "totalWindowsByLen": full.get("totalWindowsByLen", {}),
+        "topK": SCHEMA_FRAMES_TOP_K,
+        "nFramesTotal": len(frames),
+        "frames": top,
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-install", action="store_true",
@@ -211,6 +270,20 @@ def main():
           f"(n={prior_meta.get('n_songs_final', '?')} songs)")
     print(f"  [ok] targets_v8_dispersion.py: {len(dispersion)} dispersion widths")
 
+    norm_model = load_norm_model()
+    schema_frames = load_schema_frames()
+    if norm_model is not None:
+        lv = norm_model.get("levels", {})
+        print(f"  [ok] norm_model.json: {len(lv)} backoff levels, "
+              f"{len(norm_model.get('treatment', {}))} treatment stats")
+    else:
+        print("  [skip] norm_model.json not found (run norm_model.py --build)")
+    if schema_frames is not None:
+        print(f"  [ok] schema_frames.json: top-{schema_frames['topK']} of "
+              f"{schema_frames['nFramesTotal']} frames injected")
+    else:
+        print("  [skip] schema_frames.json not found (run schema_mine.py --build)")
+
     # Metric display order = the default target set's own key order.
     metric_order = list(target_sets[DEFAULT_SET].keys())
     metric_info = {
@@ -239,6 +312,13 @@ def main():
         "metric_order": metric_order,
         "metric_info": metric_info,
         "provenance_line": provenance_line,
+        # v9 theory-analysis corpus models (norm + schemata). The PPM
+        # expectancy model is intentionally NOT injected (3.1 MB; its
+        # melody-over-harmony signal overlaps the norm deviation engine, which
+        # IS injected) -- the in-app analysis covers the melody_harmony,
+        # rhythm, and schema dimensions.
+        "norm_model": norm_model,
+        "schema_frames": schema_frames,
     }
 
     with open(TEMPLATE) as fh:

@@ -1096,8 +1096,25 @@ function generate(rng,cfg,tempo){
           // phrase carrying its own exact transposed pitch); stock
           // buildPhrase() output never has it, so this is a no-op for
           // every non-seeded phrase, seeded or not.
+          //
+          // dur is normally the fixed cfg.melody.noteDur, sized for stock
+          // buildPhrase()'s minimum 0.5-beat spacing -- left completely
+          // untouched here (same as the pitch no-op above) to preserve the
+          // verified q=0 byte-identical-to-stock guarantee. Seeded phrases
+          // (n.pitch!==undefined) carry the imported riff's OWN
+          // inter-onset gaps, which can be much tighter (fast riffs,
+          // ornaments) -- using the fixed duration there made consecutive
+          // quoted notes overlap and sound like stacked chords instead of
+          // a melody (reported bug). Cap dur to the gap to the next note
+          // in this phrase rendition whenever that gap is smaller, but
+          // only for seeded notes.
+          let dur=cfg.melody.noteDur;
+          if(n.pitch!==undefined&&i+1<ph.length){
+            const gapSec=(ph[i+1].beat-n.beat)*beatUnit;
+            if(gapSec>0) dur=Math.min(dur,gapSec*0.9);
+          }
           melody.push({pitch:n.pitch!==undefined?n.pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
-                       dur:cfg.melody.noteDur,isHook:sec.role==="hook",section:sec.name,
+                       dur,isHook:sec.role==="hook",section:sec.name,
                        beat:n.beat,vel:vels[i]});
         });
       }
@@ -1413,6 +1430,22 @@ function seedPhraseFromMotif(motifRec,seedData,root,scale,anchorDeg){
   return transposed.pitches.map((pch,i)=>({deg:pitchToDeg(root,scale,pch).deg,pitch:pch,beat:beats[i]}));
 }
 
+// Picks ONE seed motif from the top-salience pool, weighted by score, via
+// rng. Always taking motifs[0] would quote the exact same fragment for
+// every phrase in the whole song at high q -- a real bug (reported as "the
+// melody turns into a repeating block"), since extractMotifs() returns many
+// distinct high-salience motifs, not just one. Weighted sampling keeps
+// quoted material biased toward the riff's most-repeated/salient cells
+// while still giving genuine variety phrase-to-phrase.
+const SEED_MOTIF_POOL_SIZE=8;
+function pickSeedMotif(rng,seedData){
+  const pool=seedData.motifs.slice(0,Math.min(SEED_MOTIF_POOL_SIZE,seedData.motifs.length));
+  const total=pool.reduce((s,m)=>s+m.score,0);
+  let r=rng()*total;
+  for(const m of pool){ r-=m.score; if(r<=0) return m; }
+  return pool[pool.length-1];
+}
+
 // Phrase-construction step used by generate() in place of a bare
 // buildPhrase() call. At cfg.quote<=0 this is a byte-for-byte no-op: the
 // `cfg.quote>0 && ...` short-circuit means neither getSeedMotifs() nor
@@ -1422,7 +1455,8 @@ function phraseOrSeed(rng,cfg,role,anchorDeg,len,root,scale){
   if(cfg.quote>0){
     const seedData=getSeedMotifs();
     if(seedData&&seedData.motifs.length&&rng()<cfg.quote){
-      return seedPhraseFromMotif(seedData.motifs[0],seedData,root,scale,anchorDeg);
+      const motif=pickSeedMotif(rng,seedData);
+      return seedPhraseFromMotif(motif,seedData,root,scale,anchorDeg);
     }
   }
   return buildPhrase(rng,cfg,role,anchorDeg,len);

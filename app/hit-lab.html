@@ -107,6 +107,7 @@
     <div id="importResult" class="mono" style="margin-top:10px;font-size:12px;line-height:1.7"></div>
     <div id="riffCard" style="margin-top:10px"></div>
     <div id="motifCard" style="margin-top:10px"></div>
+    <div id="theoryCard" style="margin-top:10px"></div>
   </div>
   <div class="panel" id="resultPanel">
     <div class="muted" id="emptyMsg">Press <b>generate + refine</b> to search for a composition that satisfies the
@@ -10087,6 +10088,10 @@ $("dlJson").onclick=()=>{
       composite:IMPORTED.fingerprint.composite,
       target_set:CFG.targetSet,
     }:null,
+    // T12: the v9 theory-first quirk profile for the imported riff (if any),
+    // as produced by window.analyzeRiffTheory() and shown in the Theory
+    // analysis panel. null when nothing has been imported this session.
+    imported_riff_theory_profile:window.LAST_THEORY_PROFILE||null,
   },null,2),"application/json");
 };
 
@@ -10645,12 +10650,157 @@ function renderMotifCard(){
     };
   });
 }
+// Theory-analysis panel: renders the v9 quirk profile produced by
+// window.analyzeRiffTheory() (stashed on window.LAST_THEORY_PROFILE at import).
+// Read-only view of the profile: the summary block + the ranked quirk table.
+// The two filters (dimension select, "significant only" checkbox) and the
+// show-all toggle change only the DISPLAY -- the underlying profile object is
+// never mutated, so switching filters is lossless. Follows renderMotifCard's
+// card/table conventions (CSS vars, dropdown pattern, density).
+const THEORY_DIM_META={
+  melody_harmony:{label:"melody/harmony",color:"var(--ok)",border:"#1d4630"},
+  rhythm:{label:"rhythm",color:"var(--warn)",border:"#4a3410"},
+  schema:{label:"schema",color:"#7FB2FF",border:"#22406a"},
+};
+let _theoryDimFilter="all", _theorySigOnly=false, _theoryShowAll=false;
+const THEORY_DEFAULT_CAP=25;
+function _theoryDimChip(dim){
+  const m=THEORY_DIM_META[dim]||{label:dim,color:"var(--dim)",border:"var(--line)"};
+  return "<span class='tag' style='color:"+m.color+";border-color:"+m.border+"'>"+m.label+"</span>";
+}
+function _theoryEsc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function _theoryEffect(v){
+  if(v==null||!isFinite(v)) return "—";
+  return (v>=0?"+":"")+v.toFixed(2);
+}
+function _theoryEvidence(ev){
+  if(!ev) return "<span class='muted'>—</span>";
+  const rc=ev.riffCount, rn=ev.riffN, cc=ev.corpusCount, cn=ev.corpusN;
+  const riff=(rc==null)?(rn==null?"—":"n="+rn):(rc+"/"+rn);
+  const corp=(cc==null)?(cn==null?"—":"n="+cn):(cc+"/"+cn);
+  return "<span class='mono'>"+riff+"</span> <span class='muted'>vs</span> <span class='mono'>"+corp+"</span>";
+}
+function renderTheoryCard(){
+  const card=$("theoryCard");
+  const prof=window.LAST_THEORY_PROFILE;
+  if(!prof || !prof.summary){ card.innerHTML=""; return; }
+  const s=prof.summary, quirks=prof.quirks||[];
+  const DIMS=["melody_harmony","rhythm","schema"];
+
+  // ---- summary block ----
+  const meanIC=(s.meanICBits==null)
+    ? "<span class='muted'>n/a (expectancy out of scope)</span>"
+    : ("<span class='mono'>"+s.meanICBits.toFixed(2)+" bits</span>"+
+       (s.meanICDeltaBits!=null?" <span class='muted'>("+(s.meanICDeltaBits>=0?"+":"")+s.meanICDeltaBits.toFixed(2)+" vs corpus)</span>":""));
+  const dimCounts=DIMS.map(d=>{
+    const m=THEORY_DIM_META[d];
+    const tot=(s.countsByDimension&&s.countsByDimension[d])||0;
+    const sig=(s.countsSignificantByDimension&&s.countsSignificantByDimension[d])||0;
+    return "<span style='margin-right:12px'>"+_theoryDimChip(d)+" <span class='mono'>"+tot+"</span> "+
+      "<span class='muted'>("+sig+" sig)</span></span>";
+  }).join("");
+  const ctEv=s.chordToneEvidence;
+  const summaryHtml=
+    "<div style='margin-top:8px;font-size:12px;line-height:1.75'>"+
+    "<span class='muted'>key</span> <span class='mono' style='color:var(--fg)'>"+
+      _theoryEsc((s.key&&s.key.tonicName)||"?")+" "+_theoryEsc((s.key&&s.key.mode)||"")+"</span>"+
+    " &nbsp;·&nbsp; <span class='muted'>meter</span> <span class='mono'>"+
+      (s.meter?s.meter.join("/"):"?")+"</span>"+
+    " &nbsp;·&nbsp; <span class='muted'>notes</span> <span class='mono'>"+s.nNotes+"</span>"+
+    " &nbsp;·&nbsp; <span class='muted'>chord-tone rate</span> <span class='mono'>"+
+      (s.chordToneRate!=null?s.chordToneRate.toFixed(3):"—")+"</span>"+
+      (ctEv?" <span class='muted'>("+ctEv.nChordTones+"/"+ctEv.nNotes+")</span>":"")+
+    "<br><span class='muted'>mean IC</span> "+meanIC+
+    " &nbsp;·&nbsp; <span class='muted'>dominant modal inflection</span> "+
+      (s.dominantModalInflection?"<span class='mono' style='color:var(--ok)'>"+_theoryEsc(s.dominantModalInflection)+"</span>":"<span class='muted'>none</span>")+
+    "<br><span class='muted'>quirks by dimension:</span> "+dimCounts+
+    "<br><span class='muted'>total quirks</span> <span class='mono'>"+s.nQuirks+"</span> "+
+      "<span class='muted'>·</span> <span class='mono' style='color:var(--ok)'>"+s.nSignificant+"</span> <span class='muted'>significant</span>"+
+    "</div>";
+
+  // ---- filters ----
+  const dimOpts=["<option value='all'"+(_theoryDimFilter==="all"?" selected":"")+">all dimensions ("+quirks.length+")</option>"]
+    .concat(DIMS.map(d=>{
+      const n=quirks.filter(q=>q.dimension===d).length;
+      return "<option value='"+d+"'"+(_theoryDimFilter===d?" selected":"")+">"+THEORY_DIM_META[d].label+" ("+n+")</option>";
+    })).join("");
+
+  // ---- filtered + display-capped list ----
+  const filtered=quirks.filter(q=>
+    (_theoryDimFilter==="all"||q.dimension===_theoryDimFilter) &&
+    (!_theorySigOnly||q.significant));
+  let shown, hiddenNote="";
+  if(_theoryShowAll){
+    shown=filtered;
+  } else {
+    const sig=filtered.filter(q=>q.significant);
+    shown=sig.length?sig:filtered.slice(0,THEORY_DEFAULT_CAP);
+  }
+  const hidden=filtered.length-shown.length;
+  const toggleLabel=_theoryShowAll
+    ? "show fewer"
+    : (hidden>0?"show all "+filtered.length+" ("+hidden+" hidden)":"show all");
+
+  const rows=shown.map(q=>{
+    const sigMark=q.significant
+      ? "<span style='color:var(--ok)' title='significant (effect + CI floor)'>&#9733;</span>"
+      : "<span class='muted' title='below significance floor'>&middot;</span>";
+    const struct=q.structuralOrSurface||"—";
+    const structColor=struct==="structural"?"var(--ok)":(struct==="surface"?"var(--warn)":"var(--dim2)");
+    return "<tr>"+
+      "<td class='mono muted' style='padding:2px 8px 2px 0;text-align:right'>"+q.rank+"</td>"+
+      "<td style='padding:2px 6px'>"+_theoryDimChip(q.dimension)+"</td>"+
+      "<td class='mono' style='padding:2px 8px'>"+_theoryEsc(q.name||q.cell||"")+"</td>"+
+      "<td class='muted' style='padding:2px 8px'><div title='"+_theoryEsc(q.cell||"")+"' style='max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>"+_theoryEsc(q.cell||"")+"</div></td>"+
+      "<td class='mono' style='padding:2px 8px;text-align:right;color:"+((q.effectSize||0)>=0?"var(--ok)":"var(--warn)")+"'>"+_theoryEffect(q.effectSize)+"</td>"+
+      "<td style='padding:2px 8px'>"+_theoryEvidence(q.evidence)+"</td>"+
+      "<td style='padding:2px 8px;text-align:center'>"+sigMark+"</td>"+
+      "<td class='mono' style='padding:2px 8px;color:"+structColor+"'>"+_theoryEsc(struct)+"</td>"+
+      "<td class='muted' style='padding:2px 8px;font-size:11.5px'>"+_theoryEsc(q.generationMechanism||"—")+"</td>"+
+    "</tr>";
+  }).join("");
+
+  card.innerHTML=
+    "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
+    "<div class='row spread'><b style='font-size:12.5px'>Theory analysis</b>"+
+    "<select id='theoryDimFilter' class='mono' style='font-size:11.5px'>"+dimOpts+"</select></div>"+
+    "<div class='muted' style='margin-top:2px;font-size:11.5px'>The v9 quirk profile: melody-over-harmony, "+
+    "rhythm, and schema deviations from the Theorytab corpus, ranked by effect size (signed z). "+
+    "<span style='color:var(--ok)'>&#9733;</span> = significant (past the effect + confidence-interval floor). "+
+    "Each quirk maps to the generation mechanism that would reproduce it.</div>"+
+    summaryHtml+
+    "<div class='row' style='margin-top:8px;gap:12px;align-items:center'>"+
+    "<label class='lbl' style='cursor:pointer'><input type='checkbox' id='theorySigOnly'"+(_theorySigOnly?" checked":"")+
+      " style='vertical-align:middle;margin-right:4px'>significant only</label>"+
+    "<button id='theoryShowAll' style='font-size:11px;padding:2px 9px;border-radius:5px;cursor:pointer'>"+toggleLabel+"</button>"+
+    "<span class='muted' style='font-size:11.5px'>showing "+shown.length+" of "+filtered.length+"</span>"+
+    "</div>"+
+    "<div style='overflow-x:auto'><table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
+    "<th class='muted' style='text-align:right;padding:2px 8px'>#</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>dim</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>name</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>detail</th>"+
+    "<th class='muted' style='text-align:right;padding:2px 8px'>effect</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>evidence</th>"+
+    "<th class='muted' style='text-align:center;padding:2px 8px'>sig</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>tag</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>generation mechanism</th>"+
+    "</tr></thead><tbody>"+
+    (rows||"<tr><td colspan='9' class='muted' style='padding:8px'>No quirks match the current filter.</td></tr>")+
+    "</tbody></table></div>"+
+    "</div>";
+
+  $("theoryDimFilter").onchange=e=>{ _theoryDimFilter=e.target.value; renderTheoryCard(); };
+  $("theorySigOnly").onchange=e=>{ _theorySigOnly=e.target.checked; renderTheoryCard(); };
+  $("theoryShowAll").onclick=e=>{ e.preventDefault(); _theoryShowAll=!_theoryShowAll; renderTheoryCard(); };
+}
 function handleImportFile(file){
   if(!file) return;
   const el=$("importResult");
   el.innerHTML="<span style='color:var(--dim)'>parsing "+file.name+"…</span>";
   $("riffCard").innerHTML="";
   $("motifCard").innerHTML="";
+  $("theoryCard").innerHTML="";
   const reader=new FileReader();
   reader.onload=()=>{
     try{
@@ -10665,11 +10815,17 @@ function handleImportFile(file){
       // exposes the last profile on a global for testing/inspection).
       try{ window.LAST_THEORY_PROFILE=window.analyzeRiffTheory(IMPORTED); }
       catch(e){ window.LAST_THEORY_PROFILE=null; console.error("analyzeRiffTheory failed:",e); }
+      // T12: render the theory quirk-profile panel from the freshly-computed
+      // profile. Reset the display-only filters so each import starts fresh.
+      _theoryDimFilter="all"; _theorySigOnly=false; _theoryShowAll=false;
+      renderTheoryCard();
     }catch(err){
       IMPORTED=null;
+      window.LAST_THEORY_PROFILE=null;
       el.innerHTML="<span style='color:var(--bad)'>Import failed: "+err.message+"</span>";
       $("riffCard").innerHTML="";
       $("motifCard").innerHTML="";
+      $("theoryCard").innerHTML="";
       renderHarmonyBlend();
       console.error(err);
     }

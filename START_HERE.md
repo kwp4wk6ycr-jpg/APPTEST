@@ -34,7 +34,18 @@ original music to those specs.
    prior, so it cannot drift from the project; `scripts/verify_app_parity.py`
    proves its JS engine matches hitmetrics.py. Nearly every knob (targets,
    weights, prior, structure, melody params, drums) is editable in-app.
-6. Quick sanity check that everything runs. IMPORTANT: hitmetrics.py's bare
+6. **v9: theory-first riff analysis is DONE too** — a music-theory-grounded
+   replacement for the old chromatic-interval motif fingerprinting.
+   `python3 scripts/quirk_profile.py data/track_v8.mid` prints a ranked
+   quirk profile (melody-over-harmony deviations, NCT treatment, modal
+   inflection, a typed rhythm battery, scale-degree schema mining, and —
+   Python-CLI-only — per-note PPM expectancy/surprisal). The app's Theory
+   analysis panel ports 3 of the 4 dimensions (not expectancy) to
+   JavaScript; `scripts/verify_theory_parity.py` proves the two engines
+   agree (100/100 quirks on `data/track_v8.mid`). Read
+   `reports/theory_analysis_design.md` for the design, and README's
+   "Theory-first riff analysis (v9)" section for the architecture.
+7. Quick sanity check that everything runs. IMPORTANT: hitmetrics.py's bare
    CLI (no --targets) scores against its own old built-in preset, NOT any
    targets_vN.py file -- pass --targets explicitly or the numbers below won't
    match:

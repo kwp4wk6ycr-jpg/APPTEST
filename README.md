@@ -60,6 +60,42 @@ repeatedly:
   distinct-leap counting, regression-based arch scoring — see
   `reports/targets_v7_diff.md` for exactly what was wrong and what changed).
 
+- **Theory-first riff analysis (v9): DONE.** `scripts/quirk_profile.py`
+  replaces the old harmony-blind, theory-free motif fingerprinting with a
+  music-theory-grounded "quirk profile": import a MIDI riff and get a ranked
+  list of *named* deviations from the corpus norm — melody-over-harmony
+  cells (e.g. "b7 over I"), NCT treatment habits, modal inflection, a typed
+  rhythm battery (metrical-position histograms, LHL/WNBD syncopation,
+  named grouping templates like tresillo, swing), scale-degree schema
+  mining (Gjerdingen-style stock frames the riff uses/avoids), and — Python
+  CLI only — per-note expectancy/surprisal from a multiple-viewpoint PPM
+  model. Every quirk ships with its evidence counts, a cross-dimension-
+  comparable effect size (a signed Wald z), a significance flag, and a
+  structural-vs-surface tag, so "this riff is leapier than the norm" becomes
+  "this riff's leaps arpeggiate the underlying 7th chords, and it's a
+  *structural* habit, not ornamentation."
+  ```
+  python3 scripts/quirk_profile.py data/track_v8.mid    # ranked quirk profile, Python ground truth
+  ```
+  The app ports the same engine to JavaScript for 3 of the 4 dimensions
+  (melody_harmony, rhythm, schema — expectancy/PPM's corpus model is never
+  injected into the app, so it stays Python-CLI-only): import a MIDI riff
+  in the Theory analysis panel to see the same ranked quirks, toggle which
+  ones to reinforce, and generate a "theory blend" biased toward them.
+  Architecture: Python is the ground truth (`scripts/quirk_profile.py`
+  unifies 5 analysis layers — `nct_classify.py`, `norm_model.py`,
+  `rhythm_analysis.py`, `schema_mine.py`, `ppm_surprisal.py`, plus
+  `reduction.py` for the structural/surface split); `scripts/build_app.py`
+  injects slimmed corpus models (`norm_model.json`, a top-400-by-salience
+  `schema_frames.json`, and computed rhythm norms) into the app at build
+  time, and the app's JS is a faithful line-for-line port run against those
+  SAME injected tables. `scripts/verify_theory_parity.py` proves the two
+  engines agree (100/100 quirks matched on `data/track_v8.mid`, evidence
+  counts exact, effect sizes within 1e-9) — see "Files" below and
+  `reports/theory_analysis_design.md` for the full design survey (method
+  literature, the pinned aligned-record contract, and the task
+  decomposition across all 6 build waves).
+
 ## The one open problem
 ~~Getting clean vocal-topline MIDI transcriptions~~ — **solved** (see above).
 The real open problem now is **corpus size**: n=22 validated songs is enough
@@ -148,6 +184,58 @@ not changing how it works. See "Where the vision goes next" below.
   the metrics the app's own JS engine reported. This is what keeps the JS
   port honest (audit finding #9 was exactly this class of drift); it found
   two genuine bugs on its first run — see "Known issues".
+- **verify_theory_parity.py** — the v9 sibling of `verify_app_parity.py`:
+  given an app export JSON containing `imported_riff_theory_profile` (the
+  app's `dlJson` "export analysis" button includes this whenever a MIDI
+  riff has been imported), recomputes the Python quirk profile for the
+  SAME riff (`--riff`, defaults to `data/track_v8.mid`) via
+  `quirk_profile.analyze_midi_file`, patches the schema-table loader to
+  `build_app.py`'s injected top-400 table (not the full ~17k-frame cache —
+  the app is defined to use the slim table, so that's the only
+  apples-to-apples comparison), and diffs the two quirk sets keyed by
+  (dimension, name, cell): evidence counts exact, effect size within 1e-9,
+  significance + structural/surface tags exact. Restricted to the 3
+  dimensions the app ports (melody_harmony, rhythm, schema); expectancy is
+  Python-CLI-only and excluded from the comparison.
+  `.venv/bin/python scripts/verify_theory_parity.py <export.json> [--riff data/track_v8.mid] [--tol 1e-9]`
+- **corpus_align.py / riff_lift.py / nct_classify.py** — v9 Wave 1: build
+  the pinned aligned-record contract (`reports/theory_analysis_design.md`'s
+  scale-degree/chord/metrical-position record) from `data/theorytab_raw/`
+  (corpus side, `corpus_align.py`) or from a raw MIDI riff (`riff_lift.py`
+  lifts pitches → scale degrees via key-finding + chord alignment), then
+  classifies every note as a chord tone (with factor) or a named
+  non-chord-tone (`nct_classify.py`: passing, neighbor, appoggiatura,
+  escape, suspension, anticipation, pedal, or unresolved).
+- **norm_model.py / rhythm_analysis.py / schema_mine.py / ppm_surprisal.py**
+  — v9 Wave 2/3: the four corpus-conditional analysis layers.
+  `norm_model.py` computes `P(scale-degree | chord, metrical position)`
+  Dirichlet-smoothed conditionals with hierarchical backoff and reports
+  riff-vs-corpus deviation as Haldane-Anscombe-corrected Woolf log-odds
+  (`data/norm_model.json`). `rhythm_analysis.py` is the typed rhythm
+  battery (16-cell metrical histograms, LHL + Weighted Note-to-Beat-
+  Distance syncopation, named grouping templates, swing) — no on-disk
+  cache, norms are computed from `data/corpus_aligned.json` at call time.
+  `schema_mine.py` mines recurring `(scale-degree sequence, chord context,
+  metrical position)` frames from the corpus — Gjerdingen-schema-style —
+  and reports which a riff uses, overuses/underuses, or conspicuously
+  avoids (`data/schema_frames.json`). `ppm_surprisal.py` trains a
+  multiple-viewpoint variable-order PPM model over the corpus and scores
+  a riff's per-note information content (bits) against it
+  (`data/ppm_model.json`) — the expectancy/IDyOM-style dimension, Python
+  CLI only (never injected into the app).
+- **reduction.py** — v9 Wave 3: a GTTM/Schenkerian-lite structural-weight
+  reduction (metrical weight + chord-tone status + duration) that tags
+  each quirk `structural` (the underlying skeleton is unusual) vs
+  `surface` (ornamentation over a normal skeleton) vs `unmatched`/`n/a`.
+- **quirk_profile.py** — v9 Wave 4, the unified entry point. Runs all five
+  layers above and normalizes their very different native statistics
+  (log-odds/Woolf-SE, syncopation z-scores, PPM one-sample z) onto ONE
+  comparable signed-z `effectSize` scale, so `sorted by |effectSize|`
+  is a single honest, evidence-weighted, cross-dimension ranking.
+  `python3 scripts/quirk_profile.py <riff>.mid [--top N] [--json out.json]`.
+  `schemaVersion` `1.0.0` is the frozen contract the app and generator
+  consume — see the module's own extensive docstring for the full schema,
+  and `reports/theory_analysis_design.md` for the design rationale.
 - **fetch_theorytab.py** — acquisition step 1: pulls Hooktheory Theorytab
   public JSON (melody+chords per song section) for a song list.
 - **hookpad_to_midi.py** — acquisition step 2: converts fetched Theorytab
@@ -227,6 +315,24 @@ not changing how it works. See "Where the vision goes next" below.
 - **corpus_songlist.csv** — the input song list for the fetch pipeline.
   Expanding this and re-running fetch→convert→QC is the highest-value next
   step (see "Where the vision goes next").
+- **theorytab_raw/** — the raw, per-section Theorytab JSON (109 section
+  files) the v9 theory pipeline reads directly: melody stored as scale
+  degrees (incl. chromatic inflections — `b6`, `#7`, `#5`, `b3`...) and
+  chords stored structurally (root scale degree, type, inversion, applied
+  dominants, borrowed-mode annotations, sus/add tones), rather than
+  flattened to MIDI pitches first — see `reports/theory_analysis_design.md`
+  section 2 for why this matters.
+- **corpus_aligned.json** — output of `corpus_align.py`: every QC-passed
+  Theorytab section converted to the pinned aligned-record contract (the
+  common representation `nct_classify.py`/`norm_model.py`/
+  `rhythm_analysis.py`/`schema_mine.py`/`ppm_surprisal.py` all consume).
+- **norm_model.json / schema_frames.json / ppm_model.json** — the v9
+  corpus-conditional models built from `corpus_aligned.json` by
+  `norm_model.py --build`, `schema_mine.py --build`, and
+  `ppm_surprisal.py --build` respectively. `norm_model.json` and
+  `schema_frames.json` are injected into the app (the latter trimmed to
+  its top 400 frames by salience — see `build_app.py`'s
+  `load_schema_frames()`); `ppm_model.json` is Python-CLI-only.
 - **seed_corpus_metadata.csv** — factual tempo/duration/mode for ~24 hits from
   public databases. This data is CLEAN (it's metadata, not transcription) and
   fed the "solid" tempo/duration targets. Now also backfilled (blank cells

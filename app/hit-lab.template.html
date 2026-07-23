@@ -30,6 +30,10 @@
   button.chip{padding:6px 11px;font-family:var(--mono);font-size:12px}
   button.chip.on{border-color:var(--accent);color:var(--accent)}
   button.mini{padding:3px 8px;font-size:11px}
+  button.eng-btn{padding:6px 11px;font-family:var(--mono);font-size:12px;background:transparent;color:var(--dim)}
+  button.eng-btn.on{border-color:var(--accent);color:var(--accent)}
+  .riff-gated-off{opacity:.45}
+  #riffBadge{border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:11.5px}
   input,select{font-family:var(--mono);font-size:12.5px;background:#0f0f0d;color:var(--fg);
     border:1px solid var(--line);border-radius:6px;padding:5px 8px}
   input[type=number]{width:78px}
@@ -82,10 +86,18 @@
     <label class="lbl" data-help="The random-number seed the search starts from. The same seed with the same settings always produces the same output — change it to explore a different candidate without changing anything else.">seed</label><input type="number" id="seed" value="1" style="width:70px" data-help="The random-number seed the search starts from. The same seed with the same settings always produces the same output — change it to explore a different candidate without changing anything else.">
     <label class="lbl" data-help="How many candidate compositions the search tries (per variant) before returning its best result. More iterations = more chances to land inside every target band, at the cost of taking longer.">iterations</label><input type="number" id="iters" value="220" style="width:74px" data-help="How many candidate compositions the search tries (per variant) before returning its best result. More iterations = more chances to land inside every target band, at the cost of taking longer.">
     <label class="lbl" data-help="How many separate finished songs to generate side by side (the numbered chips above the piano roll after you generate). Each uses the same targets but its own melodic/harmonic choices, so you can compare and pick a favorite.">variants</label><input type="number" id="family" value="5" style="width:56px" data-help="How many separate finished songs to generate side by side (the numbered chips above the piano roll after you generate). Each uses the same targets but its own melodic/harmonic choices, so you can compare and pick a favorite.">
-    <label class="lbl" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets (Targets tab). 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates smoothly between the two. Requires an imported riff; has no effect otherwise.">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets. 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates. Requires an imported riff; has no effect otherwise."><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span>
-    <label class="lbl" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff (checked in the Detected motifs panel) inside the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff.">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff into the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff."><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span>
-    <label class="lbl" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel below — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile.">theory t</label><input type="range" id="theoryBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile."><span class="muted mono" id="theoryBlendVal" style="width:32px;display:inline-block">0.00</span>
+    <span class="row" id="styleBlendGroup" style="gap:8px"><label class="lbl" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets (Targets tab). 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates smoothly between the two. Requires an imported riff; has no effect otherwise.">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets. 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates. Requires an imported riff; has no effect otherwise."><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span></span>
+    <span class="row" id="quoteGroup" style="gap:8px"><label class="lbl" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff (checked in the Detected motifs panel) inside the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff, and only applies in the Motif (legacy) engine.">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff into the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff, and only applies in the Motif (legacy) engine."><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span></span>
+    <span class="row" id="theoryGroup" style="gap:8px"><label class="lbl" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel below — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile, and only applies in the Theory (v9) engine.">theory t</label><input type="range" id="theoryBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile, and only applies in the Theory (v9) engine."><span class="muted mono" id="theoryBlendVal" style="width:32px;display:inline-block">0.00</span></span>
     <button class="primary" id="go" data-help="Runs the search: tries many candidate songs against the active targets/weights (and the s/q/t blends above), then shows the best-scoring one(s) — one per variant slot.">generate + refine</button>
+  </div>
+  <div class="row" style="margin-top:8px;gap:10px;align-items:center">
+    <label class="lbl" data-help="Chooses which riff-analysis engine drives generation once a MIDI riff is imported. Theory (v9) biases generation using the imported riff's detected theory quirks via the theory blend (t) slider and shows the Theory analysis panel. Motif (legacy) biases generation by directly quoting detected motifs via the quote (q) slider and shows the Detected motifs panel. Style blend (s) and the Riff analysis panel work the same in either engine.">engine</label>
+    <span class="row" id="engineSeg" style="gap:4px">
+      <button type="button" class="eng-btn on" id="engineTheoryBtn" data-help="Theory (v9): the current default and recommended engine. Generation is biased using the imported riff's detected theory quirks (scale-degree-over-chord habits, rhythm, schema) via the theory blend (t) slider; the Theory analysis panel shows the detected quirks.">Theory (v9)</button>
+      <button type="button" class="eng-btn" id="engineMotifBtn" data-help="Motif (legacy): the older, superseded approach. Generation is biased by directly quoting detected melodic motifs from the imported riff via the quote (q) slider; the Detected motifs panel shows the motifs. Kept for comparison — Theory (v9) is recommended.">Motif <span style="opacity:.65">(legacy)</span></button>
+    </span>
+    <span class="muted mono" id="riffBadge" style="display:none" data-help="Shows the currently imported riff's filename and how many quirks (Theory engine) or motifs (Motif engine) were detected in it. Disappears when no riff is imported or the last import failed."></span>
   </div>
 </div>
 
@@ -223,8 +235,8 @@
       empirical loop-pool transition prior above. At 0 this has zero effect on generation (stock behavior).
       <b>Note:</b> this is a standalone control for now — it should eventually share the same style-blend
       <span class="mono">s</span> slider used for melody blending once that lands.</div>
-    <div class="row" style="margin-top:10px">
-      <label class="lbl" data-help="0 = ignore the imported riff's chord-to-chord habits entirely (stock loop pools only). Higher values blend more of the riff's own roman-numeral transition patterns into the chords the generator writes.">harmony blend weight (0 = off)</label>
+    <div class="row" id="harmonyBlendGroup" style="margin-top:10px">
+      <label class="lbl" data-help="0 = ignore the imported riff's chord-to-chord habits entirely (stock loop pools only). Higher values blend more of the riff's own roman-numeral transition patterns into the chords the generator writes. Requires an imported riff.">harmony blend weight (0 = off)</label>
       <input type="range" id="harmonyBlendSlider" min="0" max="1" step="0.05" value="0" data-help="0 = ignore the imported riff's chord-to-chord habits entirely. Higher values blend more of the riff's own roman-numeral transition patterns into generated chords. No effect without an imported riff that has a detected chord track.">
       <span class="muted mono" id="harmonyBlendVal">0.00</span>
     </div>
@@ -1985,6 +1997,10 @@ function kinshipScore(cand,seedMotifs){
 
 function defaultConfig(){
   return {
+    engine:"theory", // "theory" (v9, default/recommended) or "motif" (legacy).
+                      // Purely a UI/panel/knob selector -- see applyEngineUI().
+                      // Does not itself touch scoring/generation; it only
+                      // controls which of quote/theoryBlend is exposed+active.
     targetSet:PROJECT.default_target_set,
     targets:JSON.parse(JSON.stringify(PROJECT.target_sets[PROJECT.default_target_set])),
     weights:{...PROJECT.weights},
@@ -2266,7 +2282,7 @@ function renderDrums(){
 function dumpCfg(){$("cfgBox").value=JSON.stringify(CFG,null,2);}
 $("cfgDump").onclick=dumpCfg;
 $("cfgLoad").onclick=()=>{
-  try{const c=JSON.parse($("cfgBox").value);CFG=c;renderAll();$("cfgMsg").textContent="Loaded.";}
+  try{const c=JSON.parse($("cfgBox").value);if(c.engine!=="theory"&&c.engine!=="motif")c.engine="theory";CFG=c;renderAll();$("cfgMsg").textContent="Loaded.";}
   catch(err){$("cfgMsg").textContent="Parse error: "+err.message;}
 };
 $("cfgFile").onclick=()=>download("hit-lab-config.json",JSON.stringify(CFG,null,2),"application/json");
@@ -2277,7 +2293,8 @@ function renderAll(){renderPresets();renderTargets();renderWeights();renderPrior
   $("tempoLo").value=CFG.tempoLo;$("tempoHi").value=CFG.tempoHi;$("roots").value=CFG.roots.join(",");
   $("styleBlend").value=String(CFG.styleBlend);$("styleBlendVal").textContent=CFG.styleBlend.toFixed(2);
   $("quoteAmt").value=String(CFG.quote);$("quoteAmtVal").textContent=CFG.quote.toFixed(2);
-  $("theoryBlend").value=String(CFG.theoryBlend);$("theoryBlendVal").textContent=CFG.theoryBlend.toFixed(2);}
+  $("theoryBlend").value=String(CFG.theoryBlend);$("theoryBlendVal").textContent=CFG.theoryBlend.toFixed(2);
+  applyEngineUI();}
 renderAll();
 
 // "s" (style blend) and "q" (quote amount) knobs -- both default to 0 and
@@ -2289,6 +2306,69 @@ $("quoteAmt").oninput=e=>{CFG.quote=parseFloat(e.target.value)||0;$("quoteAmtVal
 // at 0: currentTheoryState() returns null, so generate()/search() never enter
 // the theory branch and consume no RNG (byte-identical-to-stock guarantee).
 $("theoryBlend").oninput=e=>{CFG.theoryBlend=parseFloat(e.target.value)||0;$("theoryBlendVal").textContent=CFG.theoryBlend.toFixed(2);};
+
+/* ============================================================
+   ENGINE SELECTOR ("theory" v9 default / "motif" legacy) + riff-gated
+   controls -- PURELY additive UI wiring. Never touches scoring or
+   generation math: it only shows/hides/disables DOM controls and panels,
+   and when switching engines resets the *other* engine's knob to 0 (which
+   is simply setting cfg.quote / cfg.theoryBlend back to their already-0
+   no-op default -- see the short-circuit gates in generate()/search()).
+   ------------------------------------------------------------ */
+function setRiffGate(groupId,inputId,enabled){
+  const grp=$(groupId),inp=$(inputId);
+  if(grp) grp.classList.toggle("riff-gated-off",!enabled);
+  if(inp){
+    inp.disabled=!enabled;
+    if(!enabled) inp.title="Import a MIDI riff first to enable this.";
+    else inp.removeAttribute("title");
+  }
+}
+function updateRiffBadge(){
+  const badge=$("riffBadge");
+  if(!IMPORTED){ badge.style.display="none"; badge.textContent=""; return; }
+  const fname=IMPORTED.fileName||"riff";
+  let countStr;
+  if(CFG.engine==="theory"){
+    const prof=window.LAST_THEORY_PROFILE;
+    const n=(prof&&prof.summary)?prof.summary.nQuirks:0;
+    countStr=n+" quirk"+(n===1?"":"s");
+  } else {
+    const seedData=getSeedMotifs();
+    const n=seedData?seedData.motifs.length:0;
+    countStr=n+" motif"+(n===1?"":"s");
+  }
+  badge.textContent="riff: "+fname+" · "+countStr;
+  badge.style.display="";
+}
+function applyEngineUI(){
+  const engine=CFG.engine, imported=!!IMPORTED;
+  $("engineTheoryBtn").classList.toggle("on",engine==="theory");
+  $("engineMotifBtn").classList.toggle("on",engine==="motif");
+  setRiffGate("styleBlendGroup","styleBlend",imported);
+  setRiffGate("harmonyBlendGroup","harmonyBlendSlider",imported);
+  $("quoteGroup").style.display=(engine==="motif")?"":"none";
+  $("theoryGroup").style.display=(engine==="theory")?"":"none";
+  setRiffGate("quoteGroup","quoteAmt",imported&&engine==="motif");
+  setRiffGate("theoryGroup","theoryBlend",imported&&engine==="theory");
+  $("motifCard").style.display=(engine==="motif")?"":"none";
+  $("theoryCard").style.display=(engine==="theory")?"":"none";
+  updateRiffBadge();
+}
+$("engineTheoryBtn").onclick=()=>{
+  if(CFG.engine!=="theory"){
+    CFG.engine="theory";
+    CFG.quote=0;$("quoteAmt").value="0";$("quoteAmtVal").textContent="0.00";
+  }
+  applyEngineUI();
+};
+$("engineMotifBtn").onclick=()=>{
+  if(CFG.engine!=="motif"){
+    CFG.engine="motif";
+    CFG.theoryBlend=0;$("theoryBlend").value="0";$("theoryBlendVal").textContent="0.00";
+  }
+  applyEngineUI();
+};
 
 /* ============================================================
    RESULTS RENDERING
@@ -3300,6 +3380,7 @@ function handleImportFile(file){
   reader.onload=()=>{
     try{
       importMidi(reader.result);
+      IMPORTED.fileName=file.name; // display-only, for the riff-loaded badge
       _motifLengthFilter="all";
       renderImportResult();
       renderRiffCard();
@@ -3314,6 +3395,7 @@ function handleImportFile(file){
       // profile. Reset the display-only filters so each import starts fresh.
       _theoryDimFilter="all"; _theorySigOnly=false; _theoryShowAll=false;
       renderTheoryCard();
+      applyEngineUI(); // enable the active engine's riff-gated controls + badge
     }catch(err){
       IMPORTED=null;
       window.LAST_THEORY_PROFILE=null;
@@ -3322,6 +3404,7 @@ function handleImportFile(file){
       $("motifCard").innerHTML="";
       $("theoryCard").innerHTML="";
       renderHarmonyBlend();
+      applyEngineUI(); // re-disable riff-gated controls + clear the badge
       console.error(err);
     }
   };

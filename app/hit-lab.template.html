@@ -106,6 +106,7 @@
     </div>
     <div id="importResult" class="mono" style="margin-top:10px;font-size:12px;line-height:1.7"></div>
     <div id="riffCard" style="margin-top:10px"></div>
+    <div id="motifCard" style="margin-top:10px"></div>
   </div>
   <div class="panel" id="resultPanel">
     <div class="muted" id="emptyMsg">Press <b>generate + refine</b> to search for a composition that satisfies the
@@ -1395,7 +1396,16 @@ function getSeedMotifs(){
   if(!IMPORTED) return null;
   if(_seedMotifCacheSrc!==IMPORTED){
     const sortedNotes=IMPORTED.melody.slice().sort((a,b)=>a.start-b.start);
-    _seedMotifCache={motifs:extractMotifs(IMPORTED.melody),sortedNotes};
+    const motifs=extractMotifs(IMPORTED.melody);
+    // Selection state for the "detected motifs" UI: which motifs are
+    // eligible to be quoted. Defaults to the same top-SEED_MOTIF_POOL_SIZE
+    // set pickSeedMotif() used before this UI existed, so an import with
+    // no manual selection behaves exactly as before. Keyed by
+    // _motifPatternKey (stable across re-sorts, unlike array index) and
+    // stored on the motif record itself so the UI and the picker share one
+    // source of truth.
+    motifs.forEach((m,i)=>{ m.key=_motifPatternKey(m); m.selected=i<SEED_MOTIF_POOL_SIZE; });
+    _seedMotifCache={motifs,sortedNotes};
     _seedMotifCacheSrc=IMPORTED;
   }
   return _seedMotifCache;
@@ -1430,16 +1440,21 @@ function seedPhraseFromMotif(motifRec,seedData,root,scale,anchorDeg){
   return transposed.pitches.map((pch,i)=>({deg:pitchToDeg(root,scale,pch).deg,pitch:pch,beat:beats[i]}));
 }
 
-// Picks ONE seed motif from the top-salience pool, weighted by score, via
-// rng. Always taking motifs[0] would quote the exact same fragment for
-// every phrase in the whole song at high q -- a real bug (reported as "the
-// melody turns into a repeating block"), since extractMotifs() returns many
-// distinct high-salience motifs, not just one. Weighted sampling keeps
-// quoted material biased toward the riff's most-repeated/salient cells
-// while still giving genuine variety phrase-to-phrase.
+// Picks ONE seed motif from the currently-selected pool (see the "detected
+// motifs" UI -- each motif's .selected flag, defaulted in getSeedMotifs()
+// and user-toggleable there), weighted by score, via rng. Always taking
+// motifs[0] would quote the exact same fragment for every phrase in the
+// whole song at high q -- a real bug (reported as "the melody turns into a
+// repeating block"), since extractMotifs() returns many distinct
+// high-salience motifs, not just one. Weighted sampling keeps quoted
+// material biased toward the riff's most-repeated/salient cells while
+// still giving genuine variety phrase-to-phrase. If the user has
+// deselected every motif, falls back to the original top-N default pool
+// rather than silently doing nothing (the quote knob itself is q's job).
 const SEED_MOTIF_POOL_SIZE=8;
 function pickSeedMotif(rng,seedData){
-  const pool=seedData.motifs.slice(0,Math.min(SEED_MOTIF_POOL_SIZE,seedData.motifs.length));
+  let pool=seedData.motifs.filter(m=>m.selected);
+  if(!pool.length) pool=seedData.motifs.slice(0,Math.min(SEED_MOTIF_POOL_SIZE,seedData.motifs.length));
   const total=pool.reduce((s,m)=>s+m.score,0);
   let r=rng()*total;
   for(const m of pool){ r-=m.score; if(r<=0) return m; }
@@ -2415,22 +2430,87 @@ function renderRiffCard(){
     "<div class='muted' style='margin-top:6px;font-size:11.5px'>composite: "+IMPORTED.fingerprint.composite.toFixed(3)+"</div>"+
     "</div>";
 }
+// Detected-motifs panel: lets the user browse every motif extractMotifs()
+// found (filterable by length), and check/uncheck which ones pickSeedMotif()
+// is allowed to draw from when the quote knob fires. Filtering the DISPLAY
+// by length never touches .selected on motifs outside the current filter --
+// only the checkbox click handler mutates state, so switching the filter
+// back and forth is lossless.
+let _motifLengthFilter="all";
+function renderMotifCard(){
+  const card=$("motifCard");
+  const seedData=getSeedMotifs();
+  if(!seedData || !seedData.motifs.length){ card.innerHTML=""; return; }
+  const motifs=seedData.motifs;
+  const lengths=Array.from(new Set(motifs.map(m=>m.length))).sort((a,b)=>a-b);
+  if(_motifLengthFilter!=="all" && !lengths.includes(Number(_motifLengthFilter))) _motifLengthFilter="all";
+  const shown=motifs.filter(m=>_motifLengthFilter==="all"||m.length===Number(_motifLengthFilter));
+  const selCount=motifs.filter(m=>m.selected).length;
+
+  const opts=["<option value='all'"+(_motifLengthFilter==="all"?" selected":"")+">all lengths ("+motifs.length+")</option>"]
+    .concat(lengths.map(len=>{
+      const n=motifs.filter(m=>m.length===len).length;
+      return "<option value='"+len+"'"+(_motifLengthFilter===String(len)?" selected":"")+">length "+len+" ("+n+")</option>";
+    })).join("");
+
+  const rows=shown.map((m,i)=>{
+    const idx=motifs.indexOf(m);
+    return "<tr>"+
+      "<td style='padding:2px 6px 2px 0'><input type='checkbox' data-motif-idx='"+idx+"'"+(m.selected?" checked":"")+"></td>"+
+      "<td class='mono' style='padding:2px 8px;text-align:right'>"+m.length+"</td>"+
+      "<td class='mono' style='padding:2px 8px'>"+m.intervals.join(",")+"</td>"+
+      "<td class='mono muted' style='padding:2px 8px'>"+m.rhythm.map(r=>r.toFixed(2)).join(",")+"</td>"+
+      "<td class='mono' style='padding:2px 8px;text-align:right'>"+m.count+"</td>"+
+      "<td class='mono' style='padding:2px 8px;text-align:right'>"+m.score.toFixed(1)+"</td>"+
+    "</tr>";
+  }).join("");
+
+  card.innerHTML=
+    "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
+    "<div class='row spread'><b style='font-size:12.5px'>Detected motifs</b>"+
+    "<select id='motifLenFilter' class='mono' style='font-size:11.5px'>"+opts+"</select></div>"+
+    "<div class='muted' style='margin-top:2px;font-size:11.5px'>Checked motifs are eligible for the quote knob (q); "+
+    "unchecked ones are never quoted. "+selCount+" of "+motifs.length+" selected. Ranked by salience (length, "+
+    "repetition, metrical placement) — higher score is more distinctive/repeated in the source riff.</div>"+
+    "<table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
+    "<th></th><th class='muted' style='text-align:right;padding:2px 8px'>len</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>intervals</th>"+
+    "<th class='muted' style='text-align:left;padding:2px 8px'>rhythm</th>"+
+    "<th class='muted' style='text-align:right;padding:2px 8px'>count</th>"+
+    "<th class='muted' style='text-align:right;padding:2px 8px'>score</th>"+
+    "</tr></thead><tbody>"+rows+"</tbody></table>"+
+    "</div>";
+
+  $("motifLenFilter").onchange=e=>{ _motifLengthFilter=e.target.value; renderMotifCard(); };
+  card.querySelectorAll("input[data-motif-idx]").forEach(cb=>{
+    cb.onchange=e=>{
+      const idx=Number(e.target.getAttribute("data-motif-idx"));
+      motifs[idx].selected=e.target.checked;
+      renderMotifCard();
+    };
+  });
+}
 function handleImportFile(file){
   if(!file) return;
   const el=$("importResult");
   el.innerHTML="<span style='color:var(--dim)'>parsing "+file.name+"…</span>";
   $("riffCard").innerHTML="";
+  $("motifCard").innerHTML="";
   const reader=new FileReader();
   reader.onload=()=>{
     try{
       importMidi(reader.result);
+      _motifLengthFilter="all";
       renderImportResult();
       renderRiffCard();
+      getSeedMotifs(); // populates .selected defaults before first render
+      renderMotifCard();
       renderHarmonyBlend();
     }catch(err){
       IMPORTED=null;
       el.innerHTML="<span style='color:var(--bad)'>Import failed: "+err.message+"</span>";
       $("riffCard").innerHTML="";
+      $("motifCard").innerHTML="";
       renderHarmonyBlend();
       console.error(err);
     }

@@ -74,6 +74,7 @@
     <label class="lbl">variants</label><input type="number" id="family" value="5" style="width:56px">
     <label class="lbl">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span>
     <label class="lbl">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span>
+    <label class="lbl">theory t</label><input type="range" id="theoryBlend" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="theoryBlendVal" style="width:32px;display:inline-block">0.00</span>
     <button class="primary" id="go">generate + refine</button>
   </div>
 </div>
@@ -769,6 +770,151 @@ function blendTargets(universalTargets,riffFingerprint,dispersion,s){
   return out;
 }
 
+/* ============================================================
+   THEORY BLEND "t" -- quirk-profile-driven generation (v9 / T13)
+   ------------------------------------------------------------
+   Consumes window.LAST_THEORY_PROFILE (the quirk profile produced by
+   analyzeRiffTheory(), T11) and the per-quirk selection made in the Theory
+   panel (T12/T13). SCOPE: this task implements ONLY the top-ranked mechanism
+   -- the melody_harmony `sd_over_chord` quirks (generationMechanism "Bias
+   degree choice when that chord sounds"), which are the highest-leverage and
+   top-ranked quirks (e.g. +6 over bVII, +5/6 over V/vi). When the melody
+   generator chooses a scale degree while a given chord sounds, we bias that
+   choice toward (positive-effect quirks) or away from (negative-effect
+   quirks) the quirk's scale-degree-over-that-chord, scaled by the user's
+   theoryBlend weight and the quirk's effect size, conditioned on the correct
+   sounding chord (the same roman-numeral loop the chords are rendered from).
+
+   DEFERRED (structured to plug in later, intentionally NOT implemented here
+   to keep T13 bounded + correct):
+     - nct_treatment  (GM_NCT)         -> NCT insertion/resolution rules
+     - modal_inflection (GM_MODAL)     -> scale substitution + borrowed unlock
+     - rhythm_* (GM_RHYTHM_TEMPLATE / GM_SYNCOPATION) -> onset-grid templates
+     - schema_frame (GM_SCHEMA)        -> quote machinery in scale-degree space
+     - contour signature               -> leap-continuation bias
+   Each maps to its own conditioning surface; currentTheoryState() below is the
+   single extension point (add a parallel state object + a parallel apply step
+   guarded by the same theoryBlend>0 gate). The diatonic generator also cannot
+   render the chromatic ALTERATION of an inflected label (b7, #4): we bias
+   toward the label's base diatonic degree-class, which is exactly right for
+   the diatonic quirks (5,6,...) and the closest a diatonic generator can do
+   for inflected ones -- rendering the actual accidental is the deferred modal
+   mechanism above.
+   ============================================================ */
+const THEORY_BIAS_GAIN=3.0;   // max extra probability mass a full-strength +quirk adds to its target degree-class (vs 1.0 baseline on the stock choice)
+const THEORY_EFFECT_REF=3.0;  // |signed z| that counts as "full strength" (min(1,|z|/REF)); larger effects are capped, not unbounded
+
+// default the sd_over_chord quirks' `.selected` flag (mirrors motif .selected):
+// significant sd-over-chord quirks are ON by default, the rest OFF. Only ever
+// SETS undefined flags -- never clobbers a user's checkbox choice.
+function theoryInitSelection(prof){
+  if(!prof||!prof.quirks) return;
+  for(const q of prof.quirks){
+    if(q.kind==="sd_over_chord" && q.selected===undefined) q.selected=!!q.significant;
+  }
+}
+// "b7 over bVII" -> {dc:6, roman:"bVII"} ; "6 over V" -> {dc:5, roman:"V"}.
+// dc is the 0-based diatonic degree-CLASS (degree 1 -> 0 ... degree 7 -> 6);
+// the accidental prefix is dropped (diatonic generator, see block comment).
+function theoryParseCell(cell){
+  const parts=String(cell).split(" over ");
+  if(parts.length<2) return null;
+  const m=parts[0].match(/(\d+)\s*$/); if(!m) return null;
+  const deg=parseInt(m[1],10); if(!(deg>=1&&deg<=7)) return null;
+  const roman=parts.slice(1).join(" over ").replace(/\d+$/,"").trim(); // strip chord-type suffix (V7 -> V)
+  if(!roman) return null;
+  return {dc:(deg-1)%7,roman};
+}
+// Build the generation-time state, or null when the theory branch must be a
+// strict no-op (theoryBlend<=0, no profile, or no selected sd_over_chord
+// quirk). Returning null is what makes the t=0 boundary byte-identical:
+// generate()/search() never touch RNG or scoring in the theory branch.
+function currentTheoryState(cfg){
+  if(!(cfg.theoryBlend>0)) return null;
+  const prof=window.LAST_THEORY_PROFILE;
+  if(!prof||!prof.quirks||!prof.quirks.length) return null;
+  theoryInitSelection(prof);
+  const byChord={};
+  let any=false;
+  for(const q of prof.quirks){
+    if(q.kind!=="sd_over_chord"||!q.selected) continue;
+    const p=theoryParseCell(q.cell); if(!p) continue;
+    const z=Number(q.effectSize)||0;
+    const w=Math.min(1,Math.abs(z)/THEORY_EFFECT_REF);
+    if(w<=0) continue;
+    (byChord[p.roman]||(byChord[p.roman]=[])).push({dc:p.dc,w,sign:z>=0?1:-1});
+    any=true;
+  }
+  return any?{blend:cfg.theoryBlend,byChord}:null;
+}
+// Normalize a roman-numeral chord label to the vocabulary the byChord map is
+// keyed on (drop any chord-type suffix; case + accidental are significant and
+// preserved -- they encode quality/borrowing, matching loopPools + chordLabel).
+function theoryNormRoman(roman){ return String(roman).replace(/\d+$/,"").trim(); }
+// Chord-conditioned degree bias. `deg` is a generator degree (degToPitch
+// space: dc = ((deg%7)+7)%7). Builds a 7-way probability vector -- baseline
+// mass 1.0 on the stock choice's degree-class, positive quirks ADD mass on
+// their target class, negative quirks MULTIPLY DOWN mass on the avoided class
+// -- then draws once from it. Consumes exactly one rng() call, and ONLY when
+// the sounding chord actually has a selected quirk (so t>0 with no matching
+// chord still adds no draws). Keeps the note's register: the chosen class is
+// realized at the octave nearest the original pitch. Never mutates input.
+function theoryBiasDegree(rng,deg,roman,tstate){
+  const targets=tstate.byChord[theoryNormRoman(roman)];
+  if(!targets||!targets.length) return deg;
+  const dc0=((deg%7)+7)%7, tb=tstate.blend;
+  const mass=[0,0,0,0,0,0,0]; mass[dc0]=1.0;
+  for(const t of targets){
+    if(t.sign>0) mass[t.dc]+=tb*THEORY_BIAS_GAIN*t.w;
+    else mass[t.dc]*=Math.max(0,1-tb*t.w);
+  }
+  let total=0; for(let i=0;i<7;i++) total+=mass[i];
+  if(total<=0){ return deg; }
+  const u=rng()*total; let acc=0,pick=dc0;
+  for(let i=0;i<7;i++){ acc+=mass[i]; if(u<=acc){pick=i;break;} }
+  if(pick===dc0) return deg;
+  let best=deg,bestErr=Infinity;
+  for(let k=-1;k<=1;k++){ const cand=7*(Math.round((deg-pick)/7)+k)+pick; const e=Math.abs(cand-deg); if(e<bestErr){bestErr=e;best=cand;} }
+  return best;
+}
+// Scale-degree-CLASS of an absolute melody pitch in the song's key, or -1 if
+// the pitch is not in `scale` (chromatic -- shouldn't occur for the diatonic
+// generator). Inverse of degToPitch()'s root+scale[idx] mapping.
+function theoryPitchDegClass(pitch,root,scale){
+  const pc=(((pitch-root)%12)+12)%12;
+  return scale.indexOf(pc);
+}
+// Conditional soft-target term (a conditional generalization of blendTargets):
+// over every melody note whose sounding chord carries a selected quirk, reward
+// alignment with positive quirks (note lands ON the target degree) and with
+// negative quirks (note AVOIDS the target degree), weighted by quirk strength.
+// Returns a [0,1] alignment fraction, or null when the candidate offers no
+// conditioned opportunities (no selected quirk's chord ever sounds) so the
+// caller can fall back to the pure composite. Never folded into analyze()'s
+// composite -- kept as a clearly separate readout/ranking term.
+function theoryScore(cand,tstate,scale){
+  let num=0,den=0;
+  for(const note of cand.melody){
+    const roman=theorySoundingRoman(cand.chords,note.start);
+    const targets=roman?tstate.byChord[roman]:null;
+    if(!targets||!targets.length) continue;
+    const dc=theoryPitchDegClass(note.pitch,cand.root,scale);
+    if(dc<0) continue;
+    for(const t of targets){
+      den+=t.w;
+      const hit=(dc===t.dc);
+      num+=t.w*(t.sign>0?(hit?1:0):(hit?0:1));
+    }
+  }
+  return den>0?num/den:null;
+}
+// Roman numeral sounding at absolute time `t` (normalized), from a candidate's
+// rendered chord events. Same events the melody is voiced against.
+function theorySoundingRoman(chords,t){
+  for(const c of chords){ if(c.start<=t && t<c.end) return theoryNormRoman(c.chord); }
+  return null;
+}
+
 function analyze(cand,cfg){
   const {metrics:mel,mono}=melodyMetrics(cand.melody);
   const beatLen=60/cand.tempo;
@@ -1056,6 +1202,11 @@ function generate(rng,cfg,tempo){
   // weight 0, this loop is byte-for-byte the original stock behavior
   // (pool.length?pick(rng,pool):fallback), completely unaffected.
   const harmonyBlendState=currentHarmonyBlend(cfg);
+  // Theory blend "t": null unless cfg.theoryBlend>0 AND a profile with at least
+  // one selected sd_over_chord quirk exists -- so at t=0 (or no import/profile)
+  // the degree-bias step below is skipped entirely, consuming no RNG (the
+  // byte-identical-to-stock guarantee). See currentTheoryState().
+  const theoryState=currentTheoryState(cfg);
   for(const role of Object.keys(cfg.loopPools)){
     const pool=cfg.loopPools[role].filter(l=>l.length);
     const stockLoop=pool.length?pick(rng,pool):["I","V","vi","IV"];
@@ -1115,7 +1266,19 @@ function generate(rng,cfg,tempo){
             const gapSec=(ph[i+1].beat-n.beat)*beatUnit;
             if(gapSec>0) dur=Math.min(dur,gapSec*0.9);
           }
-          melody.push({pitch:n.pitch!==undefined?n.pitch:degToPitch(root,scale,n.deg),start:t0+n.beat*beatUnit,
+          // Theory degree-bias: only for stock (non-quoted) notes -- a quoted
+          // note (n.pitch!==undefined) carries its own exact imported pitch and
+          // is left untouched. `deg` is computed WITHOUT mutating the shared
+          // phrase object (hooks/verses are reused across sections), and the
+          // sounding chord is read from THIS section's own loop at this note's
+          // absolute bar (r*2 + floor(beat/4)) -- the same loop the chords are
+          // rendered from -- so the bias is conditioned on the correct chord.
+          let deg=n.deg;
+          if(theoryState && n.pitch===undefined){
+            const romanHere=loop[(r*2+Math.floor(n.beat/4))%loop.length];
+            deg=theoryBiasDegree(rng,deg,romanHere,theoryState);
+          }
+          melody.push({pitch:n.pitch!==undefined?n.pitch:degToPitch(root,scale,deg),start:t0+n.beat*beatUnit,
                        dur,isHook:sec.role==="hook",section:sec.name,
                        beat:n.beat,vel:vels[i]});
         });
@@ -1138,6 +1301,13 @@ function search(cfg,seed,iters,familySize){
   const blendedTargets=riffFingerprint
     ? blendTargets(cfg.targets,riffFingerprint,PROJECT.dispersion,cfg.styleBlend) : null;
   const scoringCfg=blendedTargets ? {...cfg,targets:blendedTargets} : cfg;
+  // Theory blend "t": conditional soft-target scoring. null at t=0 / no
+  // profile / no selected sd_over_chord quirk (currentTheoryState()), so the
+  // ranking below is byte-identical to stock (rankComposite === res.composite,
+  // same double). When active, the family-ranking score becomes a t-weighted
+  // blend of the universal(/style-blended) composite and the theory alignment
+  // score -- a clearly separated term, never folded into analyze()'s composite.
+  const theoryState=currentTheoryState(cfg);
   const seedData=getSeedMotifs();
   const out=[];
   for(let f=0;f<familySize;f++){
@@ -1148,21 +1318,26 @@ function search(cfg,seed,iters,familySize){
       const tempo=cfg.tempoLo+Math.floor(rng()*Math.max(1,cfg.tempoHi-cfg.tempoLo+1));
       const cand=generate(rng,cfg,tempo);
       const res=analyze(cand,scoringCfg);
-      if(!best||res.composite>best.res.composite){best={cand,res,tries:i+1};}
+      let rankComposite=res.composite, tScore=null;
+      if(theoryState){
+        tScore=theoryScore(cand,theoryState,cfg.scale);
+        if(tScore!=null) rankComposite=(1-cfg.theoryBlend)*res.composite+cfg.theoryBlend*tScore;
+      }
+      if(!best||rankComposite>best.rankComposite){best={cand,res,tries:i+1,rankComposite,theoryScore:tScore};}
       if(res.composite>=0.999) break;
     }
     if(best){
-      // Dual readout: when blending, also score the same winning candidate
-      // against the pure universal targets so the cost of blending is
-      // always visible. Kinship (n-gram overlap with the seed riff's own
-      // top motifs) is a separate readout too -- never folded into
-      // best.res.composite, which is what family-ranking sorts on below.
-      if(blendedTargets) best.universalRes=analyze(best.cand,cfg);
+      // Dual readout: when blending (style OR theory), also score the same
+      // winning candidate against the pure universal targets so the cost of
+      // styling is always visible. Kinship (n-gram overlap with the seed
+      // riff's own top motifs) is a separate readout too -- never folded into
+      // best.res.composite / best.rankComposite.
+      if(blendedTargets||theoryState) best.universalRes=analyze(best.cand,cfg);
       best.kinship=(seedData&&seedData.motifs.length)?kinshipScore(best.cand,seedData.motifs):null;
       out.push(best);
     }
   }
-  out.sort((a,b)=>b.res.composite-a.res.composite);
+  out.sort((a,b)=>b.rankComposite-a.rankComposite);
   return out;
 }
 
@@ -1523,6 +1698,12 @@ function defaultConfig(){
     quote:0, // "q": 0..1, per-phrase probability of substituting a
              // transformed seed motif (from IMPORTED's melody) for the
              // stock buildPhrase() output. 0 = stock generation, unaffected.
+    theoryBlend:0, // "t": 0..1, how strongly the imported riff's THEORY quirk
+                   // profile (window.LAST_THEORY_PROFILE, the v9 sd-over-chord
+                   // quirks selected in the Theory panel) biases melody
+                   // degree-choice + candidate scoring. 0 = stock generation,
+                   // strictly no-op (theory branch consumes no RNG). See
+                   // currentTheoryState()/theoryBiasDegree()/theoryScore().
     tempoLo:99,tempoHi:122,
     roots:[60,62,64,65,67,69,61,63],
     scaleName:"major",scale:SCALES.major.slice(),
@@ -1750,7 +1931,8 @@ function renderAll(){renderPresets();renderTargets();renderWeights();renderPrior
   renderSections();renderMelody();renderScale();renderDrums();
   $("tempoLo").value=CFG.tempoLo;$("tempoHi").value=CFG.tempoHi;$("roots").value=CFG.roots.join(",");
   $("styleBlend").value=String(CFG.styleBlend);$("styleBlendVal").textContent=CFG.styleBlend.toFixed(2);
-  $("quoteAmt").value=String(CFG.quote);$("quoteAmtVal").textContent=CFG.quote.toFixed(2);}
+  $("quoteAmt").value=String(CFG.quote);$("quoteAmtVal").textContent=CFG.quote.toFixed(2);
+  $("theoryBlend").value=String(CFG.theoryBlend);$("theoryBlendVal").textContent=CFG.theoryBlend.toFixed(2);}
 renderAll();
 
 // "s" (style blend) and "q" (quote amount) knobs -- both default to 0 and
@@ -1758,6 +1940,10 @@ renderAll();
 // short-circuit gating that guarantees this).
 $("styleBlend").oninput=e=>{CFG.styleBlend=parseFloat(e.target.value)||0;$("styleBlendVal").textContent=CFG.styleBlend.toFixed(2);};
 $("quoteAmt").oninput=e=>{CFG.quote=parseFloat(e.target.value)||0;$("quoteAmtVal").textContent=CFG.quote.toFixed(2);};
+// "t" (theory blend) knob -- like s/q it defaults to 0 and is a strict no-op
+// at 0: currentTheoryState() returns null, so generate()/search() never enter
+// the theory branch and consume no RNG (byte-identical-to-stock guarantee).
+$("theoryBlend").oninput=e=>{CFG.theoryBlend=parseFloat(e.target.value)||0;$("theoryBlendVal").textContent=CFG.theoryBlend.toFixed(2);};
 
 /* ============================================================
    RESULTS RENDERING
@@ -1785,11 +1971,23 @@ function renderResults(){
   $("kinshipRow").textContent=(kinship!=null)
     ? "kinship to imported riff: "+(100*kinship).toFixed(0)+"% of its top motifs recur in this variant (readout only, not scored into the composite)"
     : "";
-  const universalRes=RESULTS[SELECTED].universalRes;
-  $("dualScoreRow").textContent=(CFG.styleBlend>0 && universalRes)
-    ? "composite vs blended targets (s="+CFG.styleBlend.toFixed(2)+"): "+(100*res.composite).toFixed(1)+
-      "%   ·   vs pure universal targets: "+(100*universalRes.composite).toFixed(1)+"%"
-    : "";
+  const sel=RESULTS[SELECTED];
+  const universalRes=sel.universalRes;
+  const dualParts=[];
+  if(CFG.styleBlend>0 && universalRes){
+    dualParts.push("composite vs blended targets (s="+CFG.styleBlend.toFixed(2)+"): "+(100*res.composite).toFixed(1)+
+      "%   ·   vs pure universal targets: "+(100*universalRes.composite).toFixed(1)+"%");
+  }
+  if(CFG.theoryBlend>0 && sel.theoryScore!=null){
+    // Show BOTH the theory-styled ranking composite AND the pure universal
+    // composite, so the cost of theory styling is always visible (same
+    // principle as the styleBlend dual readout above).
+    const uni=universalRes?universalRes.composite:res.composite;
+    dualParts.push("theory-styled composite (t="+CFG.theoryBlend.toFixed(2)+"): "+(100*sel.rankComposite).toFixed(1)+
+      "%   ·   vs pure universal composite: "+(100*uni).toFixed(1)+
+      "%   ·   sd-over-chord alignment: "+(100*sel.theoryScore).toFixed(0)+"%");
+  }
+  $("dualScoreRow").innerHTML=dualParts.join("<br>");
   const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
   for(const k of PROJECT.metric_order){
     if(res.scores[k]===undefined) continue;
@@ -2593,7 +2791,10 @@ function renderTheoryCard(){
   const card=$("theoryCard");
   const prof=window.LAST_THEORY_PROFILE;
   if(!prof || !prof.summary){ card.innerHTML=""; return; }
+  theoryInitSelection(prof); // default sd_over_chord .selected = significant
   const s=prof.summary, quirks=prof.quirks||[];
+  const nSdSel=quirks.filter(q=>q.kind==="sd_over_chord"&&q.selected).length;
+  const nSd=quirks.filter(q=>q.kind==="sd_over_chord").length;
   const DIMS=["melody_harmony","rhythm","schema"];
 
   // ---- summary block ----
@@ -2656,7 +2857,15 @@ function renderTheoryCard(){
       : "<span class='muted' title='below significance floor'>&middot;</span>";
     const struct=q.structuralOrSurface||"—";
     const structColor=struct==="structural"?"var(--ok)":(struct==="surface"?"var(--warn)":"var(--dim2)");
+    // "use" checkbox: only sd_over_chord quirks are wired into generation in
+    // this build (the "Bias degree choice when that chord sounds" mechanism);
+    // every other kind shows a muted dash whose tooltip names it as a deferred
+    // follow-up mechanism, so the panel stays honest about what "t" reproduces.
+    const useCell=q.kind==="sd_over_chord"
+      ? "<input type='checkbox' data-quirk-id='"+_theoryEsc(q.id)+"'"+(q.selected?" checked":"")+" title='Reinforce this sd-over-chord quirk when theory blend (t) > 0'>"
+      : "<span class='muted' title='deferred mechanism ("+_theoryEsc(q.generationMechanism||"n/a")+") — not wired into generation in this build'>&middot;</span>";
     return "<tr>"+
+      "<td style='padding:2px 6px 2px 0;text-align:center'>"+useCell+"</td>"+
       "<td class='mono muted' style='padding:2px 8px 2px 0;text-align:right'>"+q.rank+"</td>"+
       "<td style='padding:2px 6px'>"+_theoryDimChip(q.dimension)+"</td>"+
       "<td class='mono' style='padding:2px 8px'>"+_theoryEsc(q.name||q.cell||"")+"</td>"+
@@ -2684,7 +2893,12 @@ function renderTheoryCard(){
     "<button id='theoryShowAll' style='font-size:11px;padding:2px 9px;border-radius:5px;cursor:pointer'>"+toggleLabel+"</button>"+
     "<span class='muted' style='font-size:11.5px'>showing "+shown.length+" of "+filtered.length+"</span>"+
     "</div>"+
+    "<div class='muted' style='margin-top:6px;font-size:11.5px'>The <b>use</b> column feeds the <span class='mono'>theory blend (t)</span> knob: "+
+    "checked <span class='mono'>sd-over-chord</span> quirks bias melody degree-choice toward (+) or away from (−) that "+
+    "scale-degree when the chord sounds. "+nSdSel+" of "+nSd+" sd-over-chord quirks selected. "+
+    "Other quirk kinds are deferred mechanisms (not wired into generation in this build).</div>"+
     "<div style='overflow-x:auto'><table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
+    "<th class='muted' style='text-align:center;padding:2px 8px' title='reinforce via theory blend t'>use</th>"+
     "<th class='muted' style='text-align:right;padding:2px 8px'>#</th>"+
     "<th class='muted' style='text-align:left;padding:2px 8px'>dim</th>"+
     "<th class='muted' style='text-align:left;padding:2px 8px'>name</th>"+
@@ -2695,13 +2909,24 @@ function renderTheoryCard(){
     "<th class='muted' style='text-align:left;padding:2px 8px'>tag</th>"+
     "<th class='muted' style='text-align:left;padding:2px 8px'>generation mechanism</th>"+
     "</tr></thead><tbody>"+
-    (rows||"<tr><td colspan='9' class='muted' style='padding:8px'>No quirks match the current filter.</td></tr>")+
+    (rows||"<tr><td colspan='10' class='muted' style='padding:8px'>No quirks match the current filter.</td></tr>")+
     "</tbody></table></div>"+
     "</div>";
 
   $("theoryDimFilter").onchange=e=>{ _theoryDimFilter=e.target.value; renderTheoryCard(); };
   $("theorySigOnly").onchange=e=>{ _theorySigOnly=e.target.checked; renderTheoryCard(); };
   $("theoryShowAll").onclick=e=>{ e.preventDefault(); _theoryShowAll=!_theoryShowAll; renderTheoryCard(); };
+  // Per-quirk "use" checkboxes -- set the quirk's .selected flag (looked up by
+  // id on the profile object; display filters never mutate it). currentTheoryState()
+  // reads exactly this flag, so a re-generate picks up the new selection.
+  card.querySelectorAll("input[data-quirk-id]").forEach(cb=>{
+    cb.onchange=e=>{
+      const id=e.target.getAttribute("data-quirk-id");
+      const q=(prof.quirks||[]).find(x=>x.id===id);
+      if(q) q.selected=e.target.checked;
+      renderTheoryCard();
+    };
+  });
 }
 function handleImportFile(file){
   if(!file) return;

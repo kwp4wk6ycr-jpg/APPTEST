@@ -241,6 +241,29 @@ def load_schema_frames():
     }
 
 
+def load_rhythm_norms():
+    """Corpus rhythm norms (scripts/rhythm_analysis.py's rhythm_norms() over the
+    QC-passed sections). Unlike norm_model/schema_frames, rhythm_analysis has NO
+    on-disk cache (its own module docstring documents this: the norms are
+    computed from data/corpus_aligned.json at call time), so the T11 JS port
+    would have no corpus side to compare a riff's rhythm against. We compute the
+    norm summary HERE at build time and inject it, following the same
+    inject-a-corpus-model pattern as load_norm_model()/load_schema_frames()
+    above -- the faithful choice documented in the T11 handoff. rhythm_analysis
+    imports only the stdlib at module scope (its pretty_midi/riff_lift import is
+    deferred into main()), so importing it keeps build_app.py's no-heavy-deps
+    property intact. The payload is small (a 16-cell histogram, per-section
+    LHL/WNBD distributions of ~84 floats each, four template rates, and the
+    swing values) -- exactly what rhythm_analysis.rhythm_deviation() reads."""
+    corpus_path = os.path.join(REPO, "data", "corpus_aligned.json")
+    if not os.path.exists(corpus_path):
+        return None
+    sys.path.insert(0, SCRIPTS)
+    import rhythm_analysis
+    sections = rhythm_analysis.load_corpus_sections(corpus_path)
+    return rhythm_analysis.rhythm_norms(sections)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-install", action="store_true",
@@ -272,6 +295,7 @@ def main():
 
     norm_model = load_norm_model()
     schema_frames = load_schema_frames()
+    rhythm_norms = load_rhythm_norms()
     if norm_model is not None:
         lv = norm_model.get("levels", {})
         print(f"  [ok] norm_model.json: {len(lv)} backoff levels, "
@@ -283,6 +307,12 @@ def main():
               f"{schema_frames['nFramesTotal']} frames injected")
     else:
         print("  [skip] schema_frames.json not found (run schema_mine.py --build)")
+    if rhythm_norms is not None:
+        print(f"  [ok] rhythm_norms: computed from corpus_aligned.json "
+              f"({rhythm_norms['nSections']} QC sections, "
+              f"{rhythm_norms['histogram16']['nOnsets']} 4/4 onsets)")
+    else:
+        print("  [skip] rhythm_norms: corpus_aligned.json not found")
 
     # Metric display order = the default target set's own key order.
     metric_order = list(target_sets[DEFAULT_SET].keys())
@@ -319,6 +349,9 @@ def main():
         # rhythm, and schema dimensions.
         "norm_model": norm_model,
         "schema_frames": schema_frames,
+        # Corpus rhythm norms, computed at build time (rhythm_analysis has no
+        # on-disk cache) -- the corpus side of the T11 in-app rhythm deviation.
+        "rhythm_norms": rhythm_norms,
     }
 
     with open(TEMPLATE) as fh:

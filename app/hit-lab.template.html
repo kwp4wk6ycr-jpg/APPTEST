@@ -2570,6 +2570,10 @@ function handleImportFile(file){
       getSeedMotifs(); // populates .selected defaults before first render
       renderMotifCard();
       renderHarmonyBlend();
+      // T11: compute + stash the theory quirk profile (UI is T12; this just
+      // exposes the last profile on a global for testing/inspection).
+      try{ window.LAST_THEORY_PROFILE=window.analyzeRiffTheory(IMPORTED); }
+      catch(e){ window.LAST_THEORY_PROFILE=null; console.error("analyzeRiffTheory failed:",e); }
     }catch(err){
       IMPORTED=null;
       el.innerHTML="<span style='color:var(--bad)'>Import failed: "+err.message+"</span>";
@@ -2593,6 +2597,1076 @@ function handleImportFile(file){
     const f=e.dataTransfer.files && e.dataTransfer.files[0];
     if(f) handleImportFile(f);
   });
+})();
+
+/* ============================================================
+   T11 — THEORY-FIRST QUIRK PROFILE (JS port)
+   ------------------------------------------------------------
+   Faithful port of scripts/quirk_profile.py's analyze_riff() and every
+   Wave 1–3 layer it drives (riff_lift, nct_classify, norm_model,
+   rhythm_analysis, schema_mine, reduction), RESTRICTED to the three
+   dimensions whose corpus side is injected into PROJECT:
+   melody_harmony + rhythm + schema (the expectancy/PPM dimension is out of
+   scope — its 3.1 MB model is not injected). Reads PROJECT.norm_model,
+   PROJECT.schema_frames (top-400 corpus frames), PROJECT.rhythm_norms.
+
+   Numeric-parity target: quirk_profile.analyze_midi_file('data/track_v8.mid')
+   with expectancy quirks dropped and the remaining quirks re-ranked, run
+   against the SAME injected top-400 schema table (see the T11 parity notes).
+   Each JS function cites the Python function it mirrors.
+   ============================================================ */
+(function(){
+"use strict";
+const NORM=PROJECT.norm_model, SCHEMA_TABLE=PROJECT.schema_frames, RNORMS=PROJECT.rhythm_norms;
+
+// ---- shared numeric constants (norm_model.py) ----------------------------
+const Z_95=1.959964;                    // norm_model.Z_95 (0.975 normal quantile)
+const EFFECT_FLOOR_LOG_ODDS=Math.log(2.0); // norm_model.EFFECT_FLOOR_LOG_ODDS
+const HALDANE=0.5;                       // norm_model.HALDANE_ANSCOMBE_C
+const PC_NAMES=["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"]; // riff_lift.PC_NAMES
+
+// Python round(x, nd): round-half-to-even. Beat/dur/IOI values almost never
+// land exactly on a 6th-decimal .5, but half-even is used so any that do
+// match CPython bit-for-bit.
+function pyRound(x,nd){
+  if(x==null||!isFinite(x)) return x;
+  const neg=x<0, ax=Math.abs(x), m=Math.pow(10,nd);
+  const scaled=ax*m, fl=Math.floor(scaled), frac=scaled-fl;
+  let r;
+  if(Math.abs(frac-0.5)<1e-9) r=(fl%2===0)?fl:fl+1;
+  else r=Math.round(scaled);
+  const res=r/m;
+  return neg?-res:res;
+}
+function jsonRound(x){ return x==null?x:Math.round(x); }
+
+/* ==========================================================================
+   LAYER 0 — key detection (hitmetrics.detect_key: Krumhansl–Schmuckler over
+   duration-weighted pitch-class content of all non-drum notes). The Python
+   analyze_midi_file detects the key over the raw PrettyMIDI (melody + chord
+   tracks), so we weight melody notes by their duration and each chord-event
+   pitch by the event's duration.
+   ========================================================================== */
+const KS_MAJOR=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+const KS_MINOR=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+function _pearson(a,b){
+  const n=a.length; let ma=0,mb=0;
+  for(let i=0;i<n;i++){ma+=a[i];mb+=b[i];} ma/=n; mb/=n;
+  let num=0,da=0,db=0;
+  for(let i=0;i<n;i++){const x=a[i]-ma,y=b[i]-mb; num+=x*y; da+=x*x; db+=y*y;}
+  if(da===0||db===0) return -2;
+  return num/Math.sqrt(da*db);
+}
+function detectKeyJS(melody,chordEvents){
+  const pcd=new Array(12).fill(0);
+  for(const n of melody) pcd[((n.pitch%12)+12)%12]+=n.dur;
+  for(const c of (chordEvents||[])){
+    const w=Math.max(0,c.end-c.start);
+    for(const p of (c.pitches||[])) pcd[((p%12)+12)%12]+=w;
+  }
+  if(pcd.reduce((a,b)=>a+b,0)===0) return [0,"major"];
+  let best=[0,"major"], bestScore=-2;
+  for(let tonic=0;tonic<12;tonic++){
+    for(const [mode,prof] of [["major",KS_MAJOR],["minor",KS_MINOR]]){
+      // np.roll(prof, tonic): rolled[pc] = prof[(pc - tonic) % 12]
+      const rolled=new Array(12);
+      for(let pc=0;pc<12;pc++) rolled[pc]=prof[(((pc-tonic)%12)+12)%12];
+      const s=_pearson(pcd,rolled);
+      if(s>bestScore){bestScore=s; best=[tonic,mode];}
+    }
+  }
+  return best;
+}
+
+/* ==========================================================================
+   LAYER 1 — riff_lift.py: melody + chord events -> aligned records
+   ========================================================================== */
+const DEGREE_SPELLING={   // riff_lift.DEGREE_SPELLING
+  major:{0:[1,0],1:[1,1],2:[2,0],3:[3,-1],4:[3,0],5:[4,0],6:[4,1],7:[5,0],8:[6,-1],9:[6,0],10:[7,-1],11:[7,0]},
+  minor:{0:[1,0],1:[2,-1],2:[2,0],3:[3,0],4:[3,1],5:[4,0],6:[5,-1],7:[5,0],8:[6,0],9:[6,1],10:[7,0],11:[7,1]},
+};
+const FACTOR_SEMITONES={maj:[0,4,7],min:[0,3,7],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10]}; // riff_lift
+const QUALITY_CHORD_TYPE={maj:5,min:5,maj7:7,min7:7,dom7:7};
+// hitmetrics.TRIAD_TEMPLATES, built in the SAME insertion order (root outer,
+// then maj,min,maj7,min7,dom7) so identify_chord()'s first-max tie-break matches.
+const TRIAD_TEMPLATES=[];
+for(let r=0;r<12;r++){
+  TRIAD_TEMPLATES.push([[r,"maj"],[r,(r+4)%12,(r+7)%12]]);
+  TRIAD_TEMPLATES.push([[r,"min"],[r,(r+3)%12,(r+7)%12]]);
+  TRIAD_TEMPLATES.push([[r,"maj7"],[r,(r+4)%12,(r+7)%12,(r+11)%12]]);
+  TRIAD_TEMPLATES.push([[r,"min7"],[r,(r+3)%12,(r+7)%12,(r+10)%12]]);
+  TRIAD_TEMPLATES.push([[r,"dom7"],[r,(r+4)%12,(r+7)%12,(r+10)%12]]);
+}
+const _CT=PROJECT.chord_template_constants;
+const CHORD_MISMATCH=_CT.mismatch_penalty, CHORD_MISSING=_CT.missing_penalty, CHORD_PRESENCE=_CT.presence_fraction;
+function identifyChord(pitches){   // riff_lift.identify_chord
+  const pcw=new Array(12).fill(0);
+  for(const p of pitches) pcw[((p%12)+12)%12]+=1.0;
+  const sum=pcw.reduce((a,b)=>a+b,0);
+  if(sum===0) return null;
+  const floor=CHORD_PRESENCE*sum;
+  let nSound=0; for(let p=0;p<12;p++) if(pcw[p]>floor) nSound++;
+  const meanToneW=sum/Math.max(nSound,1);
+  let best=null,bestS=-1e18;
+  for(const [rq,tpl] of TRIAD_TEMPLATES){
+    const inT=new Array(12).fill(false); for(const p of tpl) inT[p]=true;
+    let explained=0,unexplained=0,missing=0;
+    for(let p=0;p<12;p++){ if(inT[p]) explained+=pcw[p]; else unexplained+=pcw[p]; }
+    for(const p of tpl) if(pcw[p]<=floor) missing++;
+    const s=explained-CHORD_MISMATCH*unexplained-CHORD_MISSING*meanToneW*missing;
+    if(s>bestS){bestS=s; best=rq;}
+  }
+  return best; // [root_pc, quality]
+}
+function chordInversion(rootPc,quality,bassPitch){ // riff_lift.chord_inversion
+  const rel=(((bassPitch-rootPc)%12)+12)%12;
+  const f=FACTOR_SEMITONES[quality]; const i=f.indexOf(rel);
+  return i>=0?i:0;
+}
+const BAR_INDEX_EPS=1e-6; // riff_lift.BAR_INDEX_EPS
+function liftRiff(melody,chordEvents,tempoBpm,meter,key){
+  const toBeats=t=>t*tempoBpm/60.0;
+  const [tonicPc,mode]=key;
+  const beatsPerBar=meter[0]*4.0/meter[1];
+  // _prepare_chords: sort by start; end-clip to next event start (matches
+  // riff_lift.chord_events_from_track's clip so containment joins are
+  // unambiguous — the app's chordEventsFromTrack keeps un-clipped ends).
+  const src=(chordEvents||[]).slice().sort((a,b)=>a.start-b.start);
+  const chords=[];
+  for(let i=0;i<src.length;i++){
+    const ev=src[i];
+    if(!(ev.pitches&&ev.pitches.length)) continue;
+    const ident=identifyChord(ev.pitches);
+    if(!ident) continue;
+    const [rootPc,quality]=ident;
+    const inv=chordInversion(rootPc,quality,Math.min.apply(null,ev.pitches));
+    let end=ev.end; if(i+1<src.length) end=Math.min(end,src[i+1].start);
+    const [rootSd,rootInfl]=DEGREE_SPELLING[mode][(((rootPc-tonicPc)%12)+12)%12];
+    chords.push({start:ev.start,end,chordRootSd:rootSd,chordRootInflection:rootInfl,
+      chordQuality:quality,chordType:QUALITY_CHORD_TYPE[quality],chordInversion:inv});
+  }
+  const notes=melody.slice().sort((a,b)=>(a.start-b.start)||(a.pitch-b.pitch));
+  const records=[];
+  for(const n of notes){
+    const onset=n.start, pitch=n.pitch;
+    const b=pyRound(toBeats(onset),6), bEnd=pyRound(toBeats(onset+n.dur),6);
+    const bar=Math.floor((b+BAR_INDEX_EPS)/beatsPerBar);
+    const beatInBar=Math.max(b-bar*beatsPerBar,0.0);
+    const [sd,inflection]=DEGREE_SPELLING[mode][(((pitch-tonicPc)%12)+12)%12];
+    const rec={sd,inflection,pc:((pitch%12)+12)%12,octave:Math.floor(pitch/12)-1,
+      bar,beatInBar:pyRound(beatInBar,6),durBeats:pyRound(bEnd-b,6),isRest:false,
+      chordRootSd:null,chordType:null,chordInversion:null,chordBorrowed:null,chordApplied:null,
+      chordRootInflection:null,chordQuality:null,intervalAboveChordRoot:null,
+      isChordTone:null,chordFactor:null};
+    for(const ch of chords){
+      if(ch.start<=onset && onset<ch.end){
+        rec.chordRootSd=ch.chordRootSd; rec.chordRootInflection=ch.chordRootInflection;
+        rec.chordQuality=ch.chordQuality; rec.chordType=ch.chordType;
+        rec.chordInversion=ch.chordInversion;
+        rec.intervalAboveChordRoot=(((sd-ch.chordRootSd)%7)+7)%7;
+        break;
+      }
+    }
+    records.push(rec);
+  }
+  return records;
+}
+
+/* ==========================================================================
+   LAYER 2 — nct_classify.py
+   ========================================================================== */
+const SCALE_OFFSETS={ // nct_classify.SCALE_OFFSETS
+  major:[0,2,4,5,7,9,11], ionian:[0,2,4,5,7,9,11], minor:[0,2,3,5,7,8,10],
+  aeolian:[0,2,3,5,7,8,10], dorian:[0,2,3,5,7,9,10], phrygian:[0,1,3,5,7,8,10],
+  lydian:[0,2,4,6,7,9,11], mixolydian:[0,2,4,5,7,9,10], locrian:[0,1,3,5,6,8,10],
+  harmonicminor:[0,2,3,5,7,8,11], melodicminor:[0,2,3,5,7,9,11], phrygiandominant:[0,1,4,5,7,8,10],
+};
+const CHORD_TONE_COUNT={5:3,7:4,9:5,11:6,13:7}; // nct_classify.CHORD_TONE_COUNT
+const FACTOR_NAMES=["root","3rd","5th","7th","9th","11th","13th"];
+const STEP_MAX_SEMITONES=2, PHRASE_GAP_BEATS=1.0, BEAT_EPS=1e-6;
+const ACCENT_DOWNBEAT=2, ACCENT_STRONG=1, ACCENT_OFFBEAT=0;
+const RESOLVED_NCT_TYPES=new Set(["passing","neighbor","appoggiatura","escape","anticipation","suspension","retardation","pedal"]);
+function _scaleOffsetsFor(name){
+  const key=(name||"major").trim().replace(/ /g,"").replace(/_/g,"").toLowerCase();
+  return SCALE_OFFSETS[key]||SCALE_OFFSETS.major;
+}
+function _degreeSemitones(degIdx,scale){ // nct_classify._degree_semitones
+  const offs=_scaleOffsetsFor(scale);
+  const oct=Math.floor(degIdx/7), idx=degIdx-7*oct;
+  return offs[idx]+12*oct;
+}
+function _parseRootSd(rootSd){ // nct_classify._parse_root_sd (int path only for riff)
+  if(typeof rootSd==="number") return [rootSd-1,0];
+  const s=String(rootSd).trim(); let acc=0,i=0;
+  while(i<s.length&&(s[i]==="#"||s[i]==="b")){acc+=s[i]==="#"?1:-1;i++;}
+  return [parseInt(s.slice(i),10)-1,acc];
+}
+function notePitch(rec,scale){ // nct_classify.note_pitch
+  return _degreeSemitones(parseInt(rec.sd,10)-1,scale)+(parseInt(rec.inflection,10)||0)+12*(parseInt(rec.octave,10)||0);
+}
+function chordPcFactors(rec,scale){ // nct_classify.chord_pc_factors
+  const rootSd=rec.chordRootSd;
+  if(rootSd==null) return null;
+  let chordScale=scale;
+  const borrowed=rec.chordBorrowed;
+  if(borrowed){
+    const cand=String(borrowed).trim().replace(/ /g,"").replace(/_/g,"").toLowerCase();
+    if(SCALE_OFFSETS[cand]) chordScale=cand;
+  }
+  const [rootIdx,rootAcc]=_parseRootSd(rootSd);
+  const nTones=CHORD_TONE_COUNT[rec.chordType||5]||3;
+  const out=[];
+  for(let k=0;k<nTones;k++){
+    const semi=_degreeSemitones(rootIdx+2*k,chordScale)+rootAcc;
+    out.push([((semi%12)+12)%12,FACTOR_NAMES[k]]);
+  }
+  return out;
+}
+function accentRank(beatInBar){ // nct_classify.accent_rank
+  const b=Number(beatInBar);
+  if(Math.abs(b)<BEAT_EPS) return ACCENT_DOWNBEAT;
+  if(Math.abs(b-Math.round(b))<BEAT_EPS) return ACCENT_STRONG;
+  return ACCENT_OFFBEAT;
+}
+function accentName(beatInBar){
+  const r=accentRank(beatInBar);
+  return r===ACCENT_DOWNBEAT?"downbeat":r===ACCENT_STRONG?"strong":"offbeat";
+}
+const _isStep=iv=>0<Math.abs(iv)&&Math.abs(iv)<=STEP_MAX_SEMITONES;
+const _isLeap=iv=>Math.abs(iv)>STEP_MAX_SEMITONES;
+function _chordId(rec){ return rec.chordRootSd+"|"+rec.chordType+"|"+rec.chordBorrowed; }
+function _memberFactor(pitch,pcf){
+  if(pcf==null) return null;
+  const pc=((pitch%12)+12)%12;
+  for(const [cpc,name] of pcf) if(cpc===pc) return name;
+  return null;
+}
+function classify(records,meter,scale,phraseGapBeats){ // nct_classify.classify
+  if(phraseGapBeats==null) phraseGapBeats=PHRASE_GAP_BEATS;
+  const beatsPerBar=Number(meter[0]);
+  const out=records.map(r=>Object.assign({},r));
+  const onset=r=>Number(r.bar)*beatsPerBar+Number(r.beatInBar);
+  const order=out.map((_,i)=>i).sort((a,b)=>onset(out[a])-onset(out[b]));
+  const sounded=order.filter(i=>!out[i].isRest);
+  for(const i of order){ if(out[i].isRest){out[i].isChordTone=null;out[i].chordFactor=null;out[i].nctType=null;} }
+  const info={};
+  for(const i of sounded){
+    const r=out[i];
+    info[i]={pitch:notePitch(r,scale),pcf:chordPcFactors(r,scale),onset:onset(r),end:onset(r)+Number(r.durBeats)};
+  }
+  const restOnsets=order.filter(i=>out[i].isRest).map(i=>onset(out[i]));
+  const phrases=[]; let cur=[];
+  for(const i of sounded){
+    if(cur.length){
+      const prevI=cur[cur.length-1];
+      const gap=info[i].onset-info[prevI].end;
+      const restBetween=restOnsets.some(ro=>info[prevI].end-BEAT_EPS<=ro && ro<info[i].onset+BEAT_EPS);
+      if(gap>=phraseGapBeats-BEAT_EPS || restBetween){ phrases.push(cur); cur=[]; }
+    }
+    cur.push(i);
+  }
+  if(cur.length) phrases.push(cur);
+  for(const phrase of phrases){
+    for(let k=0;k<phrase.length;k++){
+      const i=phrase[k], r=out[i], d=info[i], pcf=d.pcf;
+      if(pcf==null){ r.isChordTone=null; r.chordFactor=null; r.nctType="nochord"; continue; }
+      const factor=_memberFactor(d.pitch,pcf);
+      if(factor!=null){ r.isChordTone=true; r.chordFactor=factor; r.nctType=null; continue; }
+      r.isChordTone=false; r.chordFactor=null;
+      const prevI=k>0?phrase[k-1]:null;
+      const nextI=k+1<phrase.length?phrase[k+1]:null;
+      const p=prevI!=null?(d.pitch-info[prevI].pitch):null;
+      const rv=nextI!=null?(info[nextI].pitch-d.pitch):null;
+      const prevWasCtOther=(prevI!=null && _chordId(out[prevI])!==_chordId(r)
+        && info[prevI].pcf!=null && _memberFactor(info[prevI].pitch,info[prevI].pcf)!=null);
+      const nextChordDiffers=(nextI!=null && _chordId(out[nextI])!==_chordId(r) && info[nextI].pcf!=null);
+      if(p===0 && prevWasCtOther && rv!=null && _isStep(rv)){ r.nctType=rv<0?"suspension":"retardation"; continue; }
+      if(p===0 && rv===0 && prevWasCtOther && nextI!=null && info[nextI].pcf!=null
+         && _memberFactor(info[nextI].pitch,info[nextI].pcf)!=null){ r.nctType="pedal"; continue; }
+      if(p!=null && rv!=null){
+        if(_isStep(p)&&_isStep(rv)&&(p*rv>0)){ r.nctType="passing"; continue; }
+        if(_isStep(p)&&_isStep(rv)&&(p*rv<0)){ r.nctType="neighbor"; continue; }
+        if(_isLeap(p)&&_isStep(rv)){ r.nctType="appoggiatura"; continue; }
+        if(_isStep(p)&&_isLeap(rv)&&(p*rv<0)){ r.nctType="escape"; continue; }
+      }
+      if(p===null && rv!=null && _isStep(rv) && nextI!=null
+         && accentRank(r.beatInBar)>accentRank(out[nextI].beatInBar)){ r.nctType="appoggiatura"; continue; }
+      if(nextChordDiffers && _memberFactor(d.pitch,info[nextI].pcf)!=null){ r.nctType="anticipation"; continue; }
+      r.nctType="unresolved";
+    }
+  }
+  return out;
+}
+function treatmentProfile(records){ // nct_classify.treatment_profile
+  let ct=0,nct=0,nochord=0,resolved=0;
+  const hist={}, byPos={downbeat:0,strong:0,offbeat:0};
+  for(const r of records){
+    if(r.isRest) continue;
+    if(r.nctType==="nochord"){ nochord++; continue; }
+    if(r.isChordTone===true) ct++;
+    else if(r.isChordTone===false){
+      nct++; const t=r.nctType; hist[t]=(hist[t]||0)+1;
+      byPos[accentName(r.beatInBar)]++;
+      if(RESOLVED_NCT_TYPES.has(t)) resolved++;
+    }
+  }
+  const denom=ct+nct;
+  return {chordToneRate:denom?ct/denom:null,nctTypeHistogram:hist,nctByMetricalPosition:byPos,
+    resolutionRate:nct?resolved/nct:null,nNotes:denom,nChordTones:ct,nNCTs:nct,nNoChord:nochord};
+}
+
+/* ==========================================================================
+   LAYER 3 — norm_model.py (deviation engine, reads PROJECT.norm_model)
+   ========================================================================== */
+const ROMAN=["I","II","III","IV","V","VI","VII"];
+const MAJ_THIRD=4, MIN_THIRD=3;
+const _LIFT_QUALITY_THIRD={maj:"maj",maj7:"maj",dom7:"maj",min:"min",min7:"min"};
+function sdLabel(sd,inflection){ // norm_model.sd_label
+  const infl=parseInt(inflection,10)||0;
+  return (infl>0?"#":"b").repeat(Math.abs(infl))+String(parseInt(sd,10));
+}
+function modeFamily(scale){ // norm_model.mode_family
+  const pcf=chordPcFactors({chordRootSd:1,chordType:5,chordBorrowed:null},scale||"major");
+  const third=(((pcf[1][0]-pcf[0][0])%12)+12)%12;
+  return third===MAJ_THIRD?"major":"minor";
+}
+function _stackInfo(rootSd,borrowed,scale){ // norm_model._stack_info
+  const pcf=chordPcFactors({chordRootSd:rootSd,chordType:5,chordBorrowed:borrowed},scale);
+  return [pcf[0][0],(((pcf[1][0]-pcf[0][0])%12)+12)%12];
+}
+function _inferLiftBorrowed(rec,familyScale){ // norm_model._infer_lift_borrowed
+  const root=rec.chordRootSd, rootInfl=rec.chordRootInflection||0;
+  const wantThird=(_LIFT_QUALITY_THIRD[rec.chordQuality]==="maj")?MAJ_THIRD:MIN_THIRD;
+  const plainPc=_stackInfo(root,null,familyScale)[0];
+  const expectedRootPc=(((plainPc+rootInfl)%12)+12)%12;
+  const parallel=familyScale==="major"?"minor":"major";
+  for(const cand of [null,parallel]){
+    const [pc,third]=_stackInfo(root,cand,familyScale);
+    if(pc===expectedRootPc && third===wantThird) return cand;
+  }
+  return null;
+}
+function recordContext(rec,scale){ // norm_model.record_context
+  const root=rec.chordRootSd;
+  if(root==null) return null;
+  const family=modeFamily(scale);
+  const ctype=rec.chordType||5;
+  let borrowed,quality;
+  if(rec.chordQuality!=null){
+    borrowed=_inferLiftBorrowed(rec,family);
+    quality=_LIFT_QUALITY_THIRD[rec.chordQuality]||"min";
+  }else{
+    borrowed=rec.chordBorrowed;
+    const third=_stackInfo(root,borrowed,scale)[1];
+    quality=third===MAJ_THIRD?"maj":"min";
+  }
+  return {family,rootSd:parseInt(root,10),chordType:parseInt(ctype,10),borrowed,quality};
+}
+function ctxKeys(ctx){ // norm_model.ctx_keys
+  const full=ctx.family+"|"+ctx.rootSd+"|"+ctx.chordType+"|"+(ctx.borrowed||"-");
+  const rq=ctx.family+"|"+ctx.rootSd+"|"+ctx.quality;
+  return [full,rq];
+}
+function chordLabel(ctx){ // norm_model.chord_label
+  const family=ctx.family;
+  let numeral=ROMAN[ctx.rootSd-1];
+  const plainPc=_stackInfo(ctx.rootSd,null,family)[0];
+  const realPc=_stackInfo(ctx.rootSd,ctx.borrowed,family)[0];
+  const diff=(((realPc-plainPc)%12)+12)%12;
+  const prefix=diff===11?"b":diff===1?"#":"";
+  if(ctx.quality==="min") numeral=numeral.toLowerCase();
+  const suffix=ctx.chordType!==5?String(ctx.chordType):"";
+  return prefix+numeral+suffix;
+}
+function logOdds2x2(a,n1,c,n2){ // norm_model.log_odds_2x2
+  const h=HALDANE, b=n1-a, d=n2-c;
+  const lor=Math.log(((a+h)*(d+h))/((b+h)*(c+h)));
+  const se=Math.sqrt(1/(a+h)+1/(b+h)+1/(c+h)+1/(d+h));
+  return [lor,se];
+}
+function _entry(kind,cell,a,n1,c,n2,level){ // norm_model._entry
+  const [lor,se]=logOdds2x2(a,n1,c,n2);
+  if((a===0&&lor>0)||(c===0&&lor<0)) return null;
+  const lo=lor-Z_95*se, hi=lor+Z_95*se;
+  return {kind,cell,riffCount:a,riffN:n1,corpusCount:c,corpusN:n2,corpusLevel:level,
+    logOdds:lor,se,ci95:[lo,hi],rankScore:Math.abs(lor)/se,
+    significant:(Math.abs(lor)>EFFECT_FLOOR_LOG_ODDS && (lo>0||hi<0))};
+}
+function _corpusNodeFor(ctx){ // norm_model._corpus_node_for
+  const [fullKey,rqKey]=ctxKeys(ctx);
+  const full=NORM.levels.full[fullKey];
+  if(full&&full.n>0) return [full,"full"];
+  const rq=NORM.levels.rootQuality[rqKey];
+  if(rq&&rq.n>0) return [rq,"rootQuality"];
+  return [NORM.levels.global,"global"];
+}
+const POSITIONS=["downbeat","strong","offbeat"];
+function deviationProfile(riffRecords,scale){ // norm_model.deviation_profile
+  const entries=[];
+  const sounded=riffRecords.filter(r=>!r.isRest);
+  // kind 1: sd_over_chord
+  const groups={};
+  for(const r of sounded){
+    const ctx=recordContext(r,scale);
+    if(ctx==null) continue;
+    const fullKey=ctxKeys(ctx)[0];
+    let g=groups[fullKey]; if(!g){g={ctx,n:0,counts:{}}; groups[fullKey]=g;}
+    g.n++; const label=sdLabel(r.sd,r.inflection||0); g.counts[label]=(g.counts[label]||0)+1;
+  }
+  const sigSdByLabel={};
+  for(const key of Object.keys(groups)){
+    const g=groups[key];
+    const [node,level]=_corpusNodeFor(g.ctx);
+    const cname=chordLabel(g.ctx);
+    const labels=Array.from(new Set(Object.keys(g.counts).concat(Object.keys(node.counts)))).sort();
+    for(const label of labels){
+      const a=g.counts[label]||0, c=node.counts[label]||0;
+      if(a===0&&c===0) continue;
+      const e=_entry("sd_over_chord",label+" over "+cname,a,g.n,c,node.n,level);
+      if(e==null) continue;
+      entries.push(e);
+      if(e.significant) sigSdByLabel[label]=(sigSdByLabel[label]||0)+a;
+    }
+  }
+  // kind 2: modal_inflection
+  const riffN=sounded.length;
+  const riffInfl={};
+  for(const r of sounded){
+    const infl=parseInt(r.inflection,10)||0;
+    if(infl!==0){ const label=sdLabel(r.sd,infl); riffInfl[label]=(riffInfl[label]||0)+1; }
+  }
+  const overall=NORM.modal.overall;
+  const modalEntries=[];
+  if(riffN>0 && overall.n>0){
+    const labels=Array.from(new Set(Object.keys(riffInfl).concat(Object.keys(overall.counts)))).sort();
+    for(const label of labels){
+      const a=riffInfl[label]||0, c=overall.counts[label]||0;
+      if(a===0&&c===0) continue;
+      const e=_entry("modal_inflection",label+" usage",a,riffN,c,overall.n,"overall");
+      if(e!=null) modalEntries.push(e);
+    }
+  }
+  for(const e of modalEntries){
+    const label=e.cell.split(" ")[0];
+    const covered=sigSdByLabel[label]||0;
+    if(covered>0 && covered>=e.riffCount) continue;
+    entries.push(e);
+  }
+  // kind 3: nct_treatment
+  const prof=treatmentProfile(riffRecords);
+  const corp=NORM.treatment;
+  if(prof.nNotes>0 && corp.nNotes>0){
+    entries.push(_entry("nct_treatment","chord-tone rate",prof.nChordTones,prof.nNotes,corp.nChordTones,corp.nNotes,"treatment"));
+  }
+  if(prof.nNCTs>0 && corp.nNCTs>0){
+    const types=Array.from(new Set(Object.keys(prof.nctTypeHistogram).concat(Object.keys(corp.nctTypeHistogram)))).sort();
+    for(const t of types){
+      const a=prof.nctTypeHistogram[t]||0, c=corp.nctTypeHistogram[t]||0;
+      if(a===0&&c===0) continue;
+      entries.push(_entry("nct_treatment","NCT type: "+t,a,prof.nNCTs,c,corp.nNCTs,"treatment"));
+    }
+    let riffResolved=0; RESOLVED_NCT_TYPES.forEach(t=>{riffResolved+=prof.nctTypeHistogram[t]||0;});
+    entries.push(_entry("nct_treatment","NCT resolution rate",riffResolved,prof.nNCTs,corp.nResolved,corp.nNCTs,"treatment"));
+    for(const posname of POSITIONS){
+      const a=prof.nctByMetricalPosition[posname]||0, c=corp.nctByMetricalPosition[posname]||0;
+      if(a===0&&c===0) continue;
+      entries.push(_entry("nct_treatment","NCT on "+posname,a,prof.nNCTs,c,corp.nNCTs,"treatment"));
+    }
+  }
+  entries.sort((x,y)=>y.rankScore-x.rankScore);
+  return entries;
+}
+
+/* ==========================================================================
+   LAYER 4 — reduction.py (structural weight, skeleton/surface, tag_quirks)
+   ========================================================================== */
+const W_METER=0.35,W_CHORD=0.35,W_DUR=0.20,W_PHRASE=0.10;
+const FACTOR_STRUCTURAL_RANK={root:3,"5th":3,"3rd":2,"7th":2,"9th":1,"11th":1,"13th":1};
+const MAX_CHORD_RANK=3, DUR_CAP_BEATS=4.0, REDUCTION_FRACTION=0.5;
+function _segmentPhrases(records,meter,phraseGapBeats){ // reduction._segment_phrases
+  const beatsPerBar=Number(meter[0]);
+  const onset=r=>Number(r.bar)*beatsPerBar+Number(r.beatInBar);
+  const order=records.map((_,i)=>i).sort((a,b)=>onset(records[a])-onset(records[b]));
+  const sounded=order.filter(i=>!records[i].isRest);
+  const restOnsets=order.filter(i=>records[i].isRest).map(i=>onset(records[i]));
+  const ends={}; for(const i of sounded) ends[i]=onset(records[i])+Number(records[i].durBeats);
+  const phrases=[]; let cur=[];
+  for(const i of sounded){
+    if(cur.length){
+      const prev=cur[cur.length-1];
+      const gap=onset(records[i])-ends[prev];
+      const restBetween=restOnsets.some(ro=>ends[prev]-1e-6<=ro && ro<onset(records[i])+1e-6);
+      if(gap>=phraseGapBeats-1e-6 || restBetween){ phrases.push(cur); cur=[]; }
+    }
+    cur.push(i);
+  }
+  if(cur.length) phrases.push(cur);
+  return [phrases,onset];
+}
+function structuralWeight(records,meter,scale){ // reduction.structural_weight
+  const classified=classify(records,meter,scale,PHRASE_GAP_BEATS);
+  const [phrases]=_segmentPhrases(classified,meter,PHRASE_GAP_BEATS);
+  const boundary={};
+  for(const phrase of phrases){
+    if(phrase.length===1) boundary[phrase[0]]="both";
+    else{ boundary[phrase[0]]="initial"; boundary[phrase[phrase.length-1]]="final";
+      for(let j=1;j<phrase.length-1;j++) boundary[phrase[j]]="internal"; }
+  }
+  const out=[];
+  for(let idx=0;idx<classified.length;idx++){
+    const r=Object.assign({},classified[idx]);
+    if(r.isRest){ r.structuralWeight=0.0; out.push(r); continue; }
+    const arank=accentRank(r.beatInBar), normMeter=arank/2.0;
+    let crank;
+    if(r.isChordTone===true) crank=FACTOR_STRUCTURAL_RANK[r.chordFactor]||0;
+    else crank=0;
+    const normChord=crank/MAX_CHORD_RANK;
+    const normDur=Math.min(Number(r.durBeats),DUR_CAP_BEATS)/DUR_CAP_BEATS;
+    const pb=boundary[idx]||"internal";
+    const phraseBonus=(pb==="initial"||pb==="final"||pb==="both")?1.0:0.0;
+    r.structuralWeight=W_METER*normMeter+W_CHORD*normChord+W_DUR*normDur+W_PHRASE*phraseBonus;
+    r.phraseBoundary=pb;
+    out.push(r);
+  }
+  return out;
+}
+function reduceRecords(records,meter,scale,fraction){ // reduction.reduce
+  if(fraction==null) fraction=REDUCTION_FRACTION;
+  const weighted=structuralWeight(records,meter,scale);
+  const [phrases,onset]=_segmentPhrases(weighted,meter,PHRASE_GAP_BEATS);
+  const isSkel=new Array(weighted.length).fill(false);
+  for(const phrase of phrases){
+    const keep=Math.max(1,Math.ceil(fraction*phrase.length));
+    const ranked=phrase.slice().sort((a,b)=>
+      (weighted[b].structuralWeight-weighted[a].structuralWeight) || (onset(weighted[a])-onset(weighted[b])));
+    for(const i of ranked.slice(0,keep)) isSkel[i]=true;
+  }
+  return {weighted,isSkeleton:isSkel,fraction,nPhrases:phrases.length};
+}
+// tag_quirks evidence matchers
+function _sdLabelOf(r){ return sdLabel(r.sd,r.inflection||0); }
+function _evidenceSdOverChord(cell,sounded,scale){
+  const idx=cell.indexOf(" over ");
+  const label=cell.slice(0,idx), cname=cell.slice(idx+6).trim();
+  const out=[];
+  for(const [i,r] of sounded){
+    if(_sdLabelOf(r)!==label) continue;
+    const ctx=recordContext(r,scale);
+    if(ctx!=null && chordLabel(ctx)===cname) out.push(i);
+  }
+  return out;
+}
+function _evidenceModal(cell,sounded){
+  const label=cell.split(" ")[0];
+  return sounded.filter(([i,r])=>_sdLabelOf(r)===label).map(([i])=>i);
+}
+function _evidenceNct(cell,sounded){
+  if(cell==="chord-tone rate") return sounded.filter(([i,r])=>r.isChordTone===true).map(([i])=>i);
+  if(cell==="NCT resolution rate") return sounded.filter(([i,r])=>r.isChordTone===false && r.nctType!=null && r.nctType!=="nochord").map(([i])=>i);
+  if(cell.indexOf("NCT type: ")===0){ const t=cell.slice(10); return sounded.filter(([i,r])=>r.nctType===t).map(([i])=>i); }
+  if(cell.indexOf("NCT on ")===0){ const pos=cell.slice(7);
+    return sounded.filter(([i,r])=>r.isChordTone===false && r.nctType!=null && r.nctType!=="nochord" && accentName(r.beatInBar)===pos).map(([i])=>i); }
+  return null;
+}
+function _frameWindowsWithIndex(records,meter){ // reduction._frame_windows_with_index
+  const beatsPerBar=Number(meter[0]);
+  const chains=_prepareStream(records,beatsPerBar,PHRASE_GAP_BEATS); // view chains
+  const onsetOf=r=>Number(r.bar)*beatsPerBar+Number(r.beatInBar);
+  const ordered=records.map((_,i)=>i).sort((a,b)=>onsetOf(records[a])-onsetOf(records[b]));
+  const restOnsets=ordered.filter(i=>records[i].isRest).map(i=>onsetOf(records[i]));
+  const idxChains=[]; let cur=[]; let prevEnd=null;
+  for(const i of ordered){
+    const r=records[i]; if(r.isRest) continue;
+    const onset=onsetOf(r), end=onset+Number(r.durBeats);
+    if(cur.length){
+      const gap=onset-prevEnd, ioi=onset-onsetOf(records[cur[cur.length-1]]);
+      const restBetween=restOnsets.some(ro=>prevEnd-BEAT_EPS<=ro && ro<onset+BEAT_EPS);
+      if(restBetween || gap>=PHRASE_GAP_BEATS-BEAT_EPS || ioi<=BEAT_EPS){ idxChains.push(cur); cur=[]; }
+    }
+    cur.push(i); prevEnd=end;
+  }
+  if(cur.length) idxChains.push(cur);
+  const windows=[];
+  for(let ci=0;ci<chains.length;ci++){
+    const chain=chains[ci], idxChain=idxChains[ci];
+    for(let n=MIN_FRAME_LEN;n<=MAX_FRAME_LEN;n++){
+      for(let i=0;i+n<=chain.length;i++){
+        windows.push([keyFromViews(chain.slice(i,i+n)),idxChain.slice(i,i+n)]);
+      }
+    }
+  }
+  return windows;
+}
+function _evidenceFrame(key,records,meter){
+  const out=new Set();
+  for(const [k,idxs] of _frameWindowsWithIndex(records,meter)) if(k===key) idxs.forEach(x=>out.add(x));
+  return Array.from(out).sort((a,b)=>a-b);
+}
+function tagQuirks(quirks,records,reduction,scale,meter){ // reduction.tag_quirks
+  const classified=classify(records,meter,scale,PHRASE_GAP_BEATS);
+  const isSkel=reduction.isSkeleton;
+  const sounded=[]; for(let i=0;i<classified.length;i++) if(!classified[i].isRest) sounded.push([i,classified[i]]);
+  const out=[];
+  for(const q of quirks){
+    const q2=Object.assign({},q);
+    let evidence=null, note=null;
+    if("key" in q) evidence=_evidenceFrame(q.key,records,meter);
+    else if("cell" in q){
+      const kind=q.kind, cell=q.cell;
+      if(kind==="sd_over_chord") evidence=_evidenceSdOverChord(cell,sounded,scale);
+      else if(kind==="modal_inflection") evidence=_evidenceModal(cell,sounded);
+      else if(kind==="nct_treatment") evidence=_evidenceNct(cell,sounded);
+      else note="unrecognized kind "+kind;
+    } else note="quirk has neither 'cell' nor 'key'";
+    if(evidence==null){ q2.structuralTag="unmatched"; q2.evidenceCount=0; }
+    else if(evidence.length===0){ q2.structuralTag="unmatched"; q2.evidenceCount=0; }
+    else{ q2.evidenceCount=evidence.length; q2.structuralTag=evidence.some(i=>isSkel[i])?"structural":"surface"; }
+    out.push(q2);
+  }
+  return out;
+}
+
+/* ==========================================================================
+   LAYER 5 — schema_mine.py (frame keying, reads PROJECT.schema_frames)
+   ========================================================================== */
+const MIN_FRAME_LEN=SCHEMA_TABLE.params.minLen, MAX_FRAME_LEN=SCHEMA_TABLE.params.maxLen;
+const IOI_GRID_PER_BEAT=SCHEMA_TABLE.params.ioiGridPerBeat;
+const RATIO_DECIMALS=3, SALIENCE_LENGTH_EXPONENT=SCHEMA_TABLE.params.salienceLengthExponent;
+const AVOIDANCE_MIN_EXPECTED=3.0;
+const MET_ABBREV={downbeat:"d",strong:"s",offbeat:"o"};
+function _quantizeIoi(ioi){ return Math.round(ioi*IOI_GRID_PER_BEAT)/IOI_GRID_PER_BEAT; }
+function _quantizeBeat(b){ return Math.round(b*IOI_GRID_PER_BEAT)/IOI_GRID_PER_BEAT; }
+function _prepareStream(records,beatsPerBar,phraseGapBeats){ // schema_mine._prepare_stream (0-based path)
+  const onsetOf=r=>Number(r.bar)*beatsPerBar+Number(r.beatInBar);
+  const ordered=records.slice().sort((a,b)=>onsetOf(a)-onsetOf(b));
+  const restOnsets=ordered.filter(r=>r.isRest).map(onsetOf);
+  const chains=[]; let cur=[]; let prevEnd=null;
+  for(const r of ordered){
+    if(r.isRest) continue;
+    const onset=onsetOf(r);
+    const view={sd:r.sd,infl:parseInt(r.inflection,10)||0,octave:r.octave,
+      ctx:r.intervalAboveChordRoot,met:accentName(_quantizeBeat(r.beatInBar)),
+      onset,end:onset+Number(r.durBeats)};
+    if(cur.length){
+      const gap=onset-prevEnd, ioi=onset-cur[cur.length-1].onset;
+      const restBetween=restOnsets.some(ro=>prevEnd-BEAT_EPS<=ro && ro<onset+BEAT_EPS);
+      if(restBetween || gap>=phraseGapBeats-BEAT_EPS || ioi<=BEAT_EPS){ chains.push(cur); cur=[]; }
+    }
+    cur.push(view); prevEnd=view.end;
+  }
+  if(cur.length) chains.push(cur);
+  return chains;
+}
+function _sdStep(a,b){ // schema_mine._sd_step
+  if(a.octave!=null && b.octave!=null)
+    return ((b.sd-1)+7*b.octave)-((a.sd-1)+7*a.octave);
+  return (((b.sd-a.sd)+3)%7+7)%7-3;
+}
+function _fmtG(x){ // Python "%g" for the ratio magnitudes we produce
+  if(x===0) return "0";
+  let s=x.toPrecision(6);
+  if(s.indexOf("e")<0 && s.indexOf(".")>=0) s=s.replace(/0+$/,"").replace(/\.$/,"");
+  return s;
+}
+function _rhythmRatios(iois){ // schema_mine._rhythm_ratios
+  const base=iois[0];
+  if(!(base>0)) return iois.map(()=>1.0);
+  return iois.map(x=>pyRound(x/base,RATIO_DECIMALS));
+}
+function keyFromViews(window){ // schema_mine._key_from_views
+  const n=window.length;
+  const steps=[]; for(let j=0;j<n-1;j++) steps.push(_sdStep(window[j],window[j+1]));
+  const ctx=window.map(w=>w.ctx==null?"x":String(parseInt(w.ctx,10)));
+  const infl=window.map(w=>String(w.infl));
+  const met=window.map(w=>MET_ABBREV[w.met]);
+  const iois=[]; for(let j=0;j<n-1;j++) iois.push(_quantizeIoi(window[j+1].onset-window[j].onset));
+  const ratios=_rhythmRatios(iois);
+  return "L"+n+"|s:"+steps.map(s=>(s<0?String(s):"+"+s)).join(",")
+    +"|c:"+ctx.join(",")+"|i:"+infl.join(",")+"|m:"+met.join("")+"|r:"+ratios.map(_fmtG).join(",");
+}
+function _frameLen(key){ return parseInt(key.slice(1,key.indexOf("|")),10); } // schema_mine._frame_len
+function extractFrames(records,beatsPerBar){ // schema_mine.extract_frames (occurrences + windowsByLen)
+  const chains=_prepareStream(records,beatsPerBar,PHRASE_GAP_BEATS);
+  const occ={}, winsByLen={};
+  for(const chain of chains){
+    for(let n=MIN_FRAME_LEN;n<=MAX_FRAME_LEN;n++){
+      for(let i=0;i+n<=chain.length;i++){
+        winsByLen[n]=(winsByLen[n]||0)+1;
+        const key=keyFromViews(chain.slice(i,i+n));
+        (occ[key]||(occ[key]=[])).push(chain[i].met);
+      }
+    }
+  }
+  return [occ,winsByLen];
+}
+function _topFrames(table,n){ // schema_mine.top_frames
+  const items=Object.keys(table.frames).map(k=>[k,table.frames[k]]);
+  items.sort((a,b)=>(b[1].salience-a[1].salience) || (a[0]<b[0]?-1:a[0]>b[0]?1:0));
+  return items.slice(0,n);
+}
+function riffFrames(riffRecords,corpusTable,topNAvoid,beatsPerBar){ // schema_mine.riff_frames
+  const [occ,wins]=extractFrames(riffRecords,beatsPerBar);
+  const riffCounts={}; for(const k of Object.keys(occ)) riffCounts[k]=occ[k].length;
+  const frames=corpusTable.frames;
+  const totals={}; for(const k of Object.keys(corpusTable.totalWindowsByLen)) totals[parseInt(k,10)]=corpusTable.totalWindowsByLen[k];
+  const shared=[], novel=[];
+  for(const key of Object.keys(riffCounts)){
+    const cnt=riffCounts[key];
+    if(frames[key]){ const f=frames[key];
+      shared.push({key,riffCount:cnt,corpusCount:f.count,spread:f.spread,salience:f.salience}); }
+    else{ const ln=_frameLen(key);
+      novel.push({key,riffCount:cnt,len:ln,score:Math.pow(ln,SALIENCE_LENGTH_EXPONENT)*cnt}); }
+  }
+  shared.sort((a,b)=>(b.salience-a.salience)||(a.key<b.key?-1:a.key>b.key?1:0));
+  novel.sort((a,b)=>(b.score-a.score)||(a.key<b.key?-1:a.key>b.key?1:0));
+  const avoided=[];
+  for(const [key,f] of _topFrames(corpusTable,topNAvoid)){
+    if(riffCounts[key]) continue;
+    const rate=f.count/totals[f.len];
+    const m=wins[f.len]||0;
+    const expected=rate*m;
+    avoided.push({key,salience:f.salience,corpusCount:f.count,corpusRate:pyRound(rate,6),
+      riffWindows:m,expected:pyRound(expected,3),observed:0,
+      pZero:pyRound(Math.pow(1.0-rate,m),6),flagged:expected>=AVOIDANCE_MIN_EXPECTED});
+  }
+  const riffWindowsByLen={}; Object.keys(wins).map(Number).sort((a,b)=>a-b).forEach(n=>{riffWindowsByLen[n]=wins[n];});
+  return {riffFrameCounts:riffCounts,riffWindowsByLen,shared,novel,avoided};
+}
+
+/* ==========================================================================
+   LAYER 6 — rhythm_analysis.py (reads PROJECT.rhythm_norms)
+   ========================================================================== */
+const TEMPLATE_GRID=16;
+const TEMPLATES={tresillo:[0,6,12],son_clave_32:[0,3,6,10,12],
+  dembow:[0,3,4,6,8,11,12,14],double_tresillo:[0,3,6,9,12,14]};
+const TEMPLATE_MATCH_THRESHOLD=0.75, MIN_TEMPLATE_ONSETS=2;
+const SWING_FIRST_TOL=1.0/32, SWING_MIN_FRAC=0.40, SWING_MAX_FRAC=0.80, MIN_SWING_PAIRS=8;
+const RHY_LOG_ODDS_FLOOR=Math.log(2.0), MIN_CELL_EVIDENCE=3, DIRICHLET_ALPHA=0.5;
+// For a riff imported as 4/4 the analysis meter is (4,1): 16 cells/bar,
+// cpu=4, felt-beat=4 cells (rhythm_analysis.meter_grid / riff_records_to_units).
+const RH_CELLS=16, RH_CPU=4, RH_NUM=4, RH_BEATCELLS=4;
+function _gridEvents(records){ // rhythm_analysis.grid_events, meter (4,1)
+  const byCell={}; let offgrid=0;
+  for(const r of records){
+    if(r.isRest) continue;
+    const pos=r.bar*RH_NUM+r.beatInBar, cf=pos*RH_CPU, cell=Math.round(cf);
+    if(Math.abs(cf-cell)>1e-3) offgrid++;
+    const dur=Math.max(1,Math.round(r.durBeats*RH_CPU));
+    byCell[cell]=Math.max(byCell[cell]||0,dur);
+  }
+  const events=Object.keys(byCell).map(Number).sort((a,b)=>a-b).map(c=>[c,byCell[c]]);
+  const nBars=events.length?Math.ceil((events[events.length-1][0]+1)/RH_CELLS):0;
+  return [events,offgrid,nBars];
+}
+function _metricalHistogramCounts(records){ // rhythm_analysis.metrical_histogram counts (4/4)
+  const counts=new Array(RH_CELLS).fill(0);
+  const sounded=records.filter(r=>!r.isRest).sort((a,b)=>(a.bar-b.bar)||(a.beatInBar-b.beatInBar));
+  for(const r of sounded){
+    const cf=r.beatInBar*RH_CPU; const cell=((Math.round(cf)%RH_CELLS)+RH_CELLS)%RH_CELLS;
+    counts[cell]++;
+  }
+  return {counts,nOnsets:sounded.length};
+}
+const LHL_WEIGHTS=(function(){ // rhythm_analysis.lhl_weights for (4,1): strides 16,8,4,2,1
+  const strides=[16,8,4,2,1], w=[];
+  for(let pos=0;pos<16;pos++){ for(let level=0;level<strides.length;level++){ if(pos%strides[level]===0){w.push(-level);break;} } }
+  return w;
+})();
+function lhlSyncopation(records){ // rhythm_analysis.lhl_syncopation, cyclic=false
+  let [events,offgrid,nBars]=_gridEvents(records);
+  if(!events.length) return {total:0,perBar:0.0,nBars:0,nOnsets:0,events:[]};
+  nBars=Math.max(nBars,Math.ceil(Math.max.apply(null,events.map(([c,d])=>c+d))/RH_CELLS));
+  const span=nBars*RH_CELLS;
+  const evs=[]; let total=0;
+  for(let k=0;k<events.length;k++){
+    const [c,d]=events[k];
+    const nxt=(k+1<events.length)?events[k+1][0]:span;
+    let bestP=null,bestW=null;
+    for(let p=c+1;p<nxt;p++){ const pw=LHL_WEIGHTS[((p%RH_CELLS)+RH_CELLS)%RH_CELLS];
+      if(bestW==null||pw>bestW){bestP=p;bestW=pw;} }
+    const wn=LHL_WEIGHTS[((c%RH_CELLS)+RH_CELLS)%RH_CELLS];
+    if(bestP!=null && bestW>wn){
+      const etype=bestP<c+d?"anticipation":"hesitation";
+      evs.push({cell:c,weight:wn,score:bestW-wn,type:etype}); total+=bestW-wn;
+    }
+  }
+  return {total,perBar:total/nBars,nBars,nOnsets:events.length,events:evs};
+}
+function wnbd(records){ // rhythm_analysis.wnbd
+  const [events]=_gridEvents(records);
+  const scores=[];
+  for(const [c,d] of events){
+    const r=((c%RH_BEATCELLS)+RH_BEATCELLS)%RH_BEATCELLS;
+    if(r===0){ scores.push(0.0); continue; }
+    const t=Math.min(r,RH_BEATCELLS-r)/RH_BEATCELLS;
+    const eNext=(Math.floor(c/RH_BEATCELLS)+1)*RH_BEATCELLS, end=c+d;
+    let dx;
+    if(end<=eNext) dx=1.0/t; else if(end<=eNext+RH_BEATCELLS) dx=2.0/t; else dx=1.0/t;
+    scores.push(dx);
+  }
+  const n=scores.length, total=scores.reduce((a,b)=>a+b,0);
+  return {perNote:n?total/n:0.0,total,nOnsets:n};
+}
+function _bestRotationJaccard(onsets,template){ // rhythm_analysis.best_rotation_jaccard
+  const a=new Set(onsets); let bestS=0.0,bestR=0;
+  for(let r=0;r<TEMPLATE_GRID;r++){
+    const b=new Set(template.map(t=>(t+r)%TEMPLATE_GRID));
+    let inter=0; a.forEach(x=>{if(b.has(x))inter++;});
+    const union=a.size+b.size-inter;
+    const s=union?inter/union:0.0;
+    if(s>bestS){bestS=s;bestR=r;}
+  }
+  return [bestS,bestR];
+}
+function templateMatch(records){ // rhythm_analysis.template_match
+  const [events]=_gridEvents(records);
+  const bars={};
+  for(const [c] of events){ const b=Math.floor(c/RH_CELLS); (bars[b]||(bars[b]=new Set())).add(c%RH_CELLS); }
+  const matchedCounts={}; for(const name in TEMPLATES) matchedCounts[name]=0;
+  let eligible=0;
+  for(const b of Object.keys(bars).map(Number).sort((a,b)=>a-b)){
+    const onsets=Array.from(bars[b]).sort((a,b)=>a-b);
+    if(onsets.length<MIN_TEMPLATE_ONSETS) continue;
+    eligible++;
+    for(const name in TEMPLATES){
+      const [s]=_bestRotationJaccard(onsets,TEMPLATES[name]);
+      if(s>=TEMPLATE_MATCH_THRESHOLD) matchedCounts[name]++;
+    }
+  }
+  const rates={};
+  for(const name in TEMPLATES) rates[name]={nMatched:matchedCounts[name],nBars:eligible,rate:eligible?matchedCounts[name]/eligible:null};
+  return {rates,nBarsEligible:eligible};
+}
+function _median(vals){
+  const s=vals.slice().sort((a,b)=>a-b), n=s.length;
+  if(n===0) return null;
+  return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;
+}
+function swingEstimate(records){ // rhythm_analysis.swing_estimate (simple meter)
+  const sounded=records.filter(r=>!r.isRest).sort((a,b)=>(a.bar-b.bar)||(a.beatInBar-b.beatInBar));
+  const starts=sounded.map(r=>r.bar*RH_NUM+r.beatInBar);
+  if(!starts.length) return {estimate:null,nPairs:0,ratios:[]};
+  const byBeat={};
+  for(const s of starts){ const b=Math.floor(s+BEAT_EPS); (byBeat[b]||(byBeat[b]=[])).push(s); }
+  const ratios=[];
+  for(const b of Object.keys(byBeat).map(Number).sort((a,b)=>a-b)){
+    const group=byBeat[b]; if(group.length!==2) continue;
+    const fr=group.map(x=>x-b).sort((a,b)=>a-b); const f1=fr[0],f2=fr[1];
+    if(Math.abs(f1)<=SWING_FIRST_TOL && SWING_MIN_FRAC<=f2 && f2<SWING_MAX_FRAC) ratios.push(f2);
+  }
+  const est=ratios.length>=MIN_SWING_PAIRS?_median(ratios):null;
+  return {estimate:est,nPairs:ratios.length,ratios};
+}
+function _logit(p){ return Math.log(p/(1.0-p)); }
+function rhythmDeviation(records,norms){ // rhythm_analysis.rhythm_deviation (4/4 only)
+  const g=TEMPLATE_GRID, a=DIRICHLET_ALPHA;
+  const hist=_metricalHistogramCounts(records);
+  const ch=norms.histogram16;
+  const nR=hist.nOnsets, nC=ch.nOnsets, cells=[];
+  for(let i=0;i<g;i++){
+    const kR=hist.counts[i], kC=ch.counts[i];
+    const pR=(kR+a)/(nR+a*g), pC=(kC+a)/(nC+a*g);
+    const lor=_logit(pR)-_logit(pC);
+    const expected=nC?nR*(kC/nC):0.0;
+    const flagged=(Math.abs(lor)>=RHY_LOG_ODDS_FLOOR && Math.max(kR,expected)>=MIN_CELL_EVIDENCE);
+    cells.push({cell:i,riffCount:kR,riffN:nR,corpusCount:kC,corpusN:nC,logOdds:lor,expectedRiffCount:expected,flagged});
+  }
+  const _z=(v,dist)=>dist.std?(v-dist.mean)/dist.std:null;
+  const lhl=lhlSyncopation(records), wb=wnbd(records), tm=templateMatch(records), sw=swingEstimate(records);
+  const templates={};
+  for(const name in TEMPLATES) templates[name]={riff:tm.rates[name],corpus:norms.templates[name]};
+  return {
+    histogram:{cells,flagged:cells.filter(c=>c.flagged)},
+    lhl:{riffPerBar:lhl.perBar,riffTotal:lhl.total,riffBars:lhl.nBars,
+      corpus:{mean:norms.lhlPerBar.mean,std:norms.lhlPerBar.std,n:norms.lhlPerBar.n},z:_z(lhl.perBar,norms.lhlPerBar)},
+    wnbd:{riffPerNote:wb.perNote,riffOnsets:wb.nOnsets,
+      corpus:{mean:norms.wnbdPerNote.mean,std:norms.wnbdPerNote.std,n:norms.wnbdPerNote.n},z:_z(wb.perNote,norms.wnbdPerNote)},
+    templates, swing:{riff:sw,corpus:norms.swing},
+  };
+}
+
+/* ==========================================================================
+   quirk_profile.py assembly
+   ========================================================================== */
+const GM_SD_OVER_CHORD="Bias degree choice when that chord sounds";
+const GM_NCT="NCT insertion/resolution rules in phrase construction";
+const GM_MODAL="Scale substitution + borrowed-chord unlock";
+const GM_RHYTHM_TEMPLATE="Onset-grid template for phrase rhythms";
+const GM_SYNCOPATION="Pre-beat onset shifting with tie-over";
+const GM_SCHEMA="Quote machinery lifted to scale-degree space";
+const MECHANISM_BY_KIND={sd_over_chord:GM_SD_OVER_CHORD,nct_treatment:GM_NCT,modal_inflection:GM_MODAL,
+  rhythm_histogram:GM_RHYTHM_TEMPLATE,rhythm_template:GM_RHYTHM_TEMPLATE,rhythm_swing:GM_RHYTHM_TEMPLATE,
+  rhythm_syncopation:GM_SYNCOPATION,schema_frame:GM_SCHEMA};
+const SCHEMA_TOP_K=10;
+function _slug(s){
+  let out="";
+  for(const ch of String(s).toLowerCase()) out+=/[a-z0-9]/.test(ch)?ch:"_";
+  while(out.indexOf("__")>=0) out=out.replace(/__/g,"_");
+  return out.replace(/^_+/,"").replace(/_+$/,"");
+}
+function _mk(dimension,kind,cell,name,evidence,effectSize,significant,structuralOrSurface,sourceLayer){
+  return {id:dimension+":"+kind+":"+_slug(cell),dimension,kind,cell,name,evidence,
+    effectSize,significant:!!significant,structuralOrSurface,
+    generationMechanism:MECHANISM_BY_KIND[kind],sourceLayer};
+}
+function _lorStat(a,n1,c,n2){ // quirk_profile._lor_stat
+  const [lor,se]=logOdds2x2(a,n1,c,n2);
+  if((a===0&&lor>0)||(c===0&&lor<0)) return null;
+  const lo=lor-Z_95*se, hi=lor+Z_95*se;
+  return {logOdds:lor,se,z:Math.abs(lor)/se,
+    significant:(Math.abs(lor)>EFFECT_FLOOR_LOG_ODDS && (lo>0||hi<0))};
+}
+function _copysign(mag,sign){ return sign<0?-Math.abs(mag):Math.abs(mag); }
+function _cellName16th(i){
+  const beat=Math.floor(i/4)+1, suffix={0:"",1:" e",2:" &",3:" a"}[i%4];
+  return "beat "+beat+suffix;
+}
+function _mean(a){ return a.reduce((x,y)=>x+y,0)/a.length; }
+function _stdev(a){ const m=_mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); }
+function _melodyHarmonyQuirks(taggedDevs){ // quirk_profile._melody_harmony_quirks
+  return taggedDevs.map(e=>{
+    const se=e.se||0.0, signedZ=se?(e.logOdds/se):0.0;
+    return _mk("melody_harmony",e.kind,e.cell,e.cell,
+      {riffCount:e.riffCount,riffN:e.riffN,corpusCount:e.corpusCount,corpusN:e.corpusN},
+      signedZ,e.significant,e.structuralTag,"norm_model");
+  });
+}
+function _rhythmQuirks(riffDev,rnorms){ // quirk_profile._rhythm_quirks
+  const out=[];
+  if(riffDev==null) return out;
+  for(const c of riffDev.histogram.cells){
+    if(!c.flagged) continue;
+    const stat=_lorStat(c.riffCount,c.riffN,c.corpusCount,c.corpusN);
+    if(stat==null) continue;
+    const label=_cellName16th(c.cell);
+    out.push(_mk("rhythm","rhythm_histogram","onset rate at "+label,"onset emphasis at "+label,
+      {riffCount:c.riffCount,riffN:c.riffN,corpusCount:c.corpusCount,corpusN:c.corpusN},
+      _copysign(stat.z,stat.logOdds),stat.significant,"n/a","rhythm_analysis"));
+  }
+  const l=riffDev.lhl;
+  if(l.corpus.std && l.z!=null){
+    out.push(_mk("rhythm","rhythm_syncopation","LHL syncopation per bar",
+      l.z>0?"syncopated (Longuet-Higgins & Lee)":"unsyncopated (Longuet-Higgins & Lee)",
+      {riffCount:null,riffN:l.riffBars,corpusCount:null,corpusN:l.corpus.n},
+      l.z,Math.abs(l.z)>Z_95,"n/a","rhythm_analysis"));
+  }
+  const w=riffDev.wnbd;
+  if(w.corpus.std && w.z!=null){
+    out.push(_mk("rhythm","rhythm_syncopation","WNBD syncopation per note",
+      w.z>0?"syncopated (Weighted Note-to-Beat Distance)":"unsyncopated (Weighted Note-to-Beat Distance)",
+      {riffCount:null,riffN:w.riffOnsets,corpusCount:null,corpusN:w.corpus.n},
+      w.z,Math.abs(w.z)>Z_95,"n/a","rhythm_analysis"));
+  }
+  for(const name of Object.keys(riffDev.templates)){
+    const t=riffDev.templates[name], r=t.riff, c=t.corpus;
+    if(!r.nBars || !c.nBars) continue;
+    const stat=_lorStat(r.nMatched,r.nBars,c.nMatched,c.nBars);
+    if(stat==null) continue;
+    const human=name.replace(/_/g," ");
+    const label=stat.logOdds>0?human+"-heavy":human+"-avoidant";
+    out.push(_mk("rhythm","rhythm_template",name+" rate",label,
+      {riffCount:r.nMatched,riffN:r.nBars,corpusCount:c.nMatched,corpusN:c.nBars},
+      _copysign(stat.z,stat.logOdds),stat.significant,"n/a","rhythm_analysis"));
+  }
+  const sw=riffDev.swing, riffEst=sw.riff.estimate, corpusVals=rnorms.swing.swungValues;
+  if(riffEst!=null && corpusVals.length>=2){
+    const cm=_mean(corpusVals), cs=_stdev(corpusVals);
+    if(cs>0){
+      const z=(riffEst-cm)/cs;
+      out.push(_mk("rhythm","rhythm_swing","swing ratio",z>0?"swing feel":"straighter-than-corpus feel",
+        {riffCount:sw.riff.nPairs,riffN:sw.riff.nPairs,corpusCount:rnorms.swing.nSwung,corpusN:rnorms.swing.nSections},
+        z,Math.abs(z)>Z_95,"n/a","rhythm_analysis"));
+    }
+  }
+  return out;
+}
+function _schemaQuirks(framesReport,schemaTable,records,red,mode,meter){ // quirk_profile._schema_quirks
+  const totals={}; for(const k of Object.keys(schemaTable.totalWindowsByLen)) totals[parseInt(k,10)]=schemaTable.totalWindowsByLen[k];
+  const riffWins={}; for(const k of Object.keys(framesReport.riffWindowsByLen)) riffWins[parseInt(k,10)]=framesReport.riffWindowsByLen[k];
+  const pending=[];
+  function add(key,a,n1,c,n2,name){
+    const stat=_lorStat(a,n1,c,n2);
+    if(stat==null) return;
+    pending.push({key,evidence:{riffCount:a,riffN:n1,corpusCount:c,corpusN:n2},
+      effectSize:_copysign(stat.z,stat.logOdds),significant:stat.significant,name});
+  }
+  for(const d of framesReport.novel.slice(0,SCHEMA_TOP_K)){
+    const n=d.len;
+    add(d.key,d.riffCount,riffWins[n]||0,0,totals[n]||0,"novel "+n+"-note melodic idea (unseen in corpus)");
+  }
+  for(const d of framesReport.shared.slice(0,SCHEMA_TOP_K)){
+    const n=_frameLen(d.key), n1=riffWins[n]||0;
+    const probe=_lorStat(d.riffCount,n1,d.corpusCount,totals[n]||0);
+    if(probe==null) continue;
+    const verb=probe.logOdds>0?"overuses":"underuses";
+    add(d.key,d.riffCount,n1,d.corpusCount,totals[n]||0,verb+" a common "+n+"-note schema");
+  }
+  for(const d of framesReport.avoided){
+    if(!d.flagged) continue;
+    const n=_frameLen(d.key);
+    add(d.key,0,d.riffWindows,d.corpusCount,totals[n]||0,"avoids a common "+n+"-note schema");
+  }
+  if(!pending.length) return [];
+  const tagged=tagQuirks(pending.map(p=>({key:p.key})),records,red,mode,meter);
+  const out=[];
+  for(let i=0;i<pending.length;i++){
+    const p=pending[i], t=tagged[i];
+    out.push(_mk("schema","schema_frame",p.key,p.name,p.evidence,p.effectSize,p.significant,t.structuralTag,"schema_mine"));
+  }
+  return out;
+}
+
+function analyzeRiffTheory(imported){
+  if(!imported || !imported.melody || !imported.melody.length) return null;
+  const melody=imported.melody, chordEvents=imported.chords||[];
+  const tempoBpm=imported.tempo||120;
+  const meter=[4,4]; // parseMidi ignores time-sig meta; corpus + track_v8 are 4/4
+  const key=detectKeyJS(melody,chordEvents);
+  const [tonicPc,mode]=key;
+  const records=liftRiff(melody,chordEvents,tempoBpm,meter,key);
+  const devs=deviationProfile(classify(records,meter,mode),mode); // classify then deviate (matches analyze_riff)
+  const red=reduceRecords(records,meter,mode);
+  const taggedDevs=tagQuirks(devs,records,red,mode,meter);
+  let riffDev=null;
+  try{ riffDev=rhythmDeviation(riffRecordsToUnits(records,meter),RNORMS); }catch(e){ riffDev=null; }
+  const bpb=meter[0]*4.0/meter[1];
+  const framesReport=riffFrames(records,SCHEMA_TABLE,SCHEMA_TOP_K,bpb);
+  const mh=_melodyHarmonyQuirks(taggedDevs);
+  const rh=_rhythmQuirks(riffDev,RNORMS);
+  const sc=_schemaQuirks(framesReport,SCHEMA_TABLE,records,red,mode,meter);
+  const all=mh.concat(rh).concat(sc);
+  all.sort((x,y)=>(Math.abs(y.effectSize)-Math.abs(x.effectSize)) || (x.id<y.id?-1:x.id>y.id?1:0));
+  all.forEach((q,i)=>{q.rank=i+1;});
+  const treat=treatmentProfile(classify(records,meter,mode));
+  const dominantModal=all.find(q=>q.kind==="modal_inflection"&&q.significant)||null;
+  const DIMS=["melody_harmony","rhythm","schema"];
+  const countsByDim={}, sigByDim={}; DIMS.forEach(d=>{countsByDim[d]=0;sigByDim[d]=0;});
+  for(const q of all){ countsByDim[q.dimension]++; if(q.significant) sigByDim[q.dimension]++; }
+  return {
+    schemaVersion:"1.0.0",
+    summary:{
+      key:{tonicPc,tonicName:PC_NAMES[tonicPc],mode},
+      meter:meter.slice(), nNotes:records.length,
+      meanICBits:null, corpusBaselineMeanICBits:null, meanICDeltaBits:null, // expectancy out of scope
+      chordToneRate:treat.chordToneRate,
+      chordToneEvidence:{nChordTones:treat.nChordTones,nNotes:treat.nNotes},
+      dominantModalInflection:dominantModal?dominantModal.cell:null,
+      countsByDimension:countsByDim, countsSignificantByDimension:sigByDim,
+      nQuirks:all.length, nSignificant:all.filter(q=>q.significant).length,
+    },
+    quirks:all,
+  };
+}
+// rhythm_analysis.riff_records_to_units for ts (4,4): den 4 -> (4,1), identity.
+function riffRecordsToUnits(records,meter){
+  // meter is MIDI (4,4); simple meter -> records unchanged (quarter-note beat axis).
+  if(meter[1]===4) return records;
+  throw new Error("rhythm_deviation: only 4/4 riffs supported");
+}
+
+window.analyzeRiffTheory=analyzeRiffTheory;
+window.__theoryDetectKey=detectKeyJS;
+window.__theoryLiftRiff=liftRiff;
 })();
 
 /* ============================================================

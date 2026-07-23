@@ -1908,11 +1908,19 @@ $("play").onclick=()=>{
   // chords: whole-progression DP voicing (voiceProgression), melody-aware
   // and harmony-identity-preserving, not independent per-chord voiceChord()
   // calls -- see the VOICE LEADING block above (a port of voice_leading.py).
+  // Rendered as a "triangle" pad, not a "sine": the voiced chords sit low
+  // (roughly F2-G#3), and a pure sine down there has almost no upper
+  // harmonics, so at the old 0.28 gain the chords were scheduled but
+  // effectively inaudible under the bright triangle melody and square-wave
+  // drums. Triangle adds enough harmonic content (and the higher gain
+  // enough level) to read as an audible harmonic bed while staying softer
+  // per-note than the lead. Peak mix stays well under clipping: 3 chord
+  // notes * 0.42 + melody 0.85 + kick 0.6, all * 0.16 master ~= 0.43.
   const chordEvents=buildChordEvents(cand);
   const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
   const voicedChords=voiceProgression(chordEvents,melForVoicing);
   for(const ev of voicedChords){
-    for(const p of ev.pitches) tone(p,ev.start,Math.min(ev.end-ev.start,1.6),"sine",0.28);
+    for(const p of ev.pitches) tone(p,ev.start,Math.min(ev.end-ev.start,1.6),"triangle",0.42);
   }
   for(const d of cand.drums){
     const noise=actx.createOscillator(),gn=actx.createGain();

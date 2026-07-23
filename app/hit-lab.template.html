@@ -59,6 +59,15 @@
   .sec-row{display:grid;grid-template-columns:1.1fr .5fr 1.5fr .8fr auto;gap:7px;align-items:center;margin-bottom:6px}
   .warnbox{border:1px solid #4a3410;background:#1a1408;color:var(--warn);
            border-radius:8px;padding:9px 12px;font-size:12px;margin-top:10px}
+  /* ---- in-app help tooltips ---- */
+  [data-help]{cursor:help}
+  label.lbl[data-help],th[data-help],b[data-help],span.dh[data-help]{
+    border-bottom:1px dotted var(--dim2)}
+  button.tab[data-help]{position:relative}
+  #helpTip{position:fixed;z-index:9999;max-width:320px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12px;
+    line-height:1.55;color:var(--fg);box-shadow:0 6px 22px rgba(0,0,0,.45);
+    pointer-events:none;display:none}
 </style>
 </head>
 <body>
@@ -67,27 +76,28 @@
   <div>
     <h1>Hit-Song Composition Lab</h1>
     <div class="sub" id="provenance"></div>
+    <div class="sub" style="margin-top:2px">Hover any <span class="dh" data-help="A dotted underline (or the ⓘ mark) means help text is available — hover to read it. This works on controls, tab names, table headers, and metric names throughout the app.">dotted-underlined</span> label, tab, or table header for a plain-English explanation.</div>
   </div>
   <div class="row">
-    <label class="lbl">seed</label><input type="number" id="seed" value="1" style="width:70px">
-    <label class="lbl">iterations</label><input type="number" id="iters" value="220" style="width:74px">
-    <label class="lbl">variants</label><input type="number" id="family" value="5" style="width:56px">
-    <label class="lbl">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span>
-    <label class="lbl">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span>
-    <label class="lbl">theory t</label><input type="range" id="theoryBlend" min="0" max="1" step="0.05" value="0" style="width:80px"><span class="muted mono" id="theoryBlendVal" style="width:32px;display:inline-block">0.00</span>
-    <button class="primary" id="go">generate + refine</button>
+    <label class="lbl" data-help="The random-number seed the search starts from. The same seed with the same settings always produces the same output — change it to explore a different candidate without changing anything else.">seed</label><input type="number" id="seed" value="1" style="width:70px" data-help="The random-number seed the search starts from. The same seed with the same settings always produces the same output — change it to explore a different candidate without changing anything else.">
+    <label class="lbl" data-help="How many candidate compositions the search tries (per variant) before returning its best result. More iterations = more chances to land inside every target band, at the cost of taking longer.">iterations</label><input type="number" id="iters" value="220" style="width:74px" data-help="How many candidate compositions the search tries (per variant) before returning its best result. More iterations = more chances to land inside every target band, at the cost of taking longer.">
+    <label class="lbl" data-help="How many separate finished songs to generate side by side (the numbered chips above the piano roll after you generate). Each uses the same targets but its own melodic/harmonic choices, so you can compare and pick a favorite.">variants</label><input type="number" id="family" value="5" style="width:56px" data-help="How many separate finished songs to generate side by side (the numbered chips above the piano roll after you generate). Each uses the same targets but its own melodic/harmonic choices, so you can compare and pick a favorite.">
+    <label class="lbl" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets (Targets tab). 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates smoothly between the two. Requires an imported riff; has no effect otherwise.">style blend s</label><input type="range" id="styleBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Style blend (s), 0–1. 0 = score only against the universal hit targets. 1 = score against a range centered on your imported riff's own measured metrics instead. In between interpolates. Requires an imported riff; has no effect otherwise."><span class="muted mono" id="styleBlendVal" style="width:32px;display:inline-block">0.00</span>
+    <label class="lbl" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff (checked in the Detected motifs panel) inside the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff.">quote q</label><input type="range" id="quoteAmt" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Quote amount (q), 0–1. How strongly the generator is nudged to directly quote a motif from your imported riff into the generated melody, instead of writing something new. 0 = never quotes. Requires an imported riff."><span class="muted mono" id="quoteAmtVal" style="width:32px;display:inline-block">0.00</span>
+    <label class="lbl" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel below — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile.">theory t</label><input type="range" id="theoryBlend" min="0" max="1" step="0.05" value="0" style="width:80px" data-help="Theory blend (t), 0–1. Biases generation toward the 'quirks' (theory-level habits) detected in your imported riff's Theory analysis panel — only the quirks whose 'use' checkbox is on. 0 = no effect. Requires an imported riff with a theory profile."><span class="muted mono" id="theoryBlendVal" style="width:32px;display:inline-block">0.00</span>
+    <button class="primary" id="go" data-help="Runs the search: tries many candidate songs against the active targets/weights (and the s/q/t blends above), then shows the best-scoring one(s) — one per variant slot.">generate + refine</button>
   </div>
 </div>
 
 <div class="row" style="margin-top:14px;gap:4px">
-  <button class="tab on" data-tab="compose">Compose</button>
-  <button class="tab" data-tab="targets">Targets</button>
-  <button class="tab" data-tab="weights">Weights</button>
-  <button class="tab" data-tab="harmony">Harmony</button>
-  <button class="tab" data-tab="structure">Structure</button>
-  <button class="tab" data-tab="melody">Melody</button>
-  <button class="tab" data-tab="drums">Drums</button>
-  <button class="tab" data-tab="config">Config</button>
+  <button class="tab on" data-tab="compose" data-help="Import a riff, press generate, and view the result: piano roll, playback, export, and the full score breakdown.">Compose</button>
+  <button class="tab" data-tab="targets" data-help="Every metric's target range (low–high) the scorer checks a composition against, with provenance and a plain-English description. Edit values here to change what 'good' means.">Targets</button>
+  <button class="tab" data-tab="weights" data-help="How much each metric counts toward the single weighted composite score. Higher weight = that metric matters more when ranking candidates.">Weights</button>
+  <button class="tab" data-tab="harmony" data-help="The chord probability prior (how 'surprising' each chord is), the chord pools each song section draws from, and the riff-derived harmony blend.">Harmony</button>
+  <button class="tab" data-tab="structure" data-help="The song's section layout (verse, chorus, bridge, ...), each section's bar count and role, plus tempo range and allowed key roots.">Structure</button>
+  <button class="tab" data-tab="melody" data-help="Parameters controlling how the melody generator writes phrases (hook length, variation, step vs. leap tendencies) and the scale it writes in.">Melody</button>
+  <button class="tab" data-tab="drums" data-help="The drum pattern (kick, snare, hi-hat placement within a bar) that feeds the four drum metrics.">Drums</button>
+  <button class="tab" data-tab="config" data-help="The entire configuration (targets, weights, prior, structure, melody, drums) as one JSON document you can copy, edit, save, or reload.">Config</button>
 </div>
 
 <!-- ============ COMPOSE ============ -->
@@ -118,10 +128,10 @@
       <div class="row" id="familyRow" style="margin-bottom:11px"></div>
       <canvas id="roll"></canvas>
       <div class="row" style="margin-top:11px">
-        <button class="primary" id="play">play</button>
-        <button id="stop">stop</button>
-        <button id="dlMidi">export MIDI</button>
-        <button id="dlJson">export analysis</button>
+        <button class="primary" id="play" data-help="Play back the selected variant in the browser (Web Audio synth — not the actual instrument sound, just a way to audition the notes and rhythm).">play</button>
+        <button id="stop" data-help="Stop playback (also stops a motif preview started from the Detected motifs panel).">stop</button>
+        <button id="dlMidi" data-help="Download this variant as a standard .mid file you can open in any DAW or notation program.">export MIDI</button>
+        <button id="dlJson" data-help="Download the full analysis for this variant as JSON: every measured metric, its score, and the config used to generate it.">export analysis</button>
         <span class="muted mono" id="meta"></span>
       </div>
       <div class="note">Bright notes are the hook; dim notes are verse / pre-chorus / bridge material.
@@ -131,7 +141,7 @@
   <div class="panel" id="scorePanel" style="display:none">
     <div class="spread" style="align-items:center">
       <div>
-        <div class="big" id="composite">—</div>
+        <div class="big" id="composite" data-help="The single overall score for this composition: the weight-averaged per-metric scores from the table below, as a percentage. 100% means every scored metric landed inside its target band.">—</div>
         <div class="muted">weighted composite &middot; <span id="metricCount">0</span> metrics</div>
       </div>
       <div class="muted" style="max-width:430px;text-align:right" id="failSummary"></div>
@@ -140,8 +150,8 @@
     <div class="muted" id="dualScoreRow" style="margin-top:4px"></div>
     <div style="margin-top:13px" class="scroll">
       <table id="scoreTable">
-        <thead><tr><th>metric</th><th>value</th><th>target</th><th style="width:130px">position</th>
-          <th>score</th><th>provenance</th></tr></thead>
+        <thead><tr><th data-help="The metric name, as used in the scoring code. Hover a metric's own name in the Targets tab for what it measures.">metric</th><th data-help="This composition's actual measured value for the metric.">value</th><th data-help="The active low–high target band for this metric (from the Targets tab, possibly blended toward your riff if style blend s > 0).">target</th><th style="width:130px" data-help="Where the value falls relative to the target band. The shaded strip is the band; the dot is the value. Green = inside the band, amber = outside it.">position</th>
+          <th data-help="Per-metric score, 0–1. 1.0 = inside the target band. Below 1.0 = how far outside, scaled by the band's width — further out scores lower.">score</th><th data-help="Where this metric's target range comes from: corpus (measured from real hit songs) or literature/convention (no corpus data available, so a music-theory or genre convention was used instead).">provenance</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -161,7 +171,7 @@
     </div>
     <div class="scroll" style="margin-top:13px">
       <table id="targetTable">
-        <thead><tr><th>metric</th><th>low</th><th>high</th><th>provenance</th><th>what it measures</th></tr></thead>
+        <thead><tr><th data-help="The metric name, as used in the scoring code. Hover a name in this column for what it measures.">metric</th><th data-help="Lower bound of the target band. A value at or above this (and at/below high) scores a perfect 1.0.">low</th><th data-help="Upper bound of the target band.">high</th><th data-help="Where this range comes from: corpus (measured from real hit songs in the project's Hooktheory dataset) or literature/convention (music-theory/genre convention, used where no corpus data exists — e.g. drums).">provenance</th><th data-help="Plain-English description of what the metric measures, injected from the project's own metric descriptions (never re-typed here).">what it measures</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -180,7 +190,7 @@
       <span class="muted mono" id="wSum"></span>
     </div>
     <div class="scroll" style="margin-top:11px">
-      <table id="weightTable"><thead><tr><th>metric</th><th>weight</th><th>share</th></tr></thead><tbody></tbody></table>
+      <table id="weightTable"><thead><tr><th data-help="The metric name. See the Targets tab for what each one measures.">metric</th><th data-help="This metric's raw weight. Larger numbers pull the composite score toward that metric mattering more; weights don't need to sum to anything in particular — only their ratios matter.">weight</th><th data-help="This weight as a percentage of the sum of all active weights — the metric's actual share of the composite.">share</th></tr></thead><tbody></tbody></table>
     </div>
   </div>
 </div>
@@ -198,7 +208,7 @@
     </div>
     <div class="scroll" style="margin-top:11px">
       <table id="priorTable">
-        <thead><tr><th>chord</th><th>probability</th><th>surprise (bits)</th><th>diatonic</th></tr></thead>
+        <thead><tr><th data-help="Chord symbol (roman numeral relative to the key). 'other' is the catch-all for anything not listed.">chord</th><th data-help="How often this chord appears in the empirical prior — its share of all chord occurrences in the corpus (or your edited value).">probability</th><th data-help="Surprise in bits = −log2(probability). Rarer chords have higher surprise; this feeds mean_chord_surprise, which rewards some surprise but not too much.">surprise (bits)</th><th data-help="Whether this chord's root and quality belong to the plain major diatonic set (I, ii, iii, IV, V, vi, vii°-ish). Non-diatonic chords are 'chromatic' and count toward chromatic_chord_share.">diatonic</th></tr></thead>
         <tbody></tbody></table>
     </div>
   </div>
@@ -214,8 +224,8 @@
       <b>Note:</b> this is a standalone control for now — it should eventually share the same style-blend
       <span class="mono">s</span> slider used for melody blending once that lands.</div>
     <div class="row" style="margin-top:10px">
-      <label class="lbl">harmony blend weight (0 = off)</label>
-      <input type="range" id="harmonyBlendSlider" min="0" max="1" step="0.05" value="0">
+      <label class="lbl" data-help="0 = ignore the imported riff's chord-to-chord habits entirely (stock loop pools only). Higher values blend more of the riff's own roman-numeral transition patterns into the chords the generator writes.">harmony blend weight (0 = off)</label>
+      <input type="range" id="harmonyBlendSlider" min="0" max="1" step="0.05" value="0" data-help="0 = ignore the imported riff's chord-to-chord habits entirely. Higher values blend more of the riff's own roman-numeral transition patterns into generated chords. No effect without an imported riff that has a detected chord track.">
       <span class="muted mono" id="harmonyBlendVal">0.00</span>
     </div>
     <div class="muted" id="harmonyBlendStatus" style="margin-top:6px"></div>
@@ -236,17 +246,17 @@
     </div>
     <div style="margin-top:12px">
       <div class="sec-row muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">
-        <div>name</div><div>bars</div><div>chord loop (blank = auto)</div><div>role</div><div></div>
+        <div class="dh" data-help="The section's display name (verse, chorus, etc.) — cosmetic only, does not affect scoring.">name</div><div class="dh" data-help="Length of this section in 4/4 bars.">bars</div><div class="dh" data-help="Roman-numeral chord loop to force for this section, space-separated (e.g. 'I V vi IV'). Leave blank to let the generator auto-pick a loop for this section's role from the Harmony tab's pools.">chord loop (blank = auto)</div><div class="dh" data-help="Which melodic phrase generator fills this section: hook/verse/pre/bridge each write differently-shaped melody; 'none' leaves it instrumental (chords + drums only, no melody).">role</div><div></div>
       </div>
       <div id="secList"></div>
     </div>
     <div class="row" style="margin-top:12px">
-      <label class="lbl">tempo range</label>
-      <input type="number" id="tempoLo" value="99" style="width:64px"> –
-      <input type="number" id="tempoHi" value="122" style="width:64px">
+      <label class="lbl" data-help="The tempo (in beats per minute) is drawn randomly from this range for each generated candidate.">tempo range</label>
+      <input type="number" id="tempoLo" value="99" style="width:64px" data-help="Lowest allowed tempo, in bpm."> –
+      <input type="number" id="tempoHi" value="122" style="width:64px" data-help="Highest allowed tempo, in bpm.">
       <span class="muted">bpm</span>
-      <label class="lbl" style="margin-left:14px">key roots</label>
-      <input id="roots" class="mono" value="60,62,64,65,67,69,61,63" style="width:210px">
+      <label class="lbl" style="margin-left:14px" data-help="The set of MIDI pitch classes (0=C, 1=C#, ... 11=B) the generator may pick as the song's key/root. One is chosen per candidate.">key roots</label>
+      <input id="roots" class="mono" value="60,62,64,65,67,69,61,63" style="width:210px" data-help="Comma-separated MIDI pitch classes the generator may transpose the song to. Each generated candidate picks one at random.">
       <span class="muted">MIDI pitch classes the generator may transpose to</span>
     </div>
   </div>
@@ -263,8 +273,8 @@
   <div class="panel">
     <div class="muted">Scale the generator writes in. Degrees are semitone offsets from the root.</div>
     <div class="row" style="margin-top:10px">
-      <select id="scaleSel"></select>
-      <input id="scaleCustom" class="mono" style="width:220px" placeholder="0,2,4,5,7,9,11">
+      <select id="scaleSel" data-help="Named scale presets (major, modes, etc.) the melody generator picks notes from."></select>
+      <input id="scaleCustom" class="mono" style="width:220px" placeholder="0,2,4,5,7,9,11" data-help="Type your own scale as comma-separated semitone offsets from the root (e.g. 0,2,4,5,7,9,11 = major). Overrides the dropdown once non-empty.">
       <span class="muted">custom overrides the dropdown when non-empty</span>
     </div>
   </div>
@@ -2044,6 +2054,50 @@ const el=(tag,props={},kids=[])=>{const n=document.createElement(tag);
   for(const c of [].concat(kids)) if(c) n.appendChild(typeof c==="string"?document.createTextNode(c):c);
   return n;};
 
+/* ============================================================
+   IN-APP HELP TOOLTIPS
+   ------------------------------------------------------------
+   A single reused, absolutely-positioned (fixed) div, shown/hidden and
+   repositioned via one delegated listener on document. Any element,
+   anywhere -- static markup or dynamically re-rendered innerHTML strings --
+   picks up help just by carrying a data-help="..." attribute; no per-element
+   wiring needed, so it survives the app's frequent innerHTML re-renders
+   (renderTargets/renderTheoryCard/etc. regenerate their DOM constantly).
+   pointer-events:none on the tip itself means it can never intercept a
+   click. Position is clamped to the viewport so it can't render off-screen.
+   ============================================================ */
+const helpTip=document.createElement("div");
+helpTip.id="helpTip";
+document.body.appendChild(helpTip);
+function _helpPosition(x,y){
+  const pad=12, vw=window.innerWidth, vh=window.innerHeight;
+  const r=helpTip.getBoundingClientRect();
+  let left=x+16, top=y+18;
+  if(left+r.width+pad>vw) left=x-r.width-16;
+  if(left<pad) left=pad;
+  if(top+r.height+pad>vh) top=y-r.height-14;
+  if(top<pad) top=pad;
+  helpTip.style.left=left+"px";
+  helpTip.style.top=top+"px";
+}
+document.addEventListener("mouseover",e=>{
+  const t=e.target.closest("[data-help]");
+  if(!t) return;
+  helpTip.textContent=t.getAttribute("data-help");
+  helpTip.style.display="block";
+  _helpPosition(e.clientX,e.clientY);
+});
+document.addEventListener("mousemove",e=>{
+  if(helpTip.style.display!=="block") return;
+  const t=e.target.closest("[data-help]");
+  if(t) _helpPosition(e.clientX,e.clientY); else helpTip.style.display="none";
+});
+document.addEventListener("mouseout",e=>{
+  const t=e.target.closest("[data-help]");
+  if(t && (!e.relatedTarget || !t.contains(e.relatedTarget))) helpTip.style.display="none";
+});
+document.addEventListener("scroll",()=>{helpTip.style.display="none";},true);
+
 $("provenance").textContent=PROJECT.provenance_line;
 $("buildInfo").innerHTML="Built from <b>"+PROJECT.built_from.join("</b>, <b>")+
   "</b> on "+PROJECT.built_at+". Rebuild with <span class='mono'>python scripts/build_app.py</span> after "+
@@ -2072,7 +2126,7 @@ function renderTargets(){
     const info=PROJECT.metric_info[k]||{};
     const mk=(idx)=>el("input",{type:"number",step:"0.01",value:String(CFG.targets[k][idx]),
       oninput:e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){CFG.targets[k][idx]=v;CFG.targetSet="custom";renderPresets();}}});
-    tb.appendChild(el("tr",{},[el("td",{class:"mono",text:k}),el("td",{},[mk(0)]),el("td",{},[mk(1)]),
+    tb.appendChild(el("tr",{},[el("td",{class:"mono dh","data-help":(info.desc||"")+" (provenance: "+(info.provenance||"unknown")+")",text:k}),el("td",{},[mk(0)]),el("td",{},[mk(1)]),
       el("td",{},[el("span",{class:"tag "+(info.provenance||"").split("-")[0],text:info.provenance||"—"})]),
       el("td",{class:"muted",text:info.desc||""})]));
   }
@@ -2085,7 +2139,8 @@ function renderWeights(){
   $("wSum").textContent="sum = "+total.toFixed(4);
   for(const k of PROJECT.metric_order){
     if(CFG.weights[k]===undefined) continue;
-    tb.appendChild(el("tr",{},[el("td",{class:"mono",text:k}),
+    const info=PROJECT.metric_info[k]||{};
+    tb.appendChild(el("tr",{},[el("td",{class:"mono dh","data-help":info.desc||"",text:k}),
       el("td",{},[el("input",{type:"number",step:"0.005",value:String(CFG.weights[k]),
         oninput:e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){CFG.weights[k]=v;renderWeights();}}})]),
       el("td",{class:"muted mono",text:total?(100*CFG.weights[k]/total).toFixed(1)+"%":"—"})]));
@@ -2258,15 +2313,15 @@ function renderResults(){
   $("meta").textContent="resolved in "+tries+" tries · "+cand.duration.toFixed(0)+"s · "+
     cand.tempo+" bpm · root "+noteName(cand.root)+" · "+cand.melody.length+" melody notes";
   const kinship=RESULTS[SELECTED].kinship;
-  $("kinshipRow").textContent=(kinship!=null)
-    ? "kinship to imported riff: "+(100*kinship).toFixed(0)+"% of its top motifs recur in this variant (readout only, not scored into the composite)"
+  $("kinshipRow").innerHTML=(kinship!=null)
+    ? "<span class='dh' data-help='How much of this generated variant traces back to your imported riff&#39;s own distinctive material: the percentage of the riff&#39;s top-ranked motifs that show up recurring in this variant. Shown for information only — it is never added into the weighted composite score above.'>kinship to imported riff</span>: "+(100*kinship).toFixed(0)+"% of its top motifs recur in this variant (readout only, not scored into the composite)"
     : "";
   const sel=RESULTS[SELECTED];
   const universalRes=sel.universalRes;
   const dualParts=[];
   if(CFG.styleBlend>0 && universalRes){
-    dualParts.push("composite vs blended targets (s="+CFG.styleBlend.toFixed(2)+"): "+(100*res.composite).toFixed(1)+
-      "%   ·   vs pure universal targets: "+(100*universalRes.composite).toFixed(1)+"%");
+    dualParts.push("<span class='dh' data-help='The composite score when scored against the targets actually used for this run — a blend of universal targets and your riff&#39;s own measured range, at the current style blend s.'>composite vs blended targets</span> (s="+CFG.styleBlend.toFixed(2)+"): "+(100*res.composite).toFixed(1)+
+      "%   ·   <span class='dh' data-help='For comparison, what the same composition would score against the pure universal hit targets (s=0), ignoring the riff-blend entirely — shows the cost of leaning toward the riff&#39;s style.'>vs pure universal targets</span>: "+(100*universalRes.composite).toFixed(1)+"%");
   }
   if(CFG.theoryBlend>0 && sel.theoryScore!=null){
     // Show BOTH the theory-styled ranking composite AND the pure universal
@@ -2279,9 +2334,9 @@ function renderResults(){
     const comps=[["sd","sd-over-chord"],["modal","modal"],["nct","nct"],["rhythm","rhythm"],["schema","schema"]]
       .filter(([k])=>al[k]!=null)
       .map(([k,lbl])=>lbl+" "+(100*al[k]).toFixed(0)+"%").join(" · ");
-    dualParts.push("theory-styled composite (t="+CFG.theoryBlend.toFixed(2)+"): "+(100*sel.rankComposite).toFixed(1)+
-      "%   ·   vs pure universal composite: "+(100*uni).toFixed(1)+
-      "%   ·   combined alignment: "+(100*sel.theoryScore).toFixed(0)+"%"+
+    dualParts.push("<span class='dh' data-help='The composite score used to rank candidates when theory blend t is active — includes the theory-alignment bonus for matching the selected quirks, on top of the normal weighted composite.'>theory-styled composite</span> (t="+CFG.theoryBlend.toFixed(2)+"): "+(100*sel.rankComposite).toFixed(1)+
+      "%   ·   <span class='dh' data-help='For comparison, the plain weighted composite against pure universal targets, with no theory-quirk bonus — shows the cost of leaning toward the riff&#39;s theory quirks.'>vs pure universal composite</span>: "+(100*uni).toFixed(1)+
+      "%   ·   <span class='dh' data-help='How well this composition matches the selected (checked) theory quirks overall, 0-100%, averaged across the wired mechanisms below. This is what theory blend t is steering toward.'>combined alignment</span>: "+(100*sel.theoryScore).toFixed(0)+"%"+
       (comps?"   ·   ["+comps+"]":""));
   }
   $("dualScoreRow").innerHTML=dualParts.join("<br>");
@@ -2297,7 +2352,7 @@ function renderResults(){
       el("div",{class:"band",style:"left:"+(100*bandL)+"%;width:"+(100*(bandR-bandL))+"%"}),
       el("div",{class:"mark",style:"left:"+(100*pos)+"%;background:"+(s>=0.999?"var(--ok)":"var(--warn)")})]);
     tb.appendChild(el("tr",{},[
-      el("td",{class:"mono",text:k}),
+      el("td",{class:"mono dh","data-help":(info.desc||"")+" (provenance: "+(info.provenance||"unknown")+")",text:k}),
       el("td",{class:"mono",style:"color:"+(s>=0.999?"var(--ok)":"var(--warn)"),text:fmt(v)}),
       el("td",{class:"mono muted",text:fmt(lo)+" – "+fmt(hi)}),
       el("td",{},[bar]),
@@ -2965,8 +3020,10 @@ function renderRiffCard(){
     const v=metrics[k], [lo,hi]=targets[k];
     const inRange=v>=lo&&v<=hi;
     const vStr=(typeof v==="number"&&!Number.isInteger(v))?v.toFixed(3):String(v);
+    const info=PROJECT.metric_info[k]||{};
+    const desc=(info.desc||"").replace(/'/g,"&#39;");
     return "<tr>"+
-      "<td class='mono' style='padding:2px 8px 2px 0'>"+k+"</td>"+
+      "<td class='mono dh' data-help='"+desc+" (provenance: "+(info.provenance||"unknown")+")' style='padding:2px 8px 2px 0'>"+k+"</td>"+
       "<td class='mono' style='padding:2px 8px;text-align:right'>"+vStr+"</td>"+
       "<td class='mono muted' style='padding:2px 8px;text-align:right'>"+lo+"–"+hi+"</td>"+
       "<td style='padding:2px 0;color:"+(inRange?"var(--ok)":"var(--warn)")+"'>"+
@@ -2977,10 +3034,11 @@ function renderRiffCard(){
     "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
     "<b style='font-size:12.5px'>Riff analysis</b>"+
     "<div class='muted' style='margin-top:2px;font-size:11.5px'>Measured against the active target set (\""+CFG.targetSet+"\"). "+
-    "<span style='color:var(--warn)'>Niche signature</span> = outside the universal range (the riff's distinctive "+
-    "character); <span style='color:var(--ok)'>universal-friendly</span> = already inside it.</div>"+
+    "Hover a metric name for what it measures. "+
+    "<span style='color:var(--warn)' class='dh' data-help='This metric&#39;s measured value on your riff falls outside the universal target band — part of what makes the riff sound distinctive rather than generic-hit-shaped.'>Niche signature</span> = outside the universal range (the riff's distinctive "+
+    "character); <span style='color:var(--ok)' class='dh' data-help='This metric&#39;s measured value already falls inside the universal target band, i.e. it already matches how typical hits measure on this metric.'>universal-friendly</span> = already inside it.</div>"+
     "<table style='margin-top:8px;border-collapse:collapse;font-size:12px'><tbody>"+rows+"</tbody></table>"+
-    "<div class='muted' style='margin-top:6px;font-size:11.5px'>composite: "+IMPORTED.fingerprint.composite.toFixed(3)+"</div>"+
+    "<div class='muted dh' style='margin-top:6px;font-size:11.5px' data-help='The riff&#39;s own weighted composite score, i.e. how well the imported riff itself already scores against the active targets — the same scoring formula used for generated candidates.'>composite: "+IMPORTED.fingerprint.composite.toFixed(3)+"</div>"+
     "</div>";
 }
 // Detected-motifs panel: lets the user browse every motif extractMotifs()
@@ -3025,16 +3083,18 @@ function renderMotifCard(){
     "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
     "<div class='row spread'><b style='font-size:12.5px'>Detected motifs</b>"+
     "<select id='motifLenFilter' class='mono' style='font-size:11.5px'>"+opts+"</select></div>"+
-    "<div class='muted' style='margin-top:2px;font-size:11.5px'>Checked motifs are eligible for the quote knob (q); "+
+    "<div class='muted' style='margin-top:2px;font-size:11.5px'>Checked motifs are eligible for the "+
+    "<span class='dh' data-help='The quote amount slider (q) at the top of the app. When q > 0, the generator is nudged to insert a checked motif verbatim (same pitch intervals and rhythm) into the melody it writes.'>quote knob (q)</span>; "+
     "unchecked ones are never quoted. Click ▶ to hear a motif at its original pitch and rhythm (Stop above silences "+
-    "it too). "+selCount+" of "+motifs.length+" selected. Ranked by salience (length, repetition, metrical "+
+    "it too). "+selCount+" of "+motifs.length+" selected. Ranked by "+
+    "<span class='dh' data-help='A short recurring melodic fragment found by scanning the imported riff for repeated pitch-interval + rhythm patterns.'>salience</span> (length, repetition, metrical "+
     "placement) — higher score is more distinctive/repeated in the source riff.</div>"+
     "<table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
-    "<th></th><th></th><th class='muted' style='text-align:right;padding:2px 8px'>len</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>intervals</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>rhythm</th>"+
-    "<th class='muted' style='text-align:right;padding:2px 8px'>count</th>"+
-    "<th class='muted' style='text-align:right;padding:2px 8px'>score</th>"+
+    "<th data-help='Include this motif as a candidate for the quote knob (q).'></th><th data-help='Preview: play this motif at its original pitch and rhythm.'></th><th class='muted dh' style='text-align:right;padding:2px 8px' data-help='Number of notes in the motif.'>len</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='The sequence of melodic intervals (in semitones) between consecutive notes of the motif — its pitch shape.'>intervals</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='The gap (in seconds) before each note — the motif&#39;s rhythmic shape.'>rhythm</th>"+
+    "<th class='muted dh' style='text-align:right;padding:2px 8px' data-help='How many times this exact pattern recurs in the imported riff.'>count</th>"+
+    "<th class='muted dh' style='text-align:right;padding:2px 8px' data-help='Salience score: combines length, repetition count, and metrical placement into one ranking — higher means more distinctive/memorable in the source riff.'>score</th>"+
     "</tr></thead><tbody>"+rows+"</tbody></table>"+
     "</div>";
 
@@ -3109,19 +3169,19 @@ function renderTheoryCard(){
   const ctEv=s.chordToneEvidence;
   const summaryHtml=
     "<div style='margin-top:8px;font-size:12px;line-height:1.75'>"+
-    "<span class='muted'>key</span> <span class='mono' style='color:var(--fg)'>"+
+    "<span class='muted dh' data-help='The detected tonic (key center) and mode (major/minor/etc.) of the imported riff, found by key-detection over its notes.'>key</span> <span class='mono' style='color:var(--fg)'>"+
       _theoryEsc((s.key&&s.key.tonicName)||"?")+" "+_theoryEsc((s.key&&s.key.mode)||"")+"</span>"+
-    " &nbsp;·&nbsp; <span class='muted'>meter</span> <span class='mono'>"+
+    " &nbsp;·&nbsp; <span class='muted dh' data-help='Detected time signature (beats per bar / beat unit).'>meter</span> <span class='mono'>"+
       (s.meter?s.meter.join("/"):"?")+"</span>"+
-    " &nbsp;·&nbsp; <span class='muted'>notes</span> <span class='mono'>"+s.nNotes+"</span>"+
-    " &nbsp;·&nbsp; <span class='muted'>chord-tone rate</span> <span class='mono'>"+
+    " &nbsp;·&nbsp; <span class='muted dh' data-help='Total melody notes analyzed in the imported riff.'>notes</span> <span class='mono'>"+s.nNotes+"</span>"+
+    " &nbsp;·&nbsp; <span class='muted dh' data-help='Share of melody notes that are chord tones (belong to the chord sounding underneath) rather than non-chord tones (passing/neighbor/etc. notes).'>chord-tone rate</span> <span class='mono'>"+
       (s.chordToneRate!=null?s.chordToneRate.toFixed(3):"—")+"</span>"+
       (ctEv?" <span class='muted'>("+ctEv.nChordTones+"/"+ctEv.nNotes+")</span>":"")+
-    "<br><span class='muted'>mean IC</span> "+meanIC+
-    " &nbsp;·&nbsp; <span class='muted'>dominant modal inflection</span> "+
+    "<br><span class='muted dh' data-help='Mean information content (in bits) of the melody under a corpus expectancy model — roughly, how surprising/unpredictable the note-to-note choices are. Delta vs corpus shows whether this riff is more (+) or less (-) predictable than the average corpus song.'>mean IC</span> "+meanIC+
+    " &nbsp;·&nbsp; <span class='muted dh' data-help='The chromatic scale-degree alteration (like b7 or #4) that shows up most in this riff relative to the plain diatonic scale — a signature \"modal color\" if one stands out.'>dominant modal inflection</span> "+
       (s.dominantModalInflection?"<span class='mono' style='color:var(--ok)'>"+_theoryEsc(s.dominantModalInflection)+"</span>":"<span class='muted'>none</span>")+
-    "<br><span class='muted'>quirks by dimension:</span> "+dimCounts+
-    "<br><span class='muted'>total quirks</span> <span class='mono'>"+s.nQuirks+"</span> "+
+    "<br><span class='muted dh' data-help='Count of detected quirks in each analysis dimension: melody/harmony (scale-degree-over-chord habits), rhythm (onset placement/syncopation habits), schema (stock melodic-harmonic templates used or avoided). \"sig\" = past the significance floor.'>quirks by dimension:</span> "+dimCounts+
+    "<br><span class='muted dh' data-help='Total number of quirks (distinctive statistical habits) detected across all dimensions for this riff, versus how many cleared the significance floor (effect size + confidence-interval check).'>total quirks</span> <span class='mono'>"+s.nQuirks+"</span> "+
       "<span class='muted'>·</span> <span class='mono' style='color:var(--ok)'>"+s.nSignificant+"</span> <span class='muted'>significant</span>"+
     "</div>";
 
@@ -3178,12 +3238,13 @@ function renderTheoryCard(){
 
   card.innerHTML=
     "<div style='border:1px solid var(--line);border-radius:9px;padding:12px'>"+
-    "<div class='row spread'><b style='font-size:12.5px'>Theory analysis</b>"+
-    "<select id='theoryDimFilter' class='mono' style='font-size:11.5px'>"+dimOpts+"</select></div>"+
+    "<div class='row spread'><b style='font-size:12.5px' class='dh' data-help='A \"quirk\" is a statistically distinctive habit found in your imported riff by comparing it against the Hooktheory corpus: e.g. it favors a certain scale degree over a certain chord, plays a certain rhythmic cell more/less than typical, or uses/avoids a stock melodic-harmonic template. Each row below is one quirk.'>Theory analysis</b>"+
+    "<select id='theoryDimFilter' class='mono' style='font-size:11.5px' data-help='Filter the quirk table to one analysis dimension: melody/harmony, rhythm, or schema.'>"+dimOpts+"</select></div>"+
     "<div class='muted' style='margin-top:2px;font-size:11.5px'>The v9 quirk profile: melody-over-harmony, "+
     "rhythm, and schema deviations from the Theorytab corpus, ranked by effect size (signed z). "+
     "<span style='color:var(--ok)'>&#9733;</span> = significant (past the effect + confidence-interval floor). "+
-    "Each quirk maps to the generation mechanism that would reproduce it.</div>"+
+    "Each quirk maps to the generation mechanism that would reproduce it. Turn on theory blend "+
+    "<span class='mono'>t</span> above to have selected quirks bias generation.</div>"+
     summaryHtml+
     "<div class='row' style='margin-top:8px;gap:12px;align-items:center'>"+
     "<label class='lbl' style='cursor:pointer'><input type='checkbox' id='theorySigOnly'"+(_theorySigOnly?" checked":"")+
@@ -3198,16 +3259,16 @@ function renderTheoryCard(){
     nSdSel+" of "+nSd+" wired quirks selected. "+
     "Syncopation/swing quirks have no generation hook (readout only).</div>"+
     "<div style='overflow-x:auto'><table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
-    "<th class='muted' style='text-align:center;padding:2px 8px' title='reinforce via theory blend t'>use</th>"+
-    "<th class='muted' style='text-align:right;padding:2px 8px'>#</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>dim</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>name</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>detail</th>"+
-    "<th class='muted' style='text-align:right;padding:2px 8px'>effect</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>evidence</th>"+
-    "<th class='muted' style='text-align:center;padding:2px 8px'>sig</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>tag</th>"+
-    "<th class='muted' style='text-align:left;padding:2px 8px'>generation mechanism</th>"+
+    "<th class='muted dh' style='text-align:center;padding:2px 8px' data-help='Check to reinforce this quirk when theory blend (t) > 0. Only quirks with a wired generation mechanism (not a dash) get a real checkbox.'>use</th>"+
+    "<th class='muted dh' style='text-align:right;padding:2px 8px' data-help='Rank by effect size within this quirk&#39;s dimension — #1 is the strongest deviation from the corpus norm.'>#</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='Which analysis dimension this quirk belongs to: melody/harmony (scale degree vs. sounding chord), rhythm (onset timing/syncopation), or schema (stock melodic-harmonic templates).'>dim</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='Short identifier for the quirk, e.g. a scale-degree-over-chord cell or a named rhythmic template.'>name</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='The specific cell being measured, in full (hover a truncated value to see it all).'>detail</th>"+
+    "<th class='muted dh' style='text-align:right;padding:2px 8px' data-help='Signed effect size (z-score) of how far the riff&#39;s rate for this cell deviates from the corpus average. Positive = riff does this MORE than typical; negative = LESS. Larger magnitude = stronger habit.'>effect</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='Raw counts behind the effect: how often this cell occurred in the riff (left, as count/total) vs. in the corpus (right, as count/total).'>evidence</th>"+
+    "<th class='muted dh' style='text-align:center;padding:2px 8px' data-help='Whether this quirk clears the significance floor (star) or not (dot) — i.e. whether the effect is large and well-evidenced enough to trust, not just noise.'>sig</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='Structural quirks reflect deep habits (e.g. schema/phrase-level choices); surface quirks are more local/decorative (e.g. a single scale-degree preference). Both are real, but structural ones tend to matter more for the riff&#39;s overall identity.'>tag</th>"+
+    "<th class='muted dh' style='text-align:left;padding:2px 8px' data-help='Which part of the generator would reproduce this quirk if theory blend (t) is turned on and this quirk is checked.'>generation mechanism</th>"+
     "</tr></thead><tbody>"+
     (rows||"<tr><td colspan='10' class='muted' style='padding:8px'>No quirks match the current filter.</td></tr>")+
     "</tbody></table></div>"+

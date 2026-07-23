@@ -785,24 +785,60 @@ function blendTargets(universalTargets,riffFingerprint,dispersion,s){
    theoryBlend weight and the quirk's effect size, conditioned on the correct
    sounding chord (the same roman-numeral loop the chords are rendered from).
 
-   DEFERRED (structured to plug in later, intentionally NOT implemented here
-   to keep T13 bounded + correct):
-     - nct_treatment  (GM_NCT)         -> NCT insertion/resolution rules
-     - modal_inflection (GM_MODAL)     -> scale substitution + borrowed unlock
-     - rhythm_* (GM_RHYTHM_TEMPLATE / GM_SYNCOPATION) -> onset-grid templates
-     - schema_frame (GM_SCHEMA)        -> quote machinery in scale-degree space
-     - contour signature               -> leap-continuation bias
-   Each maps to its own conditioning surface; currentTheoryState() below is the
-   single extension point (add a parallel state object + a parallel apply step
-   guarded by the same theoryBlend>0 gate). The diatonic generator also cannot
-   render the chromatic ALTERATION of an inflected label (b7, #4): we bias
-   toward the label's base diatonic degree-class, which is exactly right for
-   the diatonic quirks (5,6,...) and the closest a diatonic generator can do
-   for inflected ones -- rendering the actual accidental is the deferred modal
-   mechanism above.
+   WIRED NOW (v9 follow-up -- each a SEPARATE gated apply step under the same
+   theoryBlend>0 gate, added as a parallel sub-state on currentTheoryState()'s
+   return; each short-circuits before touching ANY rng when theoryBlend<=0 OR
+   its own kind has no selected quirk, preserving the t=0 byte-identical rule
+   AND the T13 "only sd selected" default):
+     - sd_over_chord    (byChord)  -> chord-conditioned degree bias   [T13]
+     - modal_inflection (modal)    -> renders the chromatic ALTERATION of an
+        over-used inflected label (b7,#4,b3): after the diatonic degree is
+        chosen, shift the pitch by the label's accidental when the note's
+        degree-CLASS matches a positively-favoured modal label. Extends T13's
+        degree bias to carry inflection (T13 could only hit the base class).
+     - nct_treatment    (nct)      -> post-degree chord-tone/NCT nudge vs the
+        sounding DIATONIC roman triad, conditioned on metrical position; moves
+        the candidate's chord-tone rate toward the riff's habit and biases
+        where NCTs land. Borrowed/altered romans (b/# prefix) are skipped
+        (their triad is chromatic -- the diatonic generator can't voice it).
+     - rhythm_histogram / rhythm_template (rhythm) -> onset-grid template: an
+        alternate onset generator in buildPhrase that places onsets on the 16th
+        grid, weighted toward the riff's emphasised metrical cells and its
+        matched named templates (tresillo, ...). Only path that can produce the
+        3+3+2 (0.75-beat) spacing the stock 0.5/1.0 generator never emits.
+     - schema_frame     (schema)   -> quote machinery lifted to scale-degree
+        space: parses the frame key's `s:` step sequence and quotes it as a
+        diatonic degree phrase (the theory-space analog of the `q` motif quote).
+   STILL DEFERRED (documented, not faked):
+     - contour signature -> leap-continuation bias. The v9 profile emits NO
+        contour/leap quirk KIND (dimensions are melody_harmony|rhythm|schema;
+        MECHANISM_BY_KIND has no contour entry). Leap habits are already carried
+        inside the schema frames' `s:` steps and are quoted by the schema
+        mechanism above, so there is no distinct quirk to condition a separate
+        contour step on without inventing a new analysis-engine output -- out of
+        scope for a generation-wiring task. See report.
    ============================================================ */
 const THEORY_BIAS_GAIN=3.0;   // max extra probability mass a full-strength +quirk adds to its target degree-class (vs 1.0 baseline on the stock choice)
 const THEORY_EFFECT_REF=3.0;  // |signed z| that counts as "full strength" (min(1,|z|/REF)); larger effects are capped, not unbounded
+const THEORY_MODAL_GAIN=1.0;  // max per-note probability a full-strength +modal quirk uses to render its accidental (b7/#4) on a matching degree-class
+const THEORY_NCT_GAIN=0.9;    // max per-note probability a full-strength nct quirk uses to flip a note's chord-tone status
+const THEORY_RHYTHM_GAIN=4.0; // multiplicative emphasis a full-strength rhythm quirk puts on its 16th cell / template cells in the onset picker
+const THEORY_SCHEMA_GAIN=0.9; // max per-phrase probability a full-strength schema quirk uses to quote its scale-degree frame
+// the diatonic degree-step size (in 16ths) the onset picker may choose between
+// when the rhythm mechanism is active: 8th, dotted-8th, 1/4, dotted-1/4 (the
+// tresillo 3+3+2 gap), 1/2. The stock picker can only ever emit 0.5/1.0-beat
+// (2/4-sixteenth) gaps, so a template like tresillo is UNREACHABLE without this.
+const THEORY_RHY_STEPS=[2,3,4,6,8];
+// Local copy of the named onset-grid templates. The canonical TEMPLATES table
+// lives in the analysis-engine IIFE (separate scope, exposes only
+// window.analyzeRiffTheory), so the generator keeps its own copy. Kept
+// byte-identical to that table -- see rhythm_analysis TEMPLATES.
+const THEORY_TEMPLATES={tresillo:[0,6,12],son_clave_32:[0,3,6,10,12],
+  dembow:[0,3,4,6,8,11,12,14],double_tresillo:[0,3,6,9,12,14]};
+// kinds that get a real, generation-wired "use" checkbox now (was only sd):
+const THEORY_WIRED_KINDS={sd_over_chord:1,modal_inflection:1,nct_treatment:1,
+  rhythm_histogram:1,rhythm_template:1,schema_frame:1};
+const ROMAN_CLASS_MAP={I:0,II:1,III:2,IV:3,V:4,VI:5,VII:6};
 
 // default the sd_over_chord quirks' `.selected` flag (mirrors motif .selected):
 // significant sd-over-chord quirks are ON by default, the rest OFF. Only ever
@@ -810,7 +846,11 @@ const THEORY_EFFECT_REF=3.0;  // |signed z| that counts as "full strength" (min(
 function theoryInitSelection(prof){
   if(!prof||!prof.quirks) return;
   for(const q of prof.quirks){
-    if(q.kind==="sd_over_chord" && q.selected===undefined) q.selected=!!q.significant;
+    // every generation-wired kind now defaults .selected = significant (was
+    // only sd_over_chord in T13). Only ever SETS undefined -- never clobbers a
+    // user's checkbox. Non-wired kinds (rhythm_syncopation/rhythm_swing) stay
+    // untouched: they have no generation hook, so their box stays a dash.
+    if(THEORY_WIRED_KINDS[q.kind] && q.selected===undefined) q.selected=!!q.significant;
   }
 }
 // "b7 over bVII" -> {dc:6, roman:"bVII"} ; "6 over V" -> {dc:5, roman:"V"}.
@@ -829,23 +869,179 @@ function theoryParseCell(cell){
 // strict no-op (theoryBlend<=0, no profile, or no selected sd_over_chord
 // quirk). Returning null is what makes the t=0 boundary byte-identical:
 // generate()/search() never touch RNG or scoring in the theory branch.
+// "b7 usage" -> {dc:6, infl:-1}; "6 usage" -> {dc:5, infl:0}. The leading
+// run of #/b is the accidental (sd_label's inverse); the trailing digit is the
+// diatonic degree. Used to render the actual chromatic alteration (modal mech).
+function theoryParseModalLabel(cell){
+  const label=String(cell).split(" ")[0];
+  const m=label.match(/^([#b]*)(\d+)$/); if(!m) return null;
+  const deg=parseInt(m[2],10); if(!(deg>=1&&deg<=7)) return null;
+  let infl=0; for(const ch of m[1]) infl+=(ch==="#"?1:-1);
+  if(infl===0) return null; // a base diatonic class carries no accidental
+  return {dc:(deg-1)%7,infl};
+}
+// "onset rate at beat 2 e" -> 4  (inverse of _cellName16th): the 16th-cell
+// index 0..15 the rhythm histogram quirk speaks about.
+function theoryParseHistCell(cell){
+  const m=String(cell).match(/beat\s+(\d+)\s*([ea&]?)/i); if(!m) return null;
+  const beat=parseInt(m[1],10); const suf={"":0,"e":1,"&":2,"a":3}[m[2].toLowerCase()]||0;
+  const i=(beat-1)*4+suf; return (i>=0&&i<16)?i:null;
+}
+// diatonic root degree-CLASS (0-based) of a roman-numeral chord label, or null
+// for a borrowed/altered chord (b/# prefix -- chromatic triad the diatonic
+// generator cannot voice, so nct treatment abstains on it).
+function romanRootClass(roman){
+  const s=String(roman); if(!s) return null;
+  if(s[0]==="b"||s[0]==="#") return null;
+  const m=s.match(/^[IVXivx]+/); if(!m) return null;
+  const up=m[0].toUpperCase();
+  return ROMAN_CLASS_MAP[up]!=null?ROMAN_CLASS_MAP[up]:null;
+}
+// "s:+2,-1,+2" component of a schema frame key -> [2,-1,2] scale-degree steps.
+function theoryParseFrameSteps(key){
+  const m=String(key).match(/\|s:([^|]*)/); if(!m) return null;
+  if(m[1]==="") return null;
+  const steps=m[1].split(",").map(x=>parseInt(x,10));
+  if(steps.some(x=>Number.isNaN(x))||!steps.length) return null;
+  return steps;
+}
+// Build the generation-time state, or null when the WHOLE theory branch must be
+// a strict no-op (theoryBlend<=0, no profile, or no selected wired quirk of any
+// kind). Each sub-state (byChord/modal/nct/rhythm/schema) is itself null unless
+// ITS kind has a selected quirk -- so e.g. selecting only rhythm quirks leaves
+// byChord empty (theoryBiasDegree no-ops, no rng) and modal/nct/schema null
+// (their apply steps short-circuit, no rng). This is what keeps every mechanism
+// independent AND keeps the T13 "only sd selected" default byte-identical.
 function currentTheoryState(cfg){
   if(!(cfg.theoryBlend>0)) return null;
   const prof=window.LAST_THEORY_PROFILE;
   if(!prof||!prof.quirks||!prof.quirks.length) return null;
   theoryInitSelection(prof);
-  const byChord={};
-  let any=false;
+  const blend=cfg.theoryBlend;
+  const byChord={}; let anySd=false;
+  const modalByClass={}; let anyModal=false;
+  const nct={ctSign:0,ctW:0,posW:{downbeat:0,strong:0,offbeat:0},resolveSign:0}; let anyNct=false;
+  const cellWeight=new Array(16).fill(1); const templateCells={}; let anyRhythm=false;
+  const frames=[]; let anySchema=false;
   for(const q of prof.quirks){
-    if(q.kind!=="sd_over_chord"||!q.selected) continue;
-    const p=theoryParseCell(q.cell); if(!p) continue;
+    if(!q.selected) continue;
     const z=Number(q.effectSize)||0;
     const w=Math.min(1,Math.abs(z)/THEORY_EFFECT_REF);
-    if(w<=0) continue;
-    (byChord[p.roman]||(byChord[p.roman]=[])).push({dc:p.dc,w,sign:z>=0?1:-1});
-    any=true;
+    if(q.kind==="sd_over_chord"){
+      const p=theoryParseCell(q.cell); if(!p||w<=0) continue;
+      (byChord[p.roman]||(byChord[p.roman]=[])).push({dc:p.dc,w,sign:z>=0?1:-1});
+      anySd=true;
+    }else if(q.kind==="modal_inflection"){
+      const p=theoryParseModalLabel(q.cell); if(!p||w<=0||z<=0) continue; // only +over-use renders an accidental
+      const cur=modalByClass[p.dc];
+      if(!cur||w>cur.w) modalByClass[p.dc]={infl:p.infl,w}; // dominant +target per class
+      anyModal=true;
+    }else if(q.kind==="nct_treatment"){
+      const cell=String(q.cell);
+      if(cell==="chord-tone rate"){ nct.ctSign=z>=0?1:-1; nct.ctW=w; anyNct=true; }
+      else if(cell==="NCT resolution rate"){ nct.resolveSign=z>=0?1:-1; anyNct=true; }
+      else if(cell.indexOf("NCT on ")===0){ const pos=cell.slice(7); if(nct.posW[pos]!=null){ nct.posW[pos]=(z>=0?1:-1)*w; anyNct=true; } }
+    }else if(q.kind==="rhythm_histogram"){
+      const i=theoryParseHistCell(q.cell); if(i==null||w<=0) continue;
+      cellWeight[i]*= (z>=0?(1+THEORY_RHYTHM_GAIN*w):Math.max(0.05,1-w));
+      anyRhythm=true;
+    }else if(q.kind==="rhythm_template"){
+      const name=String(q.cell).replace(/ rate$/,""); const cells=THEORY_TEMPLATES[name];
+      if(!cells||w<=0||z<=0) continue; // +template-heavy -> reinforce its cells
+      for(const c of cells) templateCells[c]=Math.max(templateCells[c]||0,w);
+      anyRhythm=true;
+    }else if(q.kind==="schema_frame"){
+      const steps=theoryParseFrameSteps(q.cell); if(!steps||w<=0||z<=0) continue; // +novel/overuse -> quotable
+      frames.push({steps,w}); anySchema=true;
+    }
   }
-  return any?{blend:cfg.theoryBlend,byChord}:null;
+  if(!(anySd||anyModal||anyNct||anyRhythm||anySchema)) return null;
+  return {blend,byChord,
+    modal:anyModal?{byClass:modalByClass}:null,
+    nct:anyNct?nct:null,
+    rhythm:anyRhythm?{cellWeight,templateCells}:null,
+    schema:anySchema?{frames,prob:Math.min(1,blend*THEORY_SCHEMA_GAIN)}:null};
+}
+// --- modal: render the accidental after the diatonic pitch is chosen ---
+// Draws exactly ONE rng when the note's degree-class carries a +modal target,
+// ZERO otherwise. Positive draw shifts the pitch by the label's accidental
+// (b7 -> -1 semitone, #4 -> +1), the alteration T13's degree bias could not
+// reach. Never called unless tstate.modal is non-null (kind was selected).
+function theoryModalInflect(rng,pitch,deg,modal,blend){
+  const dc=((deg%7)+7)%7, t=modal.byClass[dc];
+  if(!t) return pitch;
+  if(rng()<blend*t.w*THEORY_MODAL_GAIN) return pitch+t.infl;
+  return pitch;
+}
+// --- nct: nudge chord-tone status vs the sounding DIATONIC roman triad ---
+// Draws ONE rng only when the note is "eligible" (a chord tone while the riff
+// is NCT-heavy, or an NCT while the riff is chord-tone-heavy) on a diatonic
+// roman; ZERO otherwise. Eligibility is deterministic given deg+roman, so the
+// rng stream stays consistent. Creating an NCT steps the degree by -1 (a
+// diatonic neighbour, guaranteed off the triad); removing one snaps to the
+// nearest triad class. Metrical position scales the flip probability by the
+// riff's "NCT on <pos>" habit.
+function theoryNctAdjust(rng,deg,roman,beat,nct,blend){
+  const dc0=romanRootClass(roman); if(dc0==null) return deg;
+  const dc=((deg%7)+7)%7;
+  const isCT=(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7);
+  // metrical position of this note (mirrors nct_classify.accent_rank/accent_name,
+  // inlined -- accentName lives in the separate analysis-engine scope): beat 0 in
+  // bar = downbeat, other integer beats = strong, anything off-grid = offbeat.
+  const bb=((beat%4)+4)%4, nearInt=Math.abs(bb-Math.round(bb))<1e-6;
+  const pos=(nearInt&&Math.round(bb)%4===0)?"downbeat":(nearInt?"strong":"offbeat");
+  const posFactor=Math.max(0,1+blend*(nct.posW[pos]||0));
+  if(nct.ctSign<0 && isCT){
+    if(rng()<blend*nct.ctW*THEORY_NCT_GAIN*posFactor) return deg-1;
+    return deg;
+  }
+  if(nct.ctSign>0 && !isCT){
+    if(rng()<blend*nct.ctW){
+      let best=deg,err=Infinity;
+      for(const cls of [dc0,(dc0+2)%7,(dc0+4)%7]){
+        for(let k=-1;k<=1;k++){ const c=7*(Math.round((deg-cls)/7)+k)+cls; const e=Math.abs(c-deg); if(e<err){err=e;best=c;} }
+      }
+      return best;
+    }
+    return deg;
+  }
+  return deg;
+}
+// --- rhythm: alternate onset generator (buildPhrase, when tstate.rhythm) ---
+// Places `len` onsets on the 16th grid starting at cell 0, each next cell one
+// of THEORY_RHY_STEPS ahead, picked in proportion to that landing cell's riff
+// emphasis (histogram cellWeight x any template-cell boost). Draws exactly
+// len-1 rng. Returns onsets in BEATS (4 sixteenths / beat), matching the shape
+// buildPhrase's stock `beats` array carries.
+function theoryRhythmOnsets(rng,rhythm,len){
+  const beats=[0]; let cell=0;
+  for(let i=1;i<len;i++){
+    let tot=0; const ws=[];
+    for(const step of THEORY_RHY_STEPS){
+      const nc=cell+step, bar16=((nc%16)+16)%16;
+      let wt=rhythm.cellWeight[bar16];
+      const tb=rhythm.templateCells[bar16]; if(tb) wt*=(1+THEORY_RHYTHM_GAIN*tb);
+      ws.push([nc,wt]); tot+=wt;
+    }
+    let u=rng()*tot, pick=ws[0][0];
+    for(const c of ws){ u-=c[1]; if(u<=0){pick=c[0];break;} }
+    cell=pick; beats.push(cell/4);
+  }
+  return beats;
+}
+// --- schema: quote a riff scale-degree frame as a diatonic degree phrase ---
+// Picks a frame weighted by effect strength (1 rng), walks its `s:` steps from
+// the section anchor. Returns {deg,beat} notes (NO pitch) -- a pure
+// scale-degree quote, so sd/modal biases still apply downstream, exactly like a
+// stock buildPhrase phrase. Straight-8th onsets (deterministic, no rng).
+function theorySchemaPhrase(rng,schema,anchorDeg){
+  const frames=schema.frames;
+  let tot=0; for(const f of frames) tot+=f.w;
+  let u=rng()*tot, pick=frames[0];
+  for(const f of frames){ u-=f.w; if(u<=0){pick=f;break;} }
+  const degs=[anchorDeg]; let d=anchorDeg;
+  for(const s of pick.steps){ d+=s; degs.push(d); }
+  return degs.map((dd,i)=>({deg:dd,beat:i*0.5}));
 }
 // Normalize a roman-numeral chord label to the vocabulary the byChord map is
 // keyed on (drop any chord-type suffix; case + accidental are significant and
@@ -914,6 +1110,66 @@ function theorySoundingRoman(chords,t){
   for(const c of chords){ if(c.start<=t && t<c.end) return theoryNormRoman(c.chord); }
   return null;
 }
+// Per-mechanism conditional soft-target alignments (a conditional
+// generalization of blendTargets, ONE per wired mechanism) plus a `combined`
+// mean over whichever mechanisms are active. Each stays a clearly separate
+// readout/ranking term -- NEVER folded into analyze()'s composite. Returns
+// nulls for inactive mechanisms so the caller/readout can show only the ones
+// the user actually turned on. Consumes no rng (pure measurement of a finished
+// candidate).
+function theoryAlignments(cand,tstate,scale){
+  const out={sd:null,modal:null,nct:null,rhythm:null,schema:null,combined:null};
+  // sd (T13): degree-over-chord alignment
+  out.sd=theoryScore(cand,tstate,scale);
+  // modal: rate of rendered chromatic (inflected) notes -- the alteration the
+  // mechanism injects. Higher = more of the riff's borrowed colour reproduced.
+  if(tstate.modal){
+    let chrom=0; for(const n of cand.melody){ if(theoryPitchDegClass(n.pitch,cand.root,scale)<0) chrom++; }
+    out.modal=cand.melody.length?chrom/cand.melody.length:null;
+  }
+  // nct: candidate chord-tone rate vs the sounding diatonic triad, scored in
+  // the DIRECTION of the riff's habit (NCT-heavy riff -> reward a low CT rate).
+  if(tstate.nct){
+    let ct=0,tot=0;
+    for(const n of cand.melody){
+      const dc0=romanRootClass(theorySoundingRoman(cand.chords,n.start)); if(dc0==null) continue;
+      const dc=theoryPitchDegClass(n.pitch,cand.root,scale); if(dc<0) continue;
+      tot++; if(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7) ct++;
+    }
+    if(tot){ const rate=ct/tot; out.nct=(tstate.nct.ctSign<0)?(1-rate):rate; }
+  }
+  // rhythm: fraction of onsets landing on emphasised/template 16th cells.
+  if(tstate.rhythm){
+    const tc=tstate.rhythm.templateCells, hasT=Object.keys(tc).length>0;
+    let num=0,den=0,wsum=0,wtot=0;
+    for(const n of cand.melody){
+      const cell=((Math.round((((n.beat%4)+4)%4)*4)%16)+16)%16;
+      den++; if(hasT&&tc[cell]!=null) num++;
+      wsum+=tstate.rhythm.cellWeight[cell]; wtot+=1;
+    }
+    if(hasT&&den) out.rhythm=num/den;
+    else if(wtot){ const avg=wsum/wtot; out.rhythm=Math.max(0,Math.min(1,avg/(1+THEORY_RHYTHM_GAIN))); }
+  }
+  // schema: fraction of quoted frames whose step sequence recurs in the
+  // candidate's diatonic degree-step stream.
+  if(tstate.schema&&tstate.schema.frames.length){
+    const degs=cand.melody.map(n=>pitchToDeg(cand.root,scale,n.pitch).deg);
+    const steps=[]; for(let i=1;i<degs.length;i++) steps.push(degs[i]-degs[i-1]);
+    let hit=0;
+    for(const f of tstate.schema.frames){
+      const fs=f.steps; let found=false;
+      for(let i=0;i+fs.length<=steps.length&&!found;i++){
+        let ok=true; for(let j=0;j<fs.length;j++){ if(steps[i+j]!==fs[j]){ok=false;break;} }
+        if(ok) found=true;
+      }
+      if(found) hit++;
+    }
+    out.schema=hit/tstate.schema.frames.length;
+  }
+  let s=0,c=0; for(const k of ["sd","modal","nct","rhythm","schema"]){ if(out[k]!=null){s+=out[k];c++;} }
+  out.combined=c?s/c:null;
+  return out;
+}
 
 function analyze(cand,cfg){
   const {metrics:mel,mono}=melodyMetrics(cand.melody);
@@ -943,13 +1199,23 @@ function analyze(cand,cfg){
    ============================================================ */
 function pick(rng,arr){return arr[Math.floor(rng()*arr.length)];}
 
-function buildPhrase(rng,cfg,role,anchorDeg,len){
-  const p=cfg.melody, degs=[anchorDeg], beats=[];
-  let deg=anchorDeg,t=0;
-  for(let i=0;i<len;i++){
-    beats.push(t);
-    // rhythm: mixture of straight and offbeat placements
-    t += rng()<p.offbeatChance ? p.offbeatStep : (rng()<0.5?0.5:1.0);
+function buildPhrase(rng,cfg,role,anchorDeg,len,tstate){
+  const p=cfg.melody, degs=[anchorDeg];
+  let deg=anchorDeg;
+  let beats;
+  if(tstate&&tstate.rhythm){
+    // rhythm mechanism: onsets from the riff-emphasised 16th grid / templates
+    // (draws len-1 rng). Replaces the stock straight/offbeat mixture below.
+    // Gated by tstate.rhythm being non-null, so at t=0 (or rhythm kind not
+    // selected) the stock branch runs byte-for-byte.
+    beats=theoryRhythmOnsets(rng,tstate.rhythm,len);
+  }else{
+    beats=[]; let t=0;
+    for(let i=0;i<len;i++){
+      beats.push(t);
+      // rhythm: mixture of straight and offbeat placements
+      t += rng()<p.offbeatChance ? p.offbeatStep : (rng()<0.5?0.5:1.0);
+    }
   }
   for(let i=1;i<len;i++){
     if(role==="hook"&&i===p.leapAt) deg+=p.leapSize;
@@ -1215,13 +1481,16 @@ function generate(rng,cfg,tempo){
       : stockLoop;
   }
   const p=cfg.melody;
-  const hookBase=phraseOrSeed(rng,cfg,"hook",pick(rng,p.hookAnchors),p.hookLen,root,scale);
+  // theoryState threaded into phrase construction so the rhythm (onset-grid)
+  // and schema (scale-degree quote) mechanisms can hook buildPhrase/phraseOrSeed.
+  // At t=0 theoryState is null and both sub-mechanisms short-circuit with no rng.
+  const hookBase=phraseOrSeed(rng,cfg,"hook",pick(rng,p.hookAnchors),p.hookLen,root,scale,theoryState);
   const hooks=hookVariants(rng,cfg,hookBase);
   const phrases={
     hook:hooks,
-    verse:[phraseOrSeed(rng,cfg,"verse",pick(rng,p.verseAnchors),p.hookLen,root,scale)],
-    pre:[phraseOrSeed(rng,cfg,"pre",pick(rng,p.hookAnchors)-3,p.hookLen,root,scale)],
-    bridge:[phraseOrSeed(rng,cfg,"bridge",-2,p.hookLen,root,scale)],
+    verse:[phraseOrSeed(rng,cfg,"verse",pick(rng,p.verseAnchors),p.hookLen,root,scale,theoryState)],
+    pre:[phraseOrSeed(rng,cfg,"pre",pick(rng,p.hookAnchors)-3,p.hookLen,root,scale,theoryState)],
+    bridge:[phraseOrSeed(rng,cfg,"bridge",-2,p.hookLen,root,scale,theoryState)],
   };
 
   const melody=[],chords=[],drums=[];
@@ -1273,12 +1542,25 @@ function generate(rng,cfg,tempo){
           // sounding chord is read from THIS section's own loop at this note's
           // absolute bar (r*2 + floor(beat/4)) -- the same loop the chords are
           // rendered from -- so the bias is conditioned on the correct chord.
-          let deg=n.deg;
-          if(theoryState && n.pitch===undefined){
-            const romanHere=loop[(r*2+Math.floor(n.beat/4))%loop.length];
-            deg=theoryBiasDegree(rng,deg,romanHere,theoryState);
+          let deg=n.deg, pitch;
+          if(n.pitch!==undefined){
+            pitch=n.pitch; // quoted note: exact imported pitch, untouched
+          }else{
+            if(theoryState){
+              const romanHere=loop[(r*2+Math.floor(n.beat/4))%loop.length];
+              // sd_over_chord degree bias (T13 -- unchanged, still the only
+              // step that runs in the "only sd selected" default).
+              deg=theoryBiasDegree(rng,deg,romanHere,theoryState);
+              // nct_treatment: chord-tone/NCT nudge vs the same sounding roman,
+              // conditioned on metrical position. Null unless nct kind selected.
+              if(theoryState.nct) deg=theoryNctAdjust(rng,deg,romanHere,n.beat,theoryState.nct,theoryState.blend);
+            }
+            pitch=degToPitch(root,scale,deg);
+            // modal_inflection: render the accidental (b7/#4) on a matching
+            // degree-class. Null unless modal kind selected; else no rng.
+            if(theoryState&&theoryState.modal) pitch=theoryModalInflect(rng,pitch,deg,theoryState.modal,theoryState.blend);
           }
-          melody.push({pitch:n.pitch!==undefined?n.pitch:degToPitch(root,scale,deg),start:t0+n.beat*beatUnit,
+          melody.push({pitch,start:t0+n.beat*beatUnit,
                        dur,isHook:sec.role==="hook",section:sec.name,
                        beat:n.beat,vel:vels[i]});
         });
@@ -1318,12 +1600,13 @@ function search(cfg,seed,iters,familySize){
       const tempo=cfg.tempoLo+Math.floor(rng()*Math.max(1,cfg.tempoHi-cfg.tempoLo+1));
       const cand=generate(rng,cfg,tempo);
       const res=analyze(cand,scoringCfg);
-      let rankComposite=res.composite, tScore=null;
+      let rankComposite=res.composite, tScore=null, tAlign=null;
       if(theoryState){
-        tScore=theoryScore(cand,theoryState,cfg.scale);
+        tAlign=theoryAlignments(cand,theoryState,cfg.scale);
+        tScore=tAlign.combined; // now spans EVERY active mechanism, not just sd
         if(tScore!=null) rankComposite=(1-cfg.theoryBlend)*res.composite+cfg.theoryBlend*tScore;
       }
-      if(!best||rankComposite>best.rankComposite){best={cand,res,tries:i+1,rankComposite,theoryScore:tScore};}
+      if(!best||rankComposite>best.rankComposite){best={cand,res,tries:i+1,rankComposite,theoryScore:tScore,theoryAlign:tAlign};}
       if(res.composite>=0.999) break;
     }
     if(best){
@@ -1656,7 +1939,7 @@ function pickSeedMotif(rng,seedData){
 // `cfg.quote>0 && ...` short-circuit means neither getSeedMotifs() nor
 // rng() is ever called, so the RNG call sequence (and therefore every
 // downstream random draw) is identical to stock generation.
-function phraseOrSeed(rng,cfg,role,anchorDeg,len,root,scale){
+function phraseOrSeed(rng,cfg,role,anchorDeg,len,root,scale,tstate){
   if(cfg.quote>0){
     const seedData=getSeedMotifs();
     if(seedData&&seedData.motifs.length&&rng()<cfg.quote){
@@ -1664,7 +1947,14 @@ function phraseOrSeed(rng,cfg,role,anchorDeg,len,root,scale){
       return seedPhraseFromMotif(motif,seedData,root,scale,anchorDeg);
     }
   }
-  return buildPhrase(rng,cfg,role,anchorDeg,len);
+  // schema_frame mechanism: the theory-space analog of the `q` motif quote --
+  // quote a riff scale-degree frame instead of stock buildPhrase output. Gated
+  // by tstate.schema (schema kind selected); at t=0 it is null so NOT ONE rng
+  // is drawn here and the call reduces to the stock buildPhrase below.
+  if(tstate&&tstate.schema&&rng()<tstate.schema.prob){
+    return theorySchemaPhrase(rng,tstate.schema,anchorDeg);
+  }
+  return buildPhrase(rng,cfg,role,anchorDeg,len,tstate);
 }
 
 // Kinship metric: fraction of the seed riff's top-salience motifs (by the
@@ -1981,11 +2271,18 @@ function renderResults(){
   if(CFG.theoryBlend>0 && sel.theoryScore!=null){
     // Show BOTH the theory-styled ranking composite AND the pure universal
     // composite, so the cost of theory styling is always visible (same
-    // principle as the styleBlend dual readout above).
+    // principle as the styleBlend dual readout above). The alignment now breaks
+    // out per WIRED mechanism (sd/modal/nct/rhythm/schema) -- only the ones the
+    // user turned on appear -- with the combined term that drives ranking.
     const uni=universalRes?universalRes.composite:res.composite;
+    const al=sel.theoryAlign||{};
+    const comps=[["sd","sd-over-chord"],["modal","modal"],["nct","nct"],["rhythm","rhythm"],["schema","schema"]]
+      .filter(([k])=>al[k]!=null)
+      .map(([k,lbl])=>lbl+" "+(100*al[k]).toFixed(0)+"%").join(" · ");
     dualParts.push("theory-styled composite (t="+CFG.theoryBlend.toFixed(2)+"): "+(100*sel.rankComposite).toFixed(1)+
       "%   ·   vs pure universal composite: "+(100*uni).toFixed(1)+
-      "%   ·   sd-over-chord alignment: "+(100*sel.theoryScore).toFixed(0)+"%");
+      "%   ·   combined alignment: "+(100*sel.theoryScore).toFixed(0)+"%"+
+      (comps?"   ·   ["+comps+"]":""));
   }
   $("dualScoreRow").innerHTML=dualParts.join("<br>");
   const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
@@ -2793,8 +3090,8 @@ function renderTheoryCard(){
   if(!prof || !prof.summary){ card.innerHTML=""; return; }
   theoryInitSelection(prof); // default sd_over_chord .selected = significant
   const s=prof.summary, quirks=prof.quirks||[];
-  const nSdSel=quirks.filter(q=>q.kind==="sd_over_chord"&&q.selected).length;
-  const nSd=quirks.filter(q=>q.kind==="sd_over_chord").length;
+  const nSdSel=quirks.filter(q=>THEORY_WIRED_KINDS[q.kind]&&q.selected).length;
+  const nSd=quirks.filter(q=>THEORY_WIRED_KINDS[q.kind]).length;
   const DIMS=["melody_harmony","rhythm","schema"];
 
   // ---- summary block ----
@@ -2857,13 +3154,14 @@ function renderTheoryCard(){
       : "<span class='muted' title='below significance floor'>&middot;</span>";
     const struct=q.structuralOrSurface||"—";
     const structColor=struct==="structural"?"var(--ok)":(struct==="surface"?"var(--warn)":"var(--dim2)");
-    // "use" checkbox: only sd_over_chord quirks are wired into generation in
-    // this build (the "Bias degree choice when that chord sounds" mechanism);
-    // every other kind shows a muted dash whose tooltip names it as a deferred
-    // follow-up mechanism, so the panel stays honest about what "t" reproduces.
-    const useCell=q.kind==="sd_over_chord"
-      ? "<input type='checkbox' data-quirk-id='"+_theoryEsc(q.id)+"'"+(q.selected?" checked":"")+" title='Reinforce this sd-over-chord quirk when theory blend (t) > 0'>"
-      : "<span class='muted' title='deferred mechanism ("+_theoryEsc(q.generationMechanism||"n/a")+") — not wired into generation in this build'>&middot;</span>";
+    // "use" checkbox: every generation-WIRED kind (sd_over_chord,
+    // modal_inflection, nct_treatment, rhythm_histogram, rhythm_template,
+    // schema_frame) now gets a real checkbox feeding its own mechanism. The
+    // remaining kinds (rhythm_syncopation, rhythm_swing -- no generation hook)
+    // still show a muted dash, so the panel stays honest about what "t" does.
+    const useCell=THEORY_WIRED_KINDS[q.kind]
+      ? "<input type='checkbox' data-quirk-id='"+_theoryEsc(q.id)+"'"+(q.selected?" checked":"")+" title='Reinforce this quirk via its "+_theoryEsc(q.generationMechanism||"")+" mechanism when theory blend (t) > 0'>"
+      : "<span class='muted' title='no generation hook ("+_theoryEsc(q.generationMechanism||"n/a")+") — readout only in this build'>&middot;</span>";
     return "<tr>"+
       "<td style='padding:2px 6px 2px 0;text-align:center'>"+useCell+"</td>"+
       "<td class='mono muted' style='padding:2px 8px 2px 0;text-align:right'>"+q.rank+"</td>"+
@@ -2894,9 +3192,11 @@ function renderTheoryCard(){
     "<span class='muted' style='font-size:11.5px'>showing "+shown.length+" of "+filtered.length+"</span>"+
     "</div>"+
     "<div class='muted' style='margin-top:6px;font-size:11.5px'>The <b>use</b> column feeds the <span class='mono'>theory blend (t)</span> knob: "+
-    "checked <span class='mono'>sd-over-chord</span> quirks bias melody degree-choice toward (+) or away from (−) that "+
-    "scale-degree when the chord sounds. "+nSdSel+" of "+nSd+" sd-over-chord quirks selected. "+
-    "Other quirk kinds are deferred mechanisms (not wired into generation in this build).</div>"+
+    "checked quirks drive their own generation mechanism — <span class='mono'>sd-over-chord</span> (degree bias), "+
+    "<span class='mono'>modal</span> (renders b7/#4 accidentals), <span class='mono'>nct</span> (chord-tone/NCT nudge), "+
+    "<span class='mono'>rhythm</span> (onset-grid template), <span class='mono'>schema</span> (scale-degree quote). "+
+    nSdSel+" of "+nSd+" wired quirks selected. "+
+    "Syncopation/swing quirks have no generation hook (readout only).</div>"+
     "<div style='overflow-x:auto'><table style='margin-top:8px;border-collapse:collapse;font-size:12px'><thead><tr>"+
     "<th class='muted' style='text-align:center;padding:2px 8px' title='reinforce via theory blend t'>use</th>"+
     "<th class='muted' style='text-align:right;padding:2px 8px'>#</th>"+

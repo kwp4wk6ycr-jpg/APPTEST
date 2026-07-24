@@ -161,6 +161,7 @@
     <div class="muted" id="kinshipRow" style="margin-top:6px"></div>
     <div class="muted" id="dualScoreRow" style="margin-top:4px"></div>
     <div class="muted" id="harmonicReadoutRow" style="margin-top:4px"></div>
+    <div class="muted" id="contourReadoutRow" style="margin-top:4px"></div>
     <div style="margin-top:13px" class="scroll">
       <table id="scoreTable">
         <thead><tr><th data-help="The metric name, as used in the scoring code. Hover a metric's own name in the Targets tab for what it measures.">metric</th><th data-help="This composition's actual measured value for the metric.">value</th><th data-help="The active low–high target band for this metric (from the Targets tab, possibly blended toward your riff if style blend s > 0).">target</th><th style="width:130px" data-help="Where the value falls relative to the target band. The shaded strip is the band; the dot is the value. Green = inside the band, amber = outside it.">position</th>
@@ -9211,6 +9212,36 @@ function harmonicStrictnessAdjust(rng,deg,prevStructDeg,roman,strictness){
   if(rng()<strictness) return best;
   return deg;
 }
+// NCT resolution grammar (A2, sound_quality_proposal.md). Direction (+1/-1/0,
+// in scale-degree space) a WEAK-BEAT degree should resolve toward the nearest
+// chord tone of `roman`, using the SAME chord-tone test (root/3rd/5th in
+// scale-degree-class space) as harmonicStrictnessAdjust/harmonicFitMetrics.
+// Returns 0 when `deg` already IS a chord tone (nothing to resolve) or the
+// chord is non-diatonic (romanRootClass null) -- both cases mean "no pending
+// resolution", so the caller draws no rng for this note. Pure (no rng).
+function nctResolveDirection(deg,roman){
+  const dc0=romanRootClass(roman); if(dc0==null) return 0;
+  const dc=((deg%7)+7)%7;
+  if(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7) return 0;
+  let best=deg,bestErr=Infinity;
+  for(const cls of [dc0,(dc0+2)%7,(dc0+4)%7]){
+    for(let k=-1;k<=1;k++){ const c=7*(Math.round((deg-cls)/7)+k)+cls; const e=Math.abs(c-deg); if(e<bestErr){bestErr=e;best=c;} }
+  }
+  return Math.sign(best-deg)||0;
+}
+// Applies a PENDING resolution (computed off the PRECEDING weak-beat NCT via
+// nctResolveDirection) to the current note: a single stepwise nudge, not a
+// snap onto the chord tone -- harmonicStrictness already owns full snapping
+// on strong beats; this is deliberately lighter, targeting exactly the notes
+// harmonicStrictness never touches (weak beats) and shaping what happens
+// AFTER them, per A2's "approach/resolve by step" NCT treatment. Blended by
+// `resolution` (probability of applying the nudge). Short-circuits with ZERO
+// rng draws whenever resolution<=0 or there's no pending direction (dir===0)
+// -- same no-op-at-0 discipline as harmonicStrictnessAdjust.
+function nctResolutionAdjust(rng,deg,dir,resolution){
+  if(!(resolution>0)||dir===0) return deg;
+  return rng()<resolution ? deg+dir : deg;
+}
 // Scale-degree-CLASS of an absolute melody pitch in the song's key, or -1 if
 // the pitch is not in `scale` (chromatic -- shouldn't occur for the diatonic
 // generator). Inverse of degToPitch()'s root+scale[idx] mapping.
@@ -9351,6 +9382,53 @@ function harmonicFitMetrics(cand,scale){
   };
 }
 
+// Phase-5 sound-quality readouts (see reports/sound_quality_proposal.md A2 +
+// A5). Pure measurement (no rng) over a FINISHED candidate; cand.melody is
+// already in chronological (start-time) order because generate() pushes
+// notes section-by-section, rendition-by-rendition -- so notes[idx+1] really
+// is "the next note sung", the same relationship nctResolutionAdjust/
+// contourDisciplineAdjust bias at generation time.
+// - nct_resolution_rate: of weak-beat notes that are NOT a chord tone (the
+//   A2 target population), the fraction whose NEXT note moved by step (<=1
+//   scale degree) TOWARD a chord tone -- same direction test as
+//   nctResolveDirection, so this is the direct readout of A2 working.
+// - leap_reversal_rate: of scale-degree leaps (>=CONTOUR_LEAP_DEGREES), the
+//   fraction immediately followed by a single stepwise move in the OPPOSITE
+//   direction (Narmour gap-fill) -- the direct readout of A5's post-leap
+//   reversal working.
+function nctContourMetrics(cand,scale){
+  const notes=cand.melody;
+  let resTot=0,resHit=0;
+  for(let i=0;i<notes.length-1;i++){
+    const n=notes[i];
+    if(Math.abs(n.beat%1)<1e-9) continue; // strong beats are harmonicStrictness's job, not A2's
+    const roman=theorySoundingRoman(cand.chords,n.start);
+    const dc0=romanRootClass(roman); if(dc0==null) continue;
+    const deg=pitchToDeg(cand.root,scale,n.pitch).deg;
+    const wantDir=nctResolveDirection(deg,roman);
+    if(wantDir===0) continue; // already a chord tone -- not an NCT, nothing to resolve
+    resTot++;
+    const nextDeg=pitchToDeg(cand.root,scale,notes[i+1].pitch).deg;
+    const stepDir=Math.sign(nextDeg-deg);
+    if(stepDir!==0&&Math.abs(nextDeg-deg)<=1&&stepDir===wantDir) resHit++;
+  }
+  let leapTot=0,leapHit=0;
+  for(let i=1;i<notes.length-1;i++){
+    const prevDeg=pitchToDeg(cand.root,scale,notes[i-1].pitch).deg;
+    const deg=pitchToDeg(cand.root,scale,notes[i].pitch).deg;
+    const step=deg-prevDeg;
+    if(Math.abs(step)<CONTOUR_LEAP_DEGREES) continue;
+    leapTot++;
+    const nextDeg=pitchToDeg(cand.root,scale,notes[i+1].pitch).deg;
+    const nextStep=nextDeg-deg;
+    if(nextStep!==0&&Math.abs(nextStep)<=1&&Math.sign(nextStep)===-Math.sign(step)) leapHit++;
+  }
+  return {
+    nct_resolution_rate:resTot?resHit/resTot:0,
+    leap_reversal_rate:leapTot?leapHit/leapTot:0,
+  };
+}
+
 function analyze(cand,cfg){
   const {metrics:mel,mono}=melodyMetrics(cand.melody);
   const beatLen=60/cand.tempo;
@@ -9363,6 +9441,7 @@ function analyze(cand,cfg){
     duration_s:cand.duration,
     ...drumMetrics(cand.drums,beatLen,cand.nBars),
     ...harmonicFitMetrics(cand,cfg.scale),
+    ...nctContourMetrics(cand,cfg.scale),
   };
   const scores={};let wsum=0,acc=0;
   for(const k of Object.keys(cfg.targets)){
@@ -9379,6 +9458,45 @@ function analyze(cand,cfg){
    GENERATOR
    ============================================================ */
 function pick(rng,arr){return arr[Math.floor(rng()*arr.length)];}
+
+// Scale-degree step magnitude counted as a "leap" for A5 gap-fill purposes.
+// 2 is the smallest non-stepwise step the stock random walk itself can ever
+// produce (hook's occasional step-of-2 branch, or the forced signature leap
+// at leapAt) -- so this threshold catches exactly the walk's own leaps, not
+// an arbitrary new value.
+const CONTOUR_LEAP_DEGREES=2;
+// Default tessitura half-band (in scale degrees) used by roles that don't
+// carry an explicit lo/hi range (hook/pre/bridge -- verse uses its own
+// verseLo/verseHi span instead). ~4 scale degrees is roughly a 5th-6th,
+// matching the proposal's "hooks ~an octave" target band around the anchor.
+const TESSITURA_BAND_DEFAULT=4;
+// Register/contour discipline (A5, sound_quality_proposal.md). Pure
+// post-processing on top of the step buildPhrase's walk already chose for
+// this note (`candDeg`) -- never changes WHICH branch runs or how many rng
+// draws the branch itself makes, only whether an additional discipline draw
+// nudges the result. Short-circuits with ZERO extra rng draws whenever
+// discipline<=0 -- the byte-identical-to-stock regression guarantee, same
+// pattern as harmonicStrictnessAdjust/nctResolutionAdjust.
+// - Post-leap reversal (Narmour gap-fill): if the PRECEDING step was a leap
+//   and this step continues in the same direction, bias it to instead be a
+//   single stepwise move in the OPPOSITE direction.
+// - Tessitura restoring force: once the walk has drifted more than `band`
+//   degrees from the phrase anchor, bias steps that would drift FURTHER
+//   away to instead move toward center.
+function contourDisciplineAdjust(rng,prevDeg,candDeg,anchorDeg,band,prevStepDir,prevStepWasLeap,discipline){
+  if(!(discipline>0)) return candDeg;
+  let deg=candDeg;
+  let step=deg-prevDeg;
+  if(prevStepWasLeap&&prevStepDir!==0&&step!==0&&Math.sign(step)===prevStepDir){
+    if(rng()<discipline) deg=prevDeg-prevStepDir;
+  }
+  step=deg-prevDeg;
+  const drift=prevDeg-anchorDeg;
+  if(Math.abs(drift)>band&&step!==0&&Math.sign(step)===Math.sign(drift)){
+    if(rng()<discipline) deg=prevDeg-Math.sign(drift)*Math.abs(step);
+  }
+  return deg;
+}
 
 function buildPhrase(rng,cfg,role,anchorDeg,len,tstate){
   const p=cfg.melody, degs=[anchorDeg];
@@ -9398,7 +9516,13 @@ function buildPhrase(rng,cfg,role,anchorDeg,len,tstate){
       t += rng()<p.offbeatChance ? p.offbeatStep : (rng()<0.5?0.5:1.0);
     }
   }
+  // A5 contour-discipline state: the direction/leap-status of the PRECEDING
+  // step, so this iteration can apply post-leap gap-fill. Reset per phrase
+  // (matches generate()'s per-phrase-rendition scoping of similar state).
+  let prevStepDir=0,prevStepWasLeap=false;
+  const band=role==="verse"?Math.max(1,p.verseHi-p.verseLo):TESSITURA_BAND_DEFAULT;
   for(let i=1;i<len;i++){
+    const before=deg;
     if(role==="hook"&&i===p.leapAt) deg+=p.leapSize;
     else if(role==="hook") deg += rng()<p.stepChance?(rng()<0.5?1:-1):(rng()<0.5?0:2);
     else if(role==="verse"){deg += rng()<p.stepChance?(rng()<0.5?1:-1):0; deg=clamp(deg,p.verseLo,p.verseHi);}
@@ -9406,6 +9530,12 @@ function buildPhrase(rng,cfg,role,anchorDeg,len,tstate){
     else { // bridge: dip then climb
       if(i<len*0.4) deg -= rng()<0.6?1:0; else deg += rng()<0.7?1:0;
     }
+    if(p.contourDiscipline>0){
+      deg=contourDisciplineAdjust(rng,before,deg,anchorDeg,band,prevStepDir,prevStepWasLeap,p.contourDiscipline);
+      if(role==="verse") deg=clamp(deg,p.verseLo,p.verseHi); // discipline nudge must respect verse's own hard band too
+    }
+    const step=deg-before;
+    prevStepDir=Math.sign(step); prevStepWasLeap=Math.abs(step)>=CONTOUR_LEAP_DEGREES;
     degs.push(deg);
   }
   return degs.map((d,i)=>({deg:d,beat:beats[i]}));
@@ -9699,6 +9829,12 @@ function generate(rng,cfg,tempo){
         // (the "structural tone" positions), independent of the theory nudges
         // applied afterward -- see the per-note block below.
         let prevStructDeg=null;
+        // A2 NCT-resolution memory: the direction (+1/-1/0) the PRECEDING
+        // weak-beat, non-chord-tone note wants the next note to move,
+        // computed from that note's own sounding chord. Reset per phrase
+        // rendition, consumed (and re-armed) once per note below -- see
+        // nctResolveDirection/nctResolutionAdjust.
+        let pendingNctDir=0;
         ph.forEach((n,i)=>{
           // n.pitch is only ever set by seedPhraseFromMotif() (a quoted
           // phrase carrying its own exact transposed pitch); stock
@@ -9784,9 +9920,17 @@ function generate(rng,cfg,tempo){
           let deg=n.deg, pitch;
           if(n.pitch!==undefined){
             pitch=n.pitch; // quoted note: exact imported pitch, untouched
+            pendingNctDir=0; // no theory context for a quoted note -- clear stale state
           }else{
-            const romanHere=(p.harmonicStrictness>0||p.rhythmicVariety>0||theoryState)
+            const romanHere=(p.harmonicStrictness>0||p.rhythmicVariety>0||theoryState||p.nctResolution>0)
               ? loop[(r*2+Math.floor(n.beat/4))%loop.length] : null;
+            // NCT resolution (A2): consume any pending resolution armed by the
+            // PRECEDING weak-beat NCT, BEFORE the strong-beat skeleton below
+            // -- a light stepwise nudge, not a snap (harmonicStrictness still
+            // owns full chord-tone snapping on strong beats and runs right
+            // after). At nctResolution===0 or no pending direction this is a
+            // strict no-op, no rng consumed (see nctResolutionAdjust).
+            if(p.nctResolution>0&&pendingNctDir!==0) deg=nctResolutionAdjust(rng,deg,pendingNctDir,p.nctResolution);
             // Harmonic-strictness structural skeleton (A1): applied FIRST, as
             // the structural pass, before the existing theory nudges below --
             // same ordering the theory mechanisms themselves already compose
@@ -9794,6 +9938,22 @@ function generate(rng,cfg,tempo){
             // strict no-op, no rng consumed (see harmonicStrictnessAdjust).
             if(p.harmonicStrictness>0&&isStrongBeat) deg=harmonicStrictnessAdjust(rng,deg,prevStructDeg,romanHere,p.harmonicStrictness);
             if(isStrongBeat) prevStructDeg=deg;
+            // Arm (or clear) the NEXT note's pending resolution off THIS
+            // note's post-skeleton degree -- only weak-beat notes are A2's
+            // target population (strong beats are harmonicStrictness's job);
+            // nctResolveDirection itself returns 0 (no rng) when this note
+            // already is a chord tone or the chord is non-diatonic. Also
+            // withheld when the phrase's OWN raw walk already has the next
+            // note leaping by more than a step (e.g. the hook's forced
+            // signature leap at leapAt) -- a 1-degree nudge added on top of
+            // an unrelated multi-degree leap doesn't read as "stepwise
+            // resolution" (it just makes the leap one bigger), so arming it
+            // there would fight the composed leap instead of decorating a
+            // genuinely stepwise passage. ph[i+1].deg is known up front
+            // (buildPhrase already returned the whole phrase), so this is a
+            // pure lookahead, no rng.
+            const nextStepSmall=(i+1<ph.length)&&Math.abs(ph[i+1].deg-n.deg)<=1;
+            pendingNctDir=(p.nctResolution>0&&!isStrongBeat&&nextStepSmall)?nctResolveDirection(deg,romanHere):0;
             // Cadential targeting (A4's generation-side pairing for
             // section_final_cadence_rate): re-run the SAME nearest-chord-
             // tone-by-voice-leading mechanism, re-targeted at the section-
@@ -10299,7 +10459,24 @@ function defaultConfig(){
       // out-of-the-box behavior -- see the dur branch and the
       // isPhraseFinal harmonicStrictnessAdjust call in generate() for the
       // no-op-at-0 guarantees.
-      rhythmicVariety:0.75},
+      rhythmicVariety:0.75,
+      // "NCT resolution" (see reports/sound_quality_proposal.md A2): 0..1,
+      // how strongly a weak-beat note that ISN'T a chord tone biases the
+      // NEXT stock note to move one step toward a chord tone (approach/
+      // resolve-by-step NCT treatment -- lighter than harmonicStrictness's
+      // snap, and targets exactly the notes harmonicStrictness never
+      // touches). 0 = no bias, byte-identical to stock -- see
+      // nctResolutionAdjust()/nctResolveDirection() in generate() for the
+      // no-op-at-0 guarantee. Default 0.7 is the new out-of-the-box behavior.
+      nctResolution:0.7,
+      // "contour discipline" (see reports/sound_quality_proposal.md A5):
+      // 0..1, how strongly buildPhrase's degree walk (a) gets pulled back
+      // toward its phrase anchor once it drifts past a tessitura band, and
+      // (b) reverses direction stepwise right after a leap (Narmour gap-
+      // fill). 0 = the legacy unrestrained walk, byte-identical to stock --
+      // see contourDisciplineAdjust() in buildPhrase() for the no-op-at-0
+      // guarantee. Default 0.7 is the new out-of-the-box behavior.
+      contourDiscipline:0.7},
     drums:{kick:[0,2.5],snare:[1,3],hatsPerBar:8},
   };
 }
@@ -10681,6 +10858,12 @@ function renderResults(){
   $("harmonicReadoutRow").innerHTML=
     "<span class='dh' data-help='Fraction of on-the-beat melody notes (beat is a whole number) that are chord tones (root/3rd/5th) of their sounding chord. Readout only unless a target/weight is added for it.'>strong-beat chord-tone rate</span>: "+(100*res.metrics.strong_beat_chord_tone_rate).toFixed(1)+"%"+
     "   ·   <span class='dh' data-help='Fraction of song sections whose LAST melody note is a chord tone of that section&#39;s own final sounding chord. Readout only unless a target/weight is added for it.'>section-final cadence rate</span>: "+(100*res.metrics.section_final_cadence_rate).toFixed(1)+"%";
+  // Phase-5 readouts (sound_quality_proposal.md A2 + A5): same discipline --
+  // always shown, readout only, never folded into composite unless a
+  // target/weight is added (see nctContourMetrics()/analyze()).
+  $("contourReadoutRow").innerHTML=
+    "<span class='dh' data-help='Of weak-beat melody notes that are NOT a chord tone, the fraction whose NEXT note moved by step toward a chord tone (NCT resolution, A2). Readout only unless a target/weight is added for it.'>NCT resolution rate</span>: "+(100*res.metrics.nct_resolution_rate).toFixed(1)+"%"+
+    "   ·   <span class='dh' data-help='Of scale-degree leaps in the melody, the fraction immediately followed by a single stepwise move in the opposite direction (post-leap/gap-fill reversal, A5). Readout only unless a target/weight is added for it.'>leap reversal rate</span>: "+(100*res.metrics.leap_reversal_rate).toFixed(1)+"%";
   const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
   for(const k of PROJECT.metric_order){
     if(res.scores[k]===undefined) continue;

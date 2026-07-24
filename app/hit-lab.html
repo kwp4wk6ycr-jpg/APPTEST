@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Hit Lab</title>
+<title>Music Generation Lab</title>
 <style>
   :root{
     --bg:#0c0c0a; --panel:#131311; --panel2:#191917; --line:#26261f;
@@ -78,7 +78,7 @@
 
 <div class="spread">
   <div>
-    <h1>Hit-Song Composition Lab</h1>
+    <h1>Music Generation Lab</h1>
     <div class="sub" id="provenance"></div>
     <div class="sub" style="margin-top:2px">Hover any <span class="dh" data-help="A dotted underline (or the ⓘ mark) means help text is available — hover to read it. This works on controls, tab names, table headers, and metric names throughout the app.">dotted-underlined</span> label, tab, or table header for a plain-English explanation.</div>
   </div>
@@ -332,7 +332,7 @@
    Never hand-edit here; edit the project and rebuild.
    ============================================================ */
 const PROJECT = {
- "built_at": "2026-07-23",
+ "built_at": "2026-07-24",
  "built_from": [
   "targets_v5.py",
   "targets_v6.py",
@@ -11261,7 +11261,7 @@ $("dlJson").onclick=()=>{
   // scripts/verify_app_parity.py can rebuild this exact music and re-score it
   // with the real hitmetrics.py to confirm the JS engine hasn't drifted.
   download("hit-lab-analysis.json",JSON.stringify({
-    generated_by:"Hit Lab (app) — engine ported from scripts/hitmetrics.py",
+    generated_by:"Music Generation Lab (app) — engine ported from scripts/hitmetrics.py",
     project_build:{built_at:PROJECT.built_at,built_from:PROJECT.built_from},
     target_set:CFG.targetSet,
     tempo:cand.tempo,root:cand.root,duration:cand.duration,nBars:cand.nBars,

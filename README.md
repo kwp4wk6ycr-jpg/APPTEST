@@ -28,7 +28,7 @@ repeatedly:
   this pipeline; see `hitmetrics.py`'s `drum_metrics()` docstring and
   "Known issues" for the full reasoning and lower-confidence caveat.
 - **Interactive app: DONE, launchable, generated from the project.**
-  `Hit Lab.app` (repo root) is a double-clickable Mac app. It opens a single
+  `Music Generation Lab.app` (repo root) is a double-clickable Mac app. It opens a single
   self-contained page — no server, no Node, no CDN — that ports the full
   19-metric v7 scorer (melody, rhythm, harmony, structure **and** drums) to
   JavaScript, with a piano roll, live scorecard, Web Audio playback,
@@ -176,7 +176,7 @@ not changing how it works. See "Where the vision goes next" below.
   **1.000**, all 19 metrics pass (score report: `data/track_v7_score.txt`).
 - **build_app.py** — generates `app/hit-lab.html` from the project's real
   target files, weights and chord prior, and installs it to
-  `~/Library/Application Support/Hit Lab/` (where `Hit Lab.app` reads it).
+  `~/Library/Application Support/Music Generation Lab/` (where `Music Generation Lab.app` reads it).
   Runs on system `python3` — no venv, no numpy needed. Run it after any
   change to `targets_*.py`, `hitmetrics.py`'s `WEIGHTS`, or the chord prior.
 - **verify_app_parity.py** — rebuilds a song exported from the app as a
@@ -352,10 +352,10 @@ not changing how it works. See "Where the vision goes next" below.
   `scripts/build_app.py`; regenerate after changing any target file,
   `hitmetrics.py`'s weights, or the chord prior.
 
-### Hit Lab.app (repo root)
+### Music Generation Lab.app (repo root)
 Double-clickable macOS app — no Terminal, no Node/npm, no server, no
 background process. It opens the self-contained page installed at
-`~/Library/Application Support/Hit Lab/hit-lab.html`.
+`~/Library/Application Support/Music Generation Lab/hit-lab.html`.
 
 **Why it installs a copy instead of reading the repo:** macOS TCC blocks a
 Finder-launched unsigned app from reading anything under `~/Desktop` —
@@ -370,7 +370,7 @@ Setup / update:
 ```
 python3 scripts/build_app.py     # system python3 is fine — no venv needed
 ```
-Then double-click `Hit Lab.app`, or drag it to `/Applications` or the Dock.
+Then double-click `Music Generation Lab.app`, or drag it to `/Applications` or the Dock.
 First launch may need right-click → Open once (unsigned app, Gatekeeper).
 If the app was never built, it shows an alert telling you to run the build.
 

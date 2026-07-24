@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_app.py — generate the standalone Hit Lab app from the project itself.
+build_app.py — generate the standalone Music Generation Lab app from the project itself.
 
 WHY THIS EXISTS: app/hit-lab.jsx used to hand-copy its TARGETS/CHORD_PRIOR
 from whichever targets_vN.py was current, which meant it silently went stale
@@ -16,7 +16,7 @@ not a bug.
 
 Outputs:
   app/hit-lab.html                                  (self-contained, no CDN, no fetch)
-  ~/Library/Application Support/Hit Lab/hit-lab.html (what "Hit Lab.app" opens)
+  ~/Library/Application Support/Music Generation Lab/hit-lab.html (what "Music Generation Lab.app" opens)
 
 The install copy exists because macOS TCC blocks a Finder-launched unsigned
 app from reading anything under ~/Desktop (verified: `ls` and `head` both
@@ -38,7 +38,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(REPO, "scripts")
 TEMPLATE = os.path.join(REPO, "app", "hit-lab.template.html")
 OUT_HTML = os.path.join(REPO, "app", "hit-lab.html")
-INSTALL_DIR = os.path.expanduser("~/Library/Application Support/Hit Lab")
+INSTALL_DIR = os.path.expanduser("~/Library/Application Support/Music Generation Lab")
 
 TARGET_FILES = ["targets_v5.py", "targets_v6.py", "targets_v7.py"]
 DEFAULT_SET = "targets_v7"

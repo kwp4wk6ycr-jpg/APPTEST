@@ -1,8 +1,8 @@
 #!/bin/bash
-# Hit Lab.app launcher.
+# Music Generation Lab.app launcher.
 #
 # Opens the self-contained app page installed at
-#   ~/Library/Application Support/Hit Lab/hit-lab.html
+#   ~/Library/Application Support/Music Generation Lab/hit-lab.html
 #
 # WHY NOT SERVE FROM THE REPO: macOS TCC blocks a Finder-launched unsigned
 # app from reading anything under ~/Desktop -- verified directly: both `ls`
@@ -17,10 +17,10 @@
 
 set -u
 
-APP_HTML="$HOME/Library/Application Support/Hit Lab/hit-lab.html"
+APP_HTML="$HOME/Library/Application Support/Music Generation Lab/hit-lab.html"
 
 if [ ! -f "$APP_HTML" ]; then
-  osascript -e 'display alert "Hit Lab is not installed yet" message "Open Terminal in the project folder and run:
+  osascript -e 'display alert "Music Generation Lab is not installed yet" message "Open Terminal in the project folder and run:
 
     python3 scripts/build_app.py
 

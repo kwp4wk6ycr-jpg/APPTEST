@@ -466,7 +466,7 @@ function vlAssignments(rootPc,pcs,nVoices){
 // slot, as sorted arrays of MIDI pitches. Mirrors
 // voice_leading.py's _candidate_voicings().
 function vlCandidateVoicings(rootPc,pcs,nVoices,origRoot,origQual,melodyPitch,maxCandidates){
-  let candidates=[];
+  let candidates=[]; const unGated=[]; // pre-melody-gate fallback pool, see below
   for(const assignment of vlAssignments(rootPc,pcs,nVoices)){
     if(!vlInfersSameChord(origRoot,origQual,assignment)) continue; // HARD GATE
     const seen=new Set(); const perVoice=[];
@@ -493,6 +493,7 @@ function vlCandidateVoicings(rootPc,pcs,nVoices,origRoot,origQual,melodyPitch,ma
         if(!ok) continue;
       }
       if(pitches[0]<VL_BASS_LO-12 || pitches[pitches.length-1]>VL_UPPER_HI+12) continue;
+      unGated.push(pitches); // kept even if the melody gate below rejects it -- see fallback
       if(melodyPitch!==null && melodyPitch!==undefined){
         const top=pitches[pitches.length-1];
         if(top>melodyPitch-1) continue;
@@ -501,8 +502,15 @@ function vlCandidateVoicings(rootPc,pcs,nVoices,origRoot,origQual,melodyPitch,ma
       candidates.push(pitches);
     }
   }
+  // Melody-avoidance is a strong PREFERENCE, not a harmony-validity constraint --
+  // if the melody sits so low that EVERY harmonically-valid voicing gets gated
+  // out (e.g. a register-sprawled imported melody dips under the chord), fall
+  // back to the un-gated set rather than returning zero candidates, which used
+  // to make voiceProgression() throw and silence chords+drums entirely for the
+  // rest of playback (reported bug: "no chords/drums for the riff melody").
+  const pool=candidates.length?candidates:unGated;
   const seenKey=new Set(); const uniq=[];
-  for(const c of candidates){ const k=c.join(","); if(!seenKey.has(k)){seenKey.add(k); uniq.push(c);} }
+  for(const c of pool){ const k=c.join(","); if(!seenKey.has(k)){seenKey.add(k); uniq.push(c);} }
   uniq.sort((a,b)=>Math.abs(a.reduce((x,y)=>x+y,0)/a.length-62)-Math.abs(b.reduce((x,y)=>x+y,0)/b.length-62));
   return uniq.slice(0,maxCandidates);
 }
@@ -1064,7 +1072,15 @@ function theorySchemaPhrase(rng,schema,anchorDeg){
   let u=rng()*tot, pick=frames[0];
   for(const f of frames){ u-=f.w; if(u<=0){pick=f;break;} }
   const degs=[anchorDeg]; let d=anchorDeg;
-  for(const s of pick.steps){ d+=s; degs.push(d); }
+  // This path quotes a corpus scale-degree frame verbatim and bypasses
+  // buildPhrase() entirely, so it never got buildPhrase's verse-clamp/
+  // contourDisciplineAdjust register discipline -- an unbounded cumulative
+  // walk here could (and did) sprawl a schema-quoted phrase across several
+  // octaves (reported bug: melody register "goes all the way down to bass
+  // and also really high"). Hard-clamp cumulative drift to the same
+  // tessitura half-band non-verse roles use, re-applied every step so a
+  // long frame can't walk back out once clamped.
+  for(const s of pick.steps){ d=clamp(d+s,anchorDeg-TESSITURA_BAND_DEFAULT,anchorDeg+TESSITURA_BAND_DEFAULT); degs.push(d); }
   return degs.map((dd,i)=>({deg:dd,beat:i*0.5}));
 }
 // Normalize a roman-numeral chord label to the vocabulary the byChord map is
@@ -1457,7 +1473,13 @@ function hookVariants(rng,cfg,base){
   const p=cfg.melody, keep=Math.min(p.sharedHead,base.length);
   const out=[base];
   for(let v=1;v<p.hookVariants;v++){
-    const tail=base.slice(keep).map((n,i)=>({...n}));
+    // Strip any stale `.pitch` from a quoted base phrase (seedPhraseFromMotif
+    // sets it) before overwriting `.deg` below -- the render loop prioritizes
+    // `.pitch` over `.deg` when present, so leaving it in the spread made
+    // every hook-variant tail silently replay the ORIGINAL quoted pitch
+    // instead of the newly-varied degree (reported bug: hook variants
+    // sounding stuck/duplicated instead of varying).
+    const tail=base.slice(keep).map((n,i)=>{const c={...n}; delete c.pitch; return c;});
     let d=base[keep-1].deg;
     for(let i=0;i<tail.length;i++){
       // stepwise-only tails, alternating direction per variant
@@ -1773,8 +1795,23 @@ function generate(rng,cfg,tempo){
           // this exact position is what actually moves that readout.
           const isPhraseFinal=(r===reps-1)&&(i===ph.length-1);
           let dur=cfg.melody.noteDur;
-          if(n.pitch!==undefined&&i+1<ph.length){
-            const gapSec=(ph[i+1].beat-n.beat)*beatUnit;
+          // Next-onset bound, shared by both branches below: the nearest of
+          // (a) the next note later in THIS rendition, (b) the next
+          // rendition's beat-0 onset, (c) the section's own end. Pure
+          // arithmetic on n.beat/i/r, no rng -- safe to compute unconditionally.
+          let nextOnsetAbs=Infinity;
+          if(i+1<ph.length) nextOnsetAbs=Math.min(nextOnsetAbs,t0+ph[i+1].beat*beatUnit);
+          if(r<reps-1) nextOnsetAbs=Math.min(nextOnsetAbs,(barI+(r+1)*2)*bar+ph[0].beat*beatUnit);
+          else nextOnsetAbs=Math.min(nextOnsetAbs,(barI+sec.bars)*bar);
+          if(n.pitch!==undefined){
+            // Quoted note: previously capped only against ph[i+1] (the next
+            // index in THIS phrase array), which let a quoted phrase's last
+            // note run long enough to overlap the START of the next
+            // rendition's first note -- a genuine audible simultaneous-note
+            // bug (reported as "two melodies playing at once" / doubled
+            // notes on the same rhythm). Use the same full next-onset bound
+            // stock notes already get instead of the narrower in-phrase-only check.
+            const gapSec=nextOnsetAbs-(t0+n.beat*beatUnit);
             if(gapSec>0) dur=Math.min(dur,gapSec*0.9);
           }else if(n.pitch===undefined&&p.rhythmicVariety>0){
             // Beat-relative, metrically-varied durations (A3), blended in by
@@ -1793,22 +1830,10 @@ function generate(rng,cfg,tempo){
             dur=cfg.melody.noteDur*(1-p.rhythmicVariety)+target*p.rhythmicVariety;
             // Same gap-capping idea as the seeded-phrase branch just above,
             // generalized to stock notes: never let a note's duration reach
-            // into the next onset. "Next onset" isn't just the next index in
-            // THIS phrase -- buildPhrase doesn't guarantee a phrase's last
-            // beat stays inside its own 2-bar slot, so a within-phrase note
-            // at index i+1 can land AFTER the next rendition's beat-0 note
-            // already starts (caught by an overlap check: capping only
-            // against ph[i+1] let a note's duration run past a next
-            // rendition that started earlier). So compute every candidate
-            // next onset that could apply and take the nearest: (a) the next
-            // note later in THIS rendition, if any; (b) the next rendition's
-            // beat-0 onset, if this isn't the section's last rendition; (c)
-            // the section's own end, which is the only bound left once (a)
-            // and (b) don't apply (the true section-final note).
-            let nextOnsetAbs=Infinity;
-            if(i+1<ph.length) nextOnsetAbs=Math.min(nextOnsetAbs,t0+ph[i+1].beat*beatUnit);
-            if(r<reps-1) nextOnsetAbs=Math.min(nextOnsetAbs,(barI+(r+1)*2)*bar+ph[0].beat*beatUnit);
-            else nextOnsetAbs=Math.min(nextOnsetAbs,(barI+sec.bars)*bar);
+            // into the next onset. nextOnsetAbs (computed once, above, for
+            // both branches) is the nearest of (a) the next note later in
+            // THIS rendition, (b) the next rendition's beat-0 onset, (c) the
+            // section's own end.
             const gapSec=nextOnsetAbs-(t0+n.beat*beatUnit);
             // gapSec<=0 happens when a phrase's own last beat (e.g. beat 8 of
             // an 8-beat/2-bar phrase) coincides exactly with the next
@@ -2237,7 +2262,19 @@ function seedPhraseFromMotif(motifRec,seedData,root,scale,anchorDeg){
   const motif=motifFromNotes(notes,anchorPitch,CHROMATIC_SCALE);
   const degs0=_motifDegs(motif);
   const transposed=transposeDiatonic(motif,-degs0[0].deg,CHROMATIC_SCALE);
-  return transposed.pitches.map((pch,i)=>({deg:pitchToDeg(root,scale,pch).deg,pitch:pch,beat:beats[i]}));
+  // transposeDiatonic above only pins the motif's FIRST note to anchorPitch --
+  // if the imported riff itself spans a wide register (common: riffs get
+  // recorded/exported across 1-2+ octaves), the quoted phrase's LATER notes
+  // can still sprawl far from the anchor even though note 1 sits right on it.
+  // Re-center the WHOLE motif by whole octaves only (shape/intervals
+  // untouched) around its own pitch centroid instead of just its first note,
+  // to keep register sprawl from a wide-spanning riff bounded at the quote
+  // source (contributes to fixing the reported "goes all the way down to
+  // bass and also really high" bug alongside theorySchemaPhrase's clamp).
+  const centroid=transposed.pitches.reduce((a,b)=>a+b,0)/transposed.pitches.length;
+  const octShift=Math.round((anchorPitch-centroid)/12);
+  const pitches=octShift!==0?transposed.pitches.map(p=>p+octShift*12):transposed.pitches;
+  return pitches.map((pch,i)=>({deg:pitchToDeg(root,scale,pch).deg,pitch:pch,beat:beats[i]}));
 }
 
 // Picks ONE seed motif from the currently-selected pool (see the "detected
@@ -3081,15 +3118,23 @@ $("play").onclick=()=>{
   // Rendered through padVoice() (detuned saws + slow attack + its own
   // lowpass), not a bare triangle re-trigger -- that's what actually fixes
   // "chords are barely audible", the gain bump alone was a bandaid.
-  const chordEvents=buildChordEvents(cand);
-  const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
-  const voicedChords=voiceProgression(chordEvents,melForVoicing);
-  for(const ev of voicedChords){
-    ev.pitches.forEach((p,i)=>{
-      const pan=(i%2===0?-1:1)*0.22;
-      padVoice(ctx,now,master,send,p,ev.start,Math.min(ev.end-ev.start,1.6),0.4,jr,pan);
-    });
-  }
+  // Defense in depth: voiceProgression's melody-gate fallback (above) should
+  // keep it from throwing, but chord voicing is still separate try/catch'd
+  // from melody/drums scheduling so a future or unforeseen voicing failure
+  // can never take drums (or melody) down with it -- previously an exception
+  // here happened BEFORE drums were scheduled at all, so chords AND drums
+  // both went silent (reported bug).
+  try{
+    const chordEvents=buildChordEvents(cand);
+    const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
+    const voicedChords=voiceProgression(chordEvents,melForVoicing);
+    for(const ev of voicedChords){
+      ev.pitches.forEach((p,i)=>{
+        const pan=(i%2===0?-1:1)*0.22;
+        padVoice(ctx,now,master,send,p,ev.start,Math.min(ev.end-ev.start,1.6),0.4,jr,pan);
+      });
+    }
+  }catch(e){ console.error("chord voicing failed, playing melody+drums only:",e); }
   for(const d of cand.drums){
     if(d.kind==="kick") playKick(ctx,now,master,d,jr);
     else if(d.kind==="snare") playSnare(ctx,now,master,send,d,jr);

@@ -160,6 +160,7 @@
     </div>
     <div class="muted" id="kinshipRow" style="margin-top:6px"></div>
     <div class="muted" id="dualScoreRow" style="margin-top:4px"></div>
+    <div class="muted" id="harmonicReadoutRow" style="margin-top:4px"></div>
     <div style="margin-top:13px" class="scroll">
       <table id="scoreTable">
         <thead><tr><th data-help="The metric name, as used in the scoring code. Hover a metric's own name in the Targets tab for what it measures.">metric</th><th data-help="This composition's actual measured value for the metric.">value</th><th data-help="The active low–high target band for this metric (from the Targets tab, possibly blended toward your riff if style blend s > 0).">target</th><th style="width:130px" data-help="Where the value falls relative to the target band. The shaded strip is the band; the dot is the value. Green = inside the band, amber = outside it.">position</th>
@@ -1095,6 +1096,30 @@ function theoryBiasDegree(rng,deg,roman,tstate){
   for(let k=-1;k<=1;k++){ const cand=7*(Math.round((deg-pick)/7)+k)+pick; const e=Math.abs(cand-deg); if(e<bestErr){bestErr=e;best=cand;} }
   return best;
 }
+// Chord-tone-first melodic skeleton (sound_quality_proposal.md A1). Pulls a
+// STRONG-BEAT stock degree toward the nearest chord tone (root/3rd/5th in
+// scale-degree-class space) of the currently-sounding chord, chosen by
+// voice-leading distance from the previous STRUCTURAL (strong-beat) degree
+// -- not always the root -- so the skeleton moves by step/small leap rather
+// than jumping around. Blended by `strictness` (0=never adjust, 1=always
+// snap once eligible). Short-circuits with ZERO rng draws whenever: strictness
+// is 0, the chord is non-diatonic/borrowed (romanRootClass null, same
+// abstention as theoryNctAdjust), or the stock degree is ALREADY a chord tone
+// (pulling a chord tone to its nearest chord tone is a no-op, so skip the
+// draw rather than waste it) -- this is the "byte-identical at 0" guarantee.
+function harmonicStrictnessAdjust(rng,deg,prevStructDeg,roman,strictness){
+  if(!(strictness>0)) return deg;
+  const dc0=romanRootClass(roman); if(dc0==null) return deg;
+  const dc=((deg%7)+7)%7;
+  if(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7) return deg; // already a chord tone
+  const ref=prevStructDeg!=null?prevStructDeg:deg;
+  let best=deg,bestErr=Infinity;
+  for(const cls of [dc0,(dc0+2)%7,(dc0+4)%7]){
+    for(let k=-1;k<=1;k++){ const c=7*(Math.round((ref-cls)/7)+k)+cls; const e=Math.abs(c-ref); if(e<bestErr){bestErr=e;best=c;} }
+  }
+  if(rng()<strictness) return best;
+  return deg;
+}
 // Scale-degree-CLASS of an absolute melody pitch in the song's key, or -1 if
 // the pitch is not in `scale` (chromatic -- shouldn't occur for the diatonic
 // generator). Inverse of degToPitch()'s root+scale[idx] mapping.
@@ -1193,6 +1218,48 @@ function theoryAlignments(cand,tstate,scale){
   return out;
 }
 
+// Phase-1 sound-quality readouts (see reports/sound_quality_proposal.md A6):
+// a melody-harmony-fit term the ~19 stock aggregates never measured, so the
+// search had nothing steering it toward chord-aware melody. Pure measurement
+// (no rng), reuses the SAME chord-tone test (romanRootClass root/3rd/5th in
+// scale-degree-class space) as theoryAlignments' nct term, for consistency
+// with the 0.425 baseline measured against this exact test.
+// - strong_beat_chord_tone_rate: fraction of on-the-beat (beat%1===0) melody
+//   notes whose scale-degree class is a chord tone of their sounding chord.
+// - section_final_cadence_rate: fraction of sections whose LAST melody note
+//   is a chord tone of that section's own last sounding chord.
+// Both flow through analyze()'s generic `for(const k of Object.keys(cfg.targets))`
+// loop like every other metric -- they only affect the composite if/when a
+// target+weight for them is added; until then they're readout-only (never
+// silently folded into composite), same discipline as theoryAlignments.
+function harmonicFitMetrics(cand,scale){
+  let ctHit=0,ctTot=0;
+  for(const n of cand.melody){
+    if(Math.abs(n.beat%1)>1e-9) continue; // strong beat only
+    const dc0=romanRootClass(theorySoundingRoman(cand.chords,n.start)); if(dc0==null) continue;
+    const dc=theoryPitchDegClass(n.pitch,cand.root,scale); if(dc<0) continue;
+    ctTot++; if(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7) ctHit++;
+  }
+  const lastNoteBySection=new Map();
+  for(const n of cand.melody){
+    const cur=lastNoteBySection.get(n.section);
+    if(!cur||n.start>cur.start) lastNoteBySection.set(n.section,n);
+  }
+  const lastChordBySection=new Map();
+  for(const c of cand.chords) lastChordBySection.set(c.section,c); // last write wins: chords pushed in bar order
+  let cadHit=0,cadTot=0;
+  for(const [name,note] of lastNoteBySection){
+    const finalChord=lastChordBySection.get(name); if(!finalChord) continue;
+    const dc0=romanRootClass(finalChord.chord); if(dc0==null) continue;
+    const dc=theoryPitchDegClass(note.pitch,cand.root,scale); if(dc<0) continue;
+    cadTot++; if(dc===dc0||dc===(dc0+2)%7||dc===(dc0+4)%7) cadHit++;
+  }
+  return {
+    strong_beat_chord_tone_rate:ctTot?ctHit/ctTot:0,
+    section_final_cadence_rate:cadTot?cadHit/cadTot:0,
+  };
+}
+
 function analyze(cand,cfg){
   const {metrics:mel,mono}=melodyMetrics(cand.melody);
   const beatLen=60/cand.tempo;
@@ -1204,6 +1271,7 @@ function analyze(cand,cfg){
     ...hookMetrics(mono,cand.duration),
     duration_s:cand.duration,
     ...drumMetrics(cand.drums,beatLen,cand.nBars),
+    ...harmonicFitMetrics(cand,cfg.scale),
   };
   const scores={};let wsum=0,acc=0;
   for(const k of Object.keys(cfg.targets)){
@@ -1535,6 +1603,11 @@ function generate(rng,cfg,tempo){
         const ph = sec.role==="hook" ? bank[(hookUse++)%bank.length] : bank[0];
         const t0=(barI+r*2)*bar;
         const vels=phraseVelocities(ph,sec.name,phraseIdx++);
+        // Structural-degree memory for harmonicStrictnessAdjust's voice-leading
+        // choice: reset per phrase rendition, updated only on strong beats
+        // (the "structural tone" positions), independent of the theory nudges
+        // applied afterward -- see the per-note block below.
+        let prevStructDeg=null;
         ph.forEach((n,i)=>{
           // n.pitch is only ever set by seedPhraseFromMotif() (a quoted
           // phrase carrying its own exact transposed pitch); stock
@@ -1568,8 +1641,17 @@ function generate(rng,cfg,tempo){
           if(n.pitch!==undefined){
             pitch=n.pitch; // quoted note: exact imported pitch, untouched
           }else{
+            const isStrongBeat=Math.abs(n.beat%1)<1e-9;
+            const romanHere=(p.harmonicStrictness>0||theoryState)
+              ? loop[(r*2+Math.floor(n.beat/4))%loop.length] : null;
+            // Harmonic-strictness structural skeleton (A1): applied FIRST, as
+            // the structural pass, before the existing theory nudges below --
+            // same ordering the theory mechanisms themselves already compose
+            // in (sd bias, then nct). At harmonicStrictness===0 this is a
+            // strict no-op, no rng consumed (see harmonicStrictnessAdjust).
+            if(p.harmonicStrictness>0&&isStrongBeat) deg=harmonicStrictnessAdjust(rng,deg,prevStructDeg,romanHere,p.harmonicStrictness);
+            if(isStrongBeat) prevStructDeg=deg;
             if(theoryState){
-              const romanHere=loop[(r*2+Math.floor(n.beat/4))%loop.length];
               // sd_over_chord degree bias (T13 -- unchanged, still the only
               // step that runs in the "only sd selected" default).
               deg=theoryBiasDegree(rng,deg,romanHere,theoryState);
@@ -2044,7 +2126,14 @@ function defaultConfig(){
     ],
     melody:{hookLen:11,sharedHead:6,hookVariants:3,leapAt:4,leapSize:5,
       hookAnchors:[0,4,7,9],verseAnchors:[-1,0,2],verseLo:-4,verseHi:3,
-      stepChance:0.72,offbeatChance:0.3,offbeatStep:0.5,noteDur:0.3},
+      stepChance:0.72,offbeatChance:0.3,offbeatStep:0.5,noteDur:0.3,
+      // "harmonic strictness" (see reports/sound_quality_proposal.md A1): 0..1,
+      // how strongly strong-beat (beat%1===0) notes get pulled toward the
+      // nearest chord tone of the currently-sounding chord. 0 = legacy
+      // harmony-blind walk, byte-identical to stock (the regression anchor).
+      // Default 0.75 is the new out-of-the-box behavior -- see
+      // harmonicStrictnessAdjust() in generate() for the no-op-at-0 guarantee.
+      harmonicStrictness:0.75},
     drums:{kick:[0,2.5],snare:[1,3],hatsPerBar:8},
   };
 }
@@ -2420,6 +2509,12 @@ function renderResults(){
       (comps?"   ·   ["+comps+"]":""));
   }
   $("dualScoreRow").innerHTML=dualParts.join("<br>");
+  // Phase-1 readouts (sound_quality_proposal.md A6): always shown, readout
+  // only -- never folded into composite unless a target/weight for them is
+  // added (see harmonicFitMetrics()/analyze()).
+  $("harmonicReadoutRow").innerHTML=
+    "<span class='dh' data-help='Fraction of on-the-beat melody notes (beat is a whole number) that are chord tones (root/3rd/5th) of their sounding chord. Readout only unless a target/weight is added for it.'>strong-beat chord-tone rate</span>: "+(100*res.metrics.strong_beat_chord_tone_rate).toFixed(1)+"%"+
+    "   ·   <span class='dh' data-help='Fraction of song sections whose LAST melody note is a chord tone of that section&#39;s own final sounding chord. Readout only unless a target/weight is added for it.'>section-final cadence rate</span>: "+(100*res.metrics.section_final_cadence_rate).toFixed(1)+"%";
   const tb=$("scoreTable").querySelector("tbody");tb.innerHTML="";
   for(const k of PROJECT.metric_order){
     if(res.scores[k]===undefined) continue;
@@ -2482,6 +2577,7 @@ window.addEventListener("resize",()=>{if(RESULTS.length)drawRoll(RESULTS[SELECTE
    AUDIO
    ============================================================ */
 let actx=null,voices=[];
+let noiseBufCache=null,reverbBufCache=null,masterBus=null;
 function stopAll(){for(const v of voices){try{v.stop();}catch(e){}}voices=[];}
 $("stop").onclick=stopAll;
 function ensureAudio(){
@@ -2489,24 +2585,203 @@ function ensureAudio(){
   if(actx.state==="suspended") actx.resume();
   return actx;
 }
+// Shared white-noise source buffer for every noise-based drum hit (snare
+// crack, hat). Built ONCE per AudioContext (cached, not regenerated per
+// note -- a fresh AudioBufferSourceNode is cheap and reads from this same
+// buffer each hit). Filled via the project's seeded RNG rather than
+// Math.random(): the buffer's grain is fixed across runs/sessions, so the
+// drum timbre itself is as deterministic as everything else here.
+function getNoiseBuffer(ctx){
+  if(noiseBufCache&&noiseBufCache.ctx===ctx) return noiseBufCache.buf;
+  const len=Math.floor(ctx.sampleRate*1.0);
+  const buf=ctx.createBuffer(1,len,ctx.sampleRate);
+  const d=buf.getChannelData(0),r=seededRandom(0xC0FFEE);
+  for(let i=0;i<len;i++) d[i]=r()*2-1;
+  noiseBufCache={ctx,buf};
+  return buf;
+}
+// Short synthesized reverb impulse (exponentially-decaying seeded noise,
+// ~1.6s, stereo) -- no sample file, built once and handed to the
+// ConvolverNode at bus setup time, not regenerated per note.
+function getReverbBuffer(ctx){
+  if(reverbBufCache&&reverbBufCache.ctx===ctx) return reverbBufCache.buf;
+  const dur=1.6,len=Math.floor(ctx.sampleRate*dur);
+  const buf=ctx.createBuffer(2,len,ctx.sampleRate);
+  for(let ch=0;ch<2;ch++){
+    const d=buf.getChannelData(ch),r=seededRandom(0x5EED0+ch);
+    for(let i=0;i<len;i++){
+      const decay=Math.pow(1-i/len,3.2);
+      d[i]=(r()*2-1)*decay;
+    }
+  }
+  reverbBufCache={ctx,buf};
+  return buf;
+}
+// Master bus: built once per AudioContext and reused across plays, not
+// re-wired per note. Replaces the old "keep every voice gain low enough to
+// avoid clipping" approach (see git history) with a real chain: a highpass
+// to clear sub-mud below the kick, a gentle high-shelf for air, a
+// DynamicsCompressorNode for glue/loudness, and a convolver reverb send
+// (lead/pad only -- drums stay dry/punchy) mixed back in at a modest wet
+// level. `dry` and `wetSend` are what per-voice code connects into.
+function ensureMasterBus(ctx){
+  if(masterBus&&masterBus.ctx===ctx) return masterBus;
+  const hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=36;
+  const shelf=ctx.createBiquadFilter();shelf.type="highshelf";shelf.frequency.value=9000;shelf.gain.value=2.5;
+  const comp=ctx.createDynamicsCompressor();
+  comp.threshold.value=-18;comp.knee.value=24;comp.ratio.value=4;comp.attack.value=0.006;comp.release.value=0.15;
+  hp.connect(shelf);shelf.connect(comp);comp.connect(ctx.destination);
+  const dry=ctx.createGain();dry.gain.value=1;dry.connect(hp);
+  const wetSend=ctx.createGain();wetSend.gain.value=1;
+  const convolver=ctx.createConvolver();convolver.buffer=getReverbBuffer(ctx);
+  const wetReturn=ctx.createGain();wetReturn.gain.value=0.9;
+  wetSend.connect(convolver);convolver.connect(wetReturn);wetReturn.connect(hp);
+  masterBus={ctx,dry,wetSend,hp,shelf,comp};
+  return masterBus;
+}
+// Real ADSR (attack / decay / sustain LEVEL / release), unlike the old
+// "ramp up then exponential-decay-to-near-zero" shape which had no sustain
+// stage at all. Works across a wide range of durations -- very short notes
+// get a compressed but still-complete envelope, long notes get a genuine
+// held sustain -- rather than assuming the old fixed 0.3s note length.
+// `t0` is an absolute AudioContext time (already includes the play-start
+// offset). Returns the absolute time the envelope finishes (voice nodes
+// should stop shortly after this).
+function applyADSR(gainParam,t0,dur,peak,sustainRatio,attack,decay,release){
+  const atk=Math.max(0.003,Math.min(attack,dur*0.4));
+  const dec=Math.max(0.005,Math.min(decay,Math.max(dur*0.35,0.005)));
+  const sus=Math.max(peak*sustainRatio,0.0005);
+  const rel=Math.max(0.02,Math.min(release,Math.max(dur*0.4,0.02)));
+  const sustainEnd=Math.max(t0+atk+dec,t0+dur-rel);
+  gainParam.setValueAtTime(0.0001,t0);
+  gainParam.exponentialRampToValueAtTime(Math.max(peak,0.0005),t0+atk);
+  gainParam.exponentialRampToValueAtTime(sus,t0+atk+dec);
+  gainParam.setValueAtTime(sus,sustainEnd);
+  gainParam.exponentialRampToValueAtTime(0.0001,sustainEnd+rel);
+  return sustainEnd+rel;
+}
+const midiToFreq=m=>440*Math.pow(2,(m-69)/12);
+// Subtractive lead voice: 2 detuned saws + a triangle + a quiet sub an
+// octave down, summed into ONE lowpass filter that has its own envelope
+// (opens on attack, closes back down through decay) -- movement instead of
+// a static waveform -- then a real ADSR on the amplitude. `jr` is the
+// per-play seeded RNG used for humanization (B5): tiny timing/level jitter,
+// deterministic for a given candidate+seed, not Math.random().
+function leadVoice(ctx,now,dry,wetSend,pitch,start,dur,vol,jr){
+  const t=Math.max(now,now+start+(jr()-0.5)*0.02); // +-10ms
+  const velJit=1+(jr()-0.5)*0.12;
+  const freq=midiToFreq(pitch);
+  const filt=ctx.createBiquadFilter();filt.type="lowpass";filt.Q.value=0.7;
+  const trim=ctx.createGain();trim.gain.value=0.35; // keeps the 4-oscillator sum near unity before the ADSR gain
+  const g=ctx.createGain();
+  filt.connect(trim);trim.connect(g);g.connect(dry);g.connect(wetSend);
+  const oscs=[];
+  for(const dt of[-7,7]){const o=ctx.createOscillator();o.type="sawtooth";o.frequency.value=freq;o.detune.value=dt;o.connect(filt);oscs.push(o);}
+  const tri=ctx.createOscillator();tri.type="triangle";tri.frequency.value=freq;tri.connect(filt);oscs.push(tri);
+  const sub=ctx.createOscillator();sub.type="sine";sub.frequency.value=freq/2;
+  const subGain=ctx.createGain();subGain.gain.value=0.3;sub.connect(subGain);subGain.connect(filt);oscs.push(sub);
+  const cutoffBase=Math.max(freq*1.4,300),cutoffPeak=Math.min(freq*6,6500);
+  const fatk=Math.max(0.006,Math.min(0.03,dur*0.3));
+  filt.frequency.setValueAtTime(cutoffBase,t);
+  filt.frequency.exponentialRampToValueAtTime(cutoffPeak,t+fatk);
+  filt.frequency.exponentialRampToValueAtTime(cutoffBase,t+Math.max(dur*0.7,fatk+0.04));
+  const end=applyADSR(g.gain,t,dur,vol*velJit,0.55,0.012,0.09,0.07);
+  for(const o of oscs){o.start(t);o.stop(end+0.05);voices.push(o);}
+}
+// Pad voice for chord tones: detuned saws through a gentler lowpass with a
+// slow attack, so it sustains as a bed under the lead instead of
+// re-triggering as a blip -- fixes the "chords are barely audible" comment
+// at the source instead of via gain alone. Panned slightly wide (B4 stereo).
+function padVoice(ctx,now,dry,wetSend,pitch,start,dur,vol,jr,panVal){
+  const t=Math.max(now,now+start+(jr()-0.5)*0.015);
+  const velJit=1+(jr()-0.5)*0.08;
+  const freq=midiToFreq(pitch);
+  const filt=ctx.createBiquadFilter();filt.type="lowpass";filt.Q.value=0.5;filt.frequency.value=Math.max(freq*3,900);
+  const trim=ctx.createGain();trim.gain.value=0.4;
+  const pan=ctx.createStereoPanner?ctx.createStereoPanner():null;
+  const g=ctx.createGain();
+  filt.connect(trim);
+  if(pan){pan.pan.value=panVal;trim.connect(pan);pan.connect(g);}else{trim.connect(g);}
+  g.connect(dry);g.connect(wetSend);
+  const oscs=[];
+  for(const dt of[-6,6]){const o=ctx.createOscillator();o.type="sawtooth";o.frequency.value=freq;o.detune.value=dt;o.connect(filt);oscs.push(o);}
+  const end=applyADSR(g.gain,t,dur,vol*velJit,0.75,0.09,0.15,0.25);
+  for(const o of oscs){o.start(t);o.stop(end+0.05);voices.push(o);}
+}
+// Kick: sine with a fast pitch envelope (120Hz -> 45Hz over 60ms) plus the
+// amplitude decay -- gives the thump a flat-frequency sine can't.
+function playKick(ctx,now,dry,d,jr){
+  const t=now+d.start+(jr()-0.5)*0.01; // tighter jitter than melody
+  const o=ctx.createOscillator();o.type="sine";
+  o.frequency.setValueAtTime(120,t);
+  o.frequency.exponentialRampToValueAtTime(45,t+0.06);
+  const g=ctx.createGain();
+  const vol=0.72*(1+(jr()-0.5)*0.1);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol,t+0.004);
+  g.gain.exponentialRampToValueAtTime(0.0007,t+0.16);
+  o.connect(g);g.connect(dry);o.start(t);o.stop(t+0.2);
+  voices.push(o);
+}
+// Snare: white-noise burst through a ~1.8kHz bandpass for the crack,
+// layered with a short ~180Hz tonal body for weight -- not a 190Hz square.
+function playSnare(ctx,now,dry,wetSend,d,jr){
+  const t=now+d.start+(jr()-0.5)*0.01;
+  const vol=0.55*(1+(jr()-0.5)*0.1);
+  const noise=ctx.createBufferSource();noise.buffer=getNoiseBuffer(ctx);
+  const bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1800;bp.Q.value=0.9;
+  const ng=ctx.createGain();
+  ng.gain.setValueAtTime(0.0001,t);
+  ng.gain.exponentialRampToValueAtTime(vol,t+0.003);
+  ng.gain.exponentialRampToValueAtTime(0.0006,t+0.11);
+  noise.connect(bp);bp.connect(ng);ng.connect(dry);ng.connect(wetSend);
+  noise.start(t);noise.stop(t+0.13);
+  const body=ctx.createOscillator();body.type="sine";body.frequency.value=180;
+  const bg=ctx.createGain();
+  bg.gain.setValueAtTime(0.0001,t);
+  bg.gain.exponentialRampToValueAtTime(vol*0.45,t+0.002);
+  bg.gain.exponentialRampToValueAtTime(0.0006,t+0.05);
+  body.connect(bg);bg.connect(dry);
+  body.start(t);body.stop(t+0.07);
+  voices.push(noise,body);
+}
+// Hat: white noise through an ~8kHz highpass, very fast decay. The drum
+// data (see `for(let h=0;h<d.hatsPerBar;h++)` in the render loop) doesn't
+// distinguish open/closed hats, so this only renders a closed-length hit --
+// no point building an open-hat envelope variant nothing can select.
+function playHat(ctx,now,dry,d,jr){
+  const t=now+d.start+(jr()-0.5)*0.008;
+  const vol=0.15*(1+(jr()-0.5)*0.15);
+  const noise=ctx.createBufferSource();noise.buffer=getNoiseBuffer(ctx);
+  const hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=8000;
+  const g=ctx.createGain();
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol,t+0.001);
+  g.gain.exponentialRampToValueAtTime(0.0005,t+0.035);
+  noise.connect(hp);hp.connect(g);g.connect(dry);
+  noise.start(t);noise.stop(t+0.05);
+  voices.push(noise);
+}
 // Plays one motif's FIRST occurrence at its real, original pitches and
 // rhythm straight from the imported riff (not a transposed/quoted
 // re-rendering -- this is "what does this exact fragment sound like in the
 // source"). Shares actx/voices/stopAll with the main play/stop transport,
 // so the existing Stop button also silences a motif preview, and starting
-// one stops anything else currently playing.
+// one stops anything else currently playing. Kept as a simple triangle
+// voice (no drums here, just a melody excerpt) but now routed through the
+// same master bus (B4) so it gets the same highpass/compressor/reverb glue.
 function playMotif(motif,seedData){
   const ctx=ensureAudio();
   stopAll();
+  const bus=ensureMasterBus(ctx);
   const occ=motif.occurrences[0];
   const notes=seedData.sortedNotes.slice(occ.noteStart,occ.noteEnd+1);
   if(!notes.length) return;
   const t0=notes[0].start,now=ctx.currentTime+0.05;
-  const master=ctx.createGain();master.gain.value=0.22;master.connect(ctx.destination);
-  const f=m=>440*Math.pow(2,(m-69)/12);
+  const master=ctx.createGain();master.gain.value=0.22;master.connect(bus.dry);
   for(const nt of notes){
     const o=ctx.createOscillator(),gn=ctx.createGain();
-    o.type="triangle";o.frequency.value=f(nt.pitch);
+    o.type="triangle";o.frequency.value=midiToFreq(nt.pitch);
     const start=nt.start-t0,dur=Math.max(nt.dur,0.12);
     gn.gain.setValueAtTime(0,now+start);
     gn.gain.linearRampToValueAtTime(0.75,now+start+0.015);
@@ -2517,53 +2792,50 @@ function playMotif(motif,seedData){
 }
 $("play").onclick=()=>{
   if(!RESULTS.length) return;
-  if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)();
-  if(actx.state==="suspended") actx.resume();
+  const ctx=ensureAudio();
   stopAll();
-  const {cand}=RESULTS[SELECTED],now=actx.currentTime+0.05;
-  const master=actx.createGain();master.gain.value=0.16;master.connect(actx.destination);
-  const f=m=>440*Math.pow(2,(m-69)/12);
-  const tone=(pitch,start,dur,type,vol)=>{
-    const o=actx.createOscillator(),gn=actx.createGain();
-    o.type=type;o.frequency.value=f(pitch);
-    gn.gain.setValueAtTime(0,now+start);
-    gn.gain.linearRampToValueAtTime(vol,now+start+0.015);
-    gn.gain.exponentialRampToValueAtTime(0.0008,now+start+dur);
-    o.connect(gn);gn.connect(master);o.start(now+start);o.stop(now+start+dur+0.05);
-    voices.push(o);
-  };
+  const bus=ensureMasterBus(ctx);
+  const {cand}=RESULTS[SELECTED],now=ctx.currentTime+0.05;
+  // Per-play master trim into the shared bus. Kept conservative (same order
+  // of magnitude as the old flat 0.16) because the richer multi-oscillator
+  // voices below carry more harmonic energy per note than the old single
+  // triangle/square oscillators -- headroom is now backstopped by the
+  // DynamicsCompressorNode on the bus (see ensureMasterBus), not just by
+  // hand-picked per-voice gains, but staying conservative here means the
+  // compressor is gluing, not working overtime to save us from clipping.
+  const master=ctx.createGain();master.gain.value=0.16;master.connect(bus.dry);
+  // Reverb send for lead/pad only (drums stay dry/punchy, per B4). Level is
+  // relative to the same 0.16 scale as `master` above so the wet ratio
+  // (~10%) is independent of the master bus's own internal gain staging.
+  const send=ctx.createGain();send.gain.value=0.16*0.11;send.connect(bus.wetSend);
+  // Deterministic humanization RNG (B5): seeded from the candidate itself
+  // (tempo+root+bar count), NOT Math.random(), so repeated plays of the
+  // SAME generated candidate sound identical every time, but different
+  // candidates/tempos get different micro-timing/level "performances".
+  const jr=seededRandom(Math.round((cand.tempo||120)*97+(cand.root||0)*13+(cand.nBars||8)*31));
   // melody note gain follows the shaped velocity (see phraseVelocities()),
   // not a flat constant -- downbeats/chorus/phrase-arc read as louder/softer.
   const velGain=v=>clamp((v||92)/108,0.35,1)*0.85;
-  for(const n of cand.melody) tone(n.pitch,n.start,Math.max(n.dur,0.12),"triangle",velGain(n.vel));
+  for(const n of cand.melody) leadVoice(ctx,now,master,send,n.pitch,n.start,Math.max(n.dur,0.12),velGain(n.vel),jr);
   // chords: whole-progression DP voicing (voiceProgression), melody-aware
   // and harmony-identity-preserving, not independent per-chord voiceChord()
   // calls -- see the VOICE LEADING block above (a port of voice_leading.py).
-  // Rendered as a "triangle" pad, not a "sine": the voiced chords sit low
-  // (roughly F2-G#3), and a pure sine down there has almost no upper
-  // harmonics, so at the old 0.28 gain the chords were scheduled but
-  // effectively inaudible under the bright triangle melody and square-wave
-  // drums. Triangle adds enough harmonic content (and the higher gain
-  // enough level) to read as an audible harmonic bed while staying softer
-  // per-note than the lead. Peak mix stays well under clipping: 3 chord
-  // notes * 0.42 + melody 0.85 + kick 0.6, all * 0.16 master ~= 0.43.
+  // Rendered through padVoice() (detuned saws + slow attack + its own
+  // lowpass), not a bare triangle re-trigger -- that's what actually fixes
+  // "chords are barely audible", the gain bump alone was a bandaid.
   const chordEvents=buildChordEvents(cand);
   const melForVoicing=cand.melody.map(n=>({start:n.start,end:n.start+n.dur,pitch:n.pitch}));
   const voicedChords=voiceProgression(chordEvents,melForVoicing);
   for(const ev of voicedChords){
-    for(const p of ev.pitches) tone(p,ev.start,Math.min(ev.end-ev.start,1.6),"triangle",0.42);
+    ev.pitches.forEach((p,i)=>{
+      const pan=(i%2===0?-1:1)*0.22;
+      padVoice(ctx,now,master,send,p,ev.start,Math.min(ev.end-ev.start,1.6),0.4,jr,pan);
+    });
   }
   for(const d of cand.drums){
-    const noise=actx.createOscillator(),gn=actx.createGain();
-    noise.type=d.kind==="kick"?"sine":"square";
-    noise.frequency.value=d.kind==="kick"?52:(d.kind==="snare"?190:1150);
-    const vol=d.kind==="kick"?0.6:(d.kind==="snare"?0.28:0.06);
-    const dur=d.kind==="kick"?0.14:(d.kind==="snare"?0.10:0.03);
-    gn.gain.setValueAtTime(0,now+d.start);
-    gn.gain.linearRampToValueAtTime(vol,now+d.start+0.004);
-    gn.gain.exponentialRampToValueAtTime(0.0008,now+d.start+dur);
-    noise.connect(gn);gn.connect(master);noise.start(now+d.start);noise.stop(now+d.start+dur+0.02);
-    voices.push(noise);
+    if(d.kind==="kick") playKick(ctx,now,master,d,jr);
+    else if(d.kind==="snare") playSnare(ctx,now,master,send,d,jr);
+    else playHat(ctx,now,master,d,jr);
   }
 };
 

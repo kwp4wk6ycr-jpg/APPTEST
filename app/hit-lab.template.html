@@ -1625,10 +1625,63 @@ function generate(rng,cfg,tempo){
           // a melody (reported bug). Cap dur to the gap to the next note
           // in this phrase rendition whenever that gap is smaller, but
           // only for seeded notes.
+          // Metrical position, computed once up front (used by both the
+          // duration branch below and the degree/cadence branch further
+          // down) -- pure function of n.beat/i/r, no rng, valid for both
+          // seeded and stock notes even though only the stock branches use it.
+          const isStrongBeat=Math.abs(n.beat%1)<1e-9;
+          // Section-final structural position: the LAST note of the LAST
+          // phrase rendition rendered into this section -- same note
+          // harmonicFitMetrics' section_final_cadence_rate reads (it takes
+          // the last-by-start-time melody note per section), so targeting
+          // this exact position is what actually moves that readout.
+          const isPhraseFinal=(r===reps-1)&&(i===ph.length-1);
           let dur=cfg.melody.noteDur;
           if(n.pitch!==undefined&&i+1<ph.length){
             const gapSec=(ph[i+1].beat-n.beat)*beatUnit;
             if(gapSec>0) dur=Math.min(dur,gapSec*0.9);
+          }else if(n.pitch===undefined&&p.rhythmicVariety>0){
+            // Beat-relative, metrically-varied durations (A3), blended in by
+            // rhythmicVariety (rv): 0 = the OLD fixed cfg.melody.noteDur for
+            // every stock note, byte-identical to stock (this branch reduces
+            // to the `dur=cfg.melody.noteDur` default above whenever rv===0,
+            // matching harmonicStrictness's no-op-at-0 discipline -- and
+            // pure arithmetic on n.beat/i/r, no rng, so it's trivially
+            // deterministic). At rv>0, strong (structural) beats lean toward
+            // a full beat, weak/passing beats toward an eighth-ish value,
+            // and the section-final note (paired with the cadential
+            // targeting above) leans toward an extra-held ~2 beats -- linear
+            // blend with the old fixed value so small rv is a gentle nudge,
+            // not a hard switch. isStrongBeat/isPhraseFinal computed above.
+            const target=isPhraseFinal?2*beatUnit:isStrongBeat?1*beatUnit:0.5*beatUnit;
+            dur=cfg.melody.noteDur*(1-p.rhythmicVariety)+target*p.rhythmicVariety;
+            // Same gap-capping idea as the seeded-phrase branch just above,
+            // generalized to stock notes: never let a note's duration reach
+            // into the next onset. "Next onset" isn't just the next index in
+            // THIS phrase -- buildPhrase doesn't guarantee a phrase's last
+            // beat stays inside its own 2-bar slot, so a within-phrase note
+            // at index i+1 can land AFTER the next rendition's beat-0 note
+            // already starts (caught by an overlap check: capping only
+            // against ph[i+1] let a note's duration run past a next
+            // rendition that started earlier). So compute every candidate
+            // next onset that could apply and take the nearest: (a) the next
+            // note later in THIS rendition, if any; (b) the next rendition's
+            // beat-0 onset, if this isn't the section's last rendition; (c)
+            // the section's own end, which is the only bound left once (a)
+            // and (b) don't apply (the true section-final note).
+            let nextOnsetAbs=Infinity;
+            if(i+1<ph.length) nextOnsetAbs=Math.min(nextOnsetAbs,t0+ph[i+1].beat*beatUnit);
+            if(r<reps-1) nextOnsetAbs=Math.min(nextOnsetAbs,(barI+(r+1)*2)*bar+ph[0].beat*beatUnit);
+            else nextOnsetAbs=Math.min(nextOnsetAbs,(barI+sec.bars)*bar);
+            const gapSec=nextOnsetAbs-(t0+n.beat*beatUnit);
+            // gapSec<=0 happens when a phrase's own last beat (e.g. beat 8 of
+            // an 8-beat/2-bar phrase) coincides exactly with the next
+            // rendition's beat-0 onset -- a pre-existing coincident-onset
+            // property of buildPhrase's beat placement, not something this
+            // duration work created (out of scope to redesign here). Cap to
+            // a short floor rather than the full blended target so we don't
+            // compound it with a long held note.
+            dur=gapSec>0 ? Math.min(dur,gapSec*0.9) : Math.min(dur,0.08);
           }
           // Theory degree-bias: only for stock (non-quoted) notes -- a quoted
           // note (n.pitch!==undefined) carries its own exact imported pitch and
@@ -1641,8 +1694,7 @@ function generate(rng,cfg,tempo){
           if(n.pitch!==undefined){
             pitch=n.pitch; // quoted note: exact imported pitch, untouched
           }else{
-            const isStrongBeat=Math.abs(n.beat%1)<1e-9;
-            const romanHere=(p.harmonicStrictness>0||theoryState)
+            const romanHere=(p.harmonicStrictness>0||p.rhythmicVariety>0||theoryState)
               ? loop[(r*2+Math.floor(n.beat/4))%loop.length] : null;
             // Harmonic-strictness structural skeleton (A1): applied FIRST, as
             // the structural pass, before the existing theory nudges below --
@@ -1651,6 +1703,17 @@ function generate(rng,cfg,tempo){
             // strict no-op, no rng consumed (see harmonicStrictnessAdjust).
             if(p.harmonicStrictness>0&&isStrongBeat) deg=harmonicStrictnessAdjust(rng,deg,prevStructDeg,romanHere,p.harmonicStrictness);
             if(isStrongBeat) prevStructDeg=deg;
+            // Cadential targeting (A4's generation-side pairing for
+            // section_final_cadence_rate): re-run the SAME nearest-chord-
+            // tone-by-voice-leading mechanism, re-targeted at the section-
+            // final position regardless of whether it happens to land on a
+            // strong beat, gated by rhythmicVariety (not harmonicStrictness)
+            // since it ships alongside A3's held-final-note duration below,
+            // not the per-strong-beat skeleton above. At rhythmicVariety=0
+            // this consumes no rng (harmonicStrictnessAdjust's own
+            // strictness=0 guard) -- same no-op discipline as every other
+            // knob here.
+            if(p.rhythmicVariety>0&&isPhraseFinal) deg=harmonicStrictnessAdjust(rng,deg,prevStructDeg,romanHere,p.rhythmicVariety);
             if(theoryState){
               // sd_over_chord degree bias (T13 -- unchanged, still the only
               // step that runs in the "only sd selected" default).
@@ -2133,7 +2196,19 @@ function defaultConfig(){
       // harmony-blind walk, byte-identical to stock (the regression anchor).
       // Default 0.75 is the new out-of-the-box behavior -- see
       // harmonicStrictnessAdjust() in generate() for the no-op-at-0 guarantee.
-      harmonicStrictness:0.75},
+      harmonicStrictness:0.75,
+      // "rhythmic variety" (see reports/sound_quality_proposal.md A3 + the
+      // cadence-forcing sub-piece of A4): 0..1, how strongly stock note
+      // durations move off the legacy fixed noteDur toward beat-relative,
+      // metrically-varied values (strong beats longer, weak beats shorter,
+      // section-final notes held), and how strongly the section-final
+      // structural note is pulled onto a chord tone (paired cadential
+      // targeting). 0 = legacy fixed-duration / untargeted ending, byte-
+      // identical to stock (the regression anchor). Default 0.75 is the new
+      // out-of-the-box behavior -- see the dur branch and the
+      // isPhraseFinal harmonicStrictnessAdjust call in generate() for the
+      // no-op-at-0 guarantees.
+      rhythmicVariety:0.75},
     drums:{kick:[0,2.5],snare:[1,3],hatsPerBar:8},
   };
 }

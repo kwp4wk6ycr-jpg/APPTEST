@@ -65,14 +65,79 @@ KEEP_LITERATURE_FULL_SONG = {"tempo_bpm", "duration_s"}
 from targets_v9 import TARGETS as _V9_TARGETS  # noqa: E402
 
 
+def _slice_origin(pm, start_s):
+    """Snap a section's start back to the latest downbeat at or before it.
+
+    PHASE half of the tempo-bug fix. Re-zeroing a slice to an arbitrary
+    second puts hitmetrics' 16th-note grid at the wrong PHASE, which is one
+    of the two defects reports/syncopation_investigation.md found (and which
+    it showed INTERACT rather than add -- fixing only the rate looks like it
+    barely helped). Sections are metrically aligned events, so the correct
+    origin is a bar line, not the annotation's exact timestamp."""
+    downbeats = pm.get_downbeats()
+    prior = [d for d in downbeats if d <= start_s + 1e-6]
+    return float(prior[-1]) if len(prior) else float(start_s)
+
+
+def _sliced_tick_scales(pm, origin_s, end_s, resolution):
+    """Copy pm's tempo map over [origin_s, end_s), rebased so origin_s is
+    tick 0, as pretty_midi `_tick_scales` (tick, seconds-per-tick) pairs.
+
+    RATE half of the fix. 10 of the 30 corpus songs carry real multi-tempo
+    maps, several of them musically significant half-time/double-time
+    section changes (beautiful-things 140->70, vampire 68->137), so taking
+    only the first tempo would reproduce exactly the hookpad_to_midi.py bug
+    this function exists to avoid. Same `_tick_scales` technique
+    sheetsage_to_midi.py's apply_tempo_map() uses -- pretty_midi has no
+    public API for a multi-tempo file."""
+    times, tempi = pm.get_tempo_changes()
+    current = float(tempi[0]) if len(tempi) else 120.0
+    knots = []
+    for t, bpm in zip(times, tempi):
+        if float(t) <= origin_s + 1e-9:
+            current = float(bpm)          # tempo still in effect at the origin
+        elif float(t) < end_s:
+            knots.append((float(t) - origin_s, float(bpm)))
+    knots.insert(0, (0.0, current))
+
+    scales = []
+    tick = 0.0
+    prev_t, prev_bpm = knots[0]
+    scales.append((0, 60.0 / (prev_bpm * resolution)))
+    for t, bpm in knots[1:]:
+        sec_per_tick = 60.0 / (prev_bpm * resolution)
+        tick += (t - prev_t) / sec_per_tick
+        itick = int(round(tick))
+        pair = (itick, 60.0 / (bpm * resolution))
+        if scales and scales[-1][0] == itick:
+            scales[-1] = pair
+        else:
+            scales.append(pair)
+        prev_t, prev_bpm = t, bpm
+    return scales
+
+
 def slice_midi_to_tempfile(pm, start_s, end_s):
-    """Slice a PrettyMIDI object to [start_s, end_s), re-zeroed to t=0, and
-    write it to a temp .mid file. Mirrors the technique hitmetrics.py's
-    dynamics_metrics() uses to select notes within a section window, but
-    materializes an actual standalone MIDI so the full analyze() pipeline
-    (key detection, chord metrics, hook metrics, etc.) can run on just that
-    section, matching the holdout's single-section unit."""
-    sliced = pretty_midi.PrettyMIDI(initial_tempo=120)
+    """Slice a PrettyMIDI object to [start_s, end_s), re-zeroed to the
+    section's bar line, and write it to a temp .mid file. Mirrors the
+    technique hitmetrics.py's dynamics_metrics() uses to select notes within
+    a section window, but materializes an actual standalone MIDI so the full
+    analyze() pipeline (key detection, chord metrics, hook metrics, etc.) can
+    run on just that section, matching the holdout's single-section unit.
+
+    This used to build the slice as `PrettyMIDI(initial_tempo=120)` while
+    copying note times in SECONDS from the source -- the same defect
+    reports/syncopation_investigation.md diagnosed in both MIDI converters,
+    reintroduced here. Measured across 85 corpus sections it inflated
+    syncopation_index by a paired median of +0.359 (as-shipped med 0.603 vs
+    tempo-preserved 0.229), which is what made SECTION_TARGETS' band
+    (0.47, 0.75) DISJOINT from the full-song band (0.1, 0.4) for a
+    length-normalised metric -- an impossibility that is the cheapest
+    available tell for this bug. See tests/test_section_slicing.py."""
+    origin_s = _slice_origin(pm, start_s)
+    sliced = pretty_midi.PrettyMIDI(resolution=pm.resolution)
+    sliced._tick_scales = _sliced_tick_scales(pm, origin_s, end_s, pm.resolution)
+
     for inst in pm.instruments:
         new_inst = pretty_midi.Instrument(program=inst.program, is_drum=inst.is_drum,
                                           name=inst.name)
@@ -80,11 +145,17 @@ def slice_midi_to_tempfile(pm, start_s, end_s):
             if n.start >= start_s and n.start < end_s:
                 new_inst.notes.append(pretty_midi.Note(
                     velocity=n.velocity, pitch=n.pitch,
-                    start=n.start - start_s, end=max(n.end - start_s, n.start - start_s + 0.05)))
+                    start=n.start - origin_s,
+                    end=max(n.end - origin_s, n.start - origin_s + 0.05)))
         if new_inst.notes:
             sliced.instruments.append(new_inst)
     if not sliced.instruments:
         return None
+
+    span = max((n.end for i in sliced.instruments for n in i.notes), default=0.0)
+    last_tick, last_spt = sliced._tick_scales[-1]
+    sliced._update_tick_to_time(int(last_tick + span / last_spt) + 1)
+
     fd, path = tempfile.mkstemp(suffix=".mid")
     os.close(fd)
     sliced.write(path)

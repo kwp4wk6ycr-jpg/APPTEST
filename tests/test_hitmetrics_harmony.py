@@ -281,25 +281,38 @@ def test_hihat_regularity_even_vs_irregular():
 
 
 def test_drum_metrics_no_drum_track():
-    # WHY: documented fallback -- a MIDI with no is_drum instrument at all
-    # must not crash scoring; it gets the all-zero/neutral dict.
+    # WHY: a MIDI with no is_drum instrument at all must not crash scoring,
+    # AND must not be scored on drums it doesn't have. Empty dict, not an
+    # all-zero one -- zero is a real value that scores 0.00 against bands
+    # like (2,4). See drum_metrics()'s docstring for what that cost.
     pm = make_pm()
     add_track(pm, "melody", [(60, 0, 0.2), (62, 0.3, 0.2)])
-    assert hitmetrics.drum_metrics(pm) == {
-        "kicks_per_bar": 0.0, "snare_backbeat_score": 0.0,
-        "hihat_regularity": 0.0, "drum_syncopation_index": 0.0,
-    }
+    assert hitmetrics.drum_metrics(pm) == {}
 
 
 def test_drum_metrics_drum_track_present_but_empty():
-    # WHY: same all-zero fallback applies when a drum-named/is_drum track
-    # exists structurally but carries zero notes.
+    # WHY: same skip applies when a drum-named/is_drum track exists
+    # structurally but carries zero notes.
     pm = make_pm()
     add_track(pm, "drums", [], is_drum=True)
-    assert hitmetrics.drum_metrics(pm) == {
-        "kicks_per_bar": 0.0, "snare_backbeat_score": 0.0,
-        "hihat_regularity": 0.0, "drum_syncopation_index": 0.0,
-    }
+    assert hitmetrics.drum_metrics(pm) == {}
+
+
+def test_drumless_file_is_not_scored_on_drum_metrics(tmp_path):
+    # WHY: this is the regression that matters -- drum_metrics() returning
+    # {} is only useful if analyze() actually omits the keys downstream.
+    # Guards the whole path, not just the helper.
+    pm = make_pm()
+    add_track(pm, "melody", [(60 + (i % 5), i * 0.25, 0.2) for i in range(24)])
+    add_track(pm, "chords", [(48, 0.0, 2.0), (52, 0.0, 2.0), (55, 0.0, 2.0)])
+    path = str(tmp_path / "drumless.mid")
+    pm.write(path)
+
+    res = hitmetrics.analyze(path)
+    for k in ("kicks_per_bar", "snare_backbeat_score",
+              "hihat_regularity", "drum_syncopation_index"):
+        assert k not in res["metrics"], f"{k} was computed for a drumless file"
+        assert k not in res["scores"], f"{k} was scored for a drumless file"
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,38 @@
 # Holdout validation: retiring composite-1.000 as a validity claim
 
+> ## Correction, 2026-07-25 (ROADMAP.md Phase 0.1)
+>
+> Every composite score in this report was measured while `drum_metrics()`
+> returned an all-zero dict for files with no drum track, and those zeros
+> were *scored*. **0 of 40 sampled holdout MIDIs have a drum track** (SheetSage,
+> like Theorytab, transcribes melody and chords only), so every holdout song
+> took 0.00 on three drum metrics — ~6.7% of total weight — while the
+> hand-built demo, which writes drums, kept the points.
+>
+> **What changes.** Re-measuring the 2016-2020 holdout (n=147) against
+> `targets_v8` with drums correctly omitted:
+>
+> | | as published here | corrected |
+> |---|---|---|
+> | holdout median composite | 0.522 | **0.662** |
+> | holdout max composite | 0.777 | **0.839** |
+> | demo `track_v8.mid` | 1.000 | 1.000 (has drums; unchanged) |
+> | holdout songs reaching the demo | 0/141 | **0/147** |
+>
+> **What does NOT change — and this is the important part.** The coverage and
+> calibration-error findings in §2-§4 are computed per-metric over
+> corpus-grounded metrics only (`validate_holdout.py`'s `NON_CORPUS` set
+> excludes all four drum metrics), so they are untouched by this bug. And
+> out-of-sample **the circularity conclusion survives intact**: even
+> corrected, not one of 147 real chart hits reaches the demo's 1.000, because
+> `targets_v8`'s bands were hand-tuned toward that demo. The bug inflated the
+> size of the gap; it did not create it.
+>
+> The gap it *did* create was in-sample. Against `targets_v10`, the 30-song
+> validated corpus now shows a median of 0.950 with **21 of 30 real hits
+> outscoring the demo** (was 0 of 30). Any restatement of "the demo beats
+> every real hit" must say which corpus and which target set it means.
+
 **Author:** statistical-rigor pass, 2026-07-24
 **Scope:** `scripts/corpus_stats.py`, `scripts/validate_holdout.py`,
 `scripts/targets_v9.py`, and this report. No scorer or composer files were

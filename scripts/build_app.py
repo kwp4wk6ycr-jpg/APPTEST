@@ -28,6 +28,7 @@ a normal shell, which *does* have Desktop permission, so it can do the copy.
 import argparse
 import ast
 import datetime
+import glob
 import json
 import os
 import re
@@ -42,6 +43,23 @@ INSTALL_DIR = os.path.expanduser("~/Library/Application Support/Music Generation
 
 TARGET_FILES = ["targets_v5.py", "targets_v6.py", "targets_v7.py"]
 DEFAULT_SET = "targets_v7"
+
+# The project's actual source of truth, declared so the gap below is STATED
+# rather than silent. The app shipped pinned to targets_v7 while the project
+# moved to v8, v9 and v10, which is precisely the drift this script was
+# written to prevent -- it just moved from "hand-copied constants" to
+# "hardcoded TARGET_FILES list".
+#
+# It is NOT simply repointed at v10, for two concrete reasons:
+#   1. load_targets() ast.literal_eval's a literal TARGETS dict. targets_v10
+#      computes its bands at import time, so there is no literal to read.
+#   2. The app's JS engine scores 19 metrics; v10 defines 28. Feeding it v10
+#      would render 9 targets the app cannot compute -- more ambiguity, not
+#      less.
+# Both dissolve in Phase 1, when the targets collapse into a single literal
+# `targets.py` that this ast path reads natively. Until then this constant
+# plus the build-time banner keeps the staleness visible.
+CANONICAL_TARGET_SET = "targets_v10"
 
 # Per-metric plain-English descriptions for the app's Targets tab. Provenance
 # is parsed from each target file's own trailing comments (below), NOT
@@ -322,11 +340,22 @@ def main():
     }
 
     corpus_n = prior_meta.get("n_songs_final")
+    # Counted, not hardcoded. This string said "22-song" long after the QC
+    # de-bias pass took the validated corpus to 30.
+    validated_n = len(glob.glob(os.path.join(REPO, "data", "validated_midis", "*.mid")))
+    corpus_desc = (f"{validated_n}-song Hooktheory-Theorytab corpus"
+                   if validated_n else "Hooktheory-Theorytab corpus")
+    stale = "" if DEFAULT_SET == CANONICAL_TARGET_SET else \
+        f" · APP TARGETS ARE {DEFAULT_SET}; PROJECT CANONICAL IS {CANONICAL_TARGET_SET}"
     provenance_line = (
-        f"{DEFAULT_SET}.py · 22-song Hooktheory-Theorytab corpus · "
-        f"empirical chord prior ({corpus_n:,} songs)" if corpus_n else
-        f"{DEFAULT_SET}.py · 22-song Hooktheory-Theorytab corpus"
+        f"{DEFAULT_SET}.py · {corpus_desc} · "
+        f"empirical chord prior ({corpus_n:,} songs){stale}" if corpus_n else
+        f"{DEFAULT_SET}.py · {corpus_desc}{stale}"
     )
+    if stale:
+        print(f"\n  [STALE] app ships {DEFAULT_SET}, project canonical is "
+              f"{CANONICAL_TARGET_SET}. The app's numbers are NOT the "
+              f"project's numbers. See CANONICAL_TARGET_SET in this file.\n")
 
     payload = {
         "built_at": datetime.date.today().isoformat(),

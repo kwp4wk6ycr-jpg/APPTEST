@@ -124,10 +124,29 @@ real open problem now is **band validity, not sample count**: a composite
 score of 1.000 (as `track_v8.mid`/`track_v9.mid` achieve against their own
 targets) is a **circular artifact**, not evidence of quality — it means
 the composition sits inside every band that was built from the same
-process, not that it sounds like a hit. Even real Billboard hits scored
-against out-of-sample holdout bands top out well below 1.000 (`track_v8.mid`
-outscores all 163 real songs ever measured against these bands — see
-`reports/holdout_validation.md`). The proposed replacement validity number
+process, not that it sounds like a hit.
+
+**CORRECTED 2026-07-25 (ROADMAP.md Phase 0.1).** This section used to claim
+`track_v8.mid` "outscores all 163 real songs ever measured against these
+bands." That comparison was contaminated. `hitmetrics.drum_metrics()`
+returned an all-zero dict when a file had no drum track, and those zeros
+were *scored* — so every Theorytab corpus song, a format that transcribes
+melody and chords only and therefore never has drums, took 0.00 on three
+drum metrics (~6.7% of total weight) while the project's own generated
+tracks, which do write drums, collected those points. With drums correctly
+omitted rather than zeroed, the real-hit median against `targets_v10` moves
+**0.869 → 0.950** and **21 of the 30 corpus songs now outscore the demo**
+(was 0 of 30).
+
+Be precise about what this does and does not overturn. **In-sample** the
+inversion is complete — real hits now beat the demo. **Out-of-sample it is
+not**: re-measuring the 147-song 2016-2020 holdout against `targets_v8`
+moves the median 0.522 → 0.662 and the max 0.777 → 0.839, but still
+**0 of 147** real hits reach the demo's 1.000, because those bands were
+hand-tuned toward it. So circularity remains a real, live finding; the drum
+bug inflated the size of the evidence for it, and reversed it in-sample, but
+did not manufacture it. See the correction banner in
+`reports/holdout_validation.md`. The proposed replacement validity number
 is **holdout coverage / calibration error** (what fraction of real
 out-of-sample hits actually land inside the band), not composite score.
 See "Where the vision goes next" below.
@@ -220,7 +239,10 @@ See "Where the vision goes next" below.
   `data/track_v9.mid`. Composite moved 1.000→0.960 fixing these defects,
   which is the **correct** outcome, not a regression — see "The one open
   problem" above for why a 1.000 composite is a circularity artifact, not
-  a quality signal.
+  a quality signal. (That 0.960 is its score against `targets_v8`. Since
+  ROADMAP.md Phase 0.4, `compose_v9.py` imports `targets_v10` — the set
+  every doc already called canonical — and reports **0.922**, with
+  `arch_score` and `hook_occurrences` out of band. Same notes, honest label.)
 - **build_app.py** — generates `app/hit-lab.html` from the project's real
   target files, weights and chord prior, and installs it to
   `~/Library/Application Support/Music Generation Lab/` (where `Music Generation Lab.app` reads it).
@@ -348,7 +370,7 @@ See "Where the vision goes next" below.
 ### data/
 - **track_v9.mid** — **CURRENT canonical composition** (from
   `scripts/compose_v9.py`), scored against `targets_v10.py` (originally
-  scored against `targets_v9.py`). Composite 0.960
+  scored against `targets_v9.py`). Composite **0.922** vs `targets_v10`
   — down from v8's 1.000 because v9 fixes real audio defects (micro-notes,
   chord mud, no bass, robotic drums) that the scorer was structurally blind
   to; see `reports/audio_fixes.md`. Treat the composite number itself as
@@ -576,7 +598,7 @@ version's own docs claim (this is exactly the footgun that made
 `data/track_v7.mid` look like it had regressed to 0.88 when it hadn't).
 
 ```
-python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # v9 composition (CURRENT canonical: real bass, humanized drums, repeating choruses, composite 0.960 vs targets_v10 — 0.960 is the correct/honest number, see "The one open problem")
+python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # v9 composition (CURRENT canonical: real bass, humanized drums, repeating choruses). Composite 0.922 vs targets_v10, with arch_score and hook_occurrences out of band. The 0.960 this line used to quote was its score against targets_v8; see ROADMAP.md Phase 0.4
 python scripts/compose_v9.py data/track_v9.mid            # regenerate the v9 composition
 python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v8 composition (v9's predecessor: voiced chords + melody dynamics, composite 1.000, 27 metrics — the 1.000 is a circularity artifact, not evidence of quality)
 python scripts/compose_v8.py data/track_v8.mid            # regenerate the v8 composition

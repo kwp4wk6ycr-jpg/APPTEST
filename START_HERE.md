@@ -1,5 +1,16 @@
 # Start here
 
+> **READ `ROADMAP.md` FIRST (written 2026-07-25).** A full-tree audit found two
+> correctness bugs that make the numbers below wrong, and three different "current"
+> target versions live at once. Specifically: **the composite for `track_v9` vs
+> `targets_v10` is 0.922, not the 0.960 quoted in point 8** (0.960 is its score
+> against `targets_v8`, which is what `compose_v9.py` actually imports), and the
+> claim that the demo outscores every real hit is an artifact of drum metrics being
+> scored as 0.0 on a corpus that has no drum tracks. `ROADMAP.md` carries
+> one-command reproductions for all of it, plus the plan to build an actual
+> composer. This file and `HANDOFF_PARALLEL_AUDIT.md` are superseded and are slated
+> for deletion in that roadmap's Phase 1.
+
 You are picking up a project to quantify what makes music attractive to Gen Z
 listeners (melody/rhythm/harmony only, purely quantitative) and to compose
 original music to those specs.
@@ -39,9 +50,14 @@ original music to those specs.
    (e.g. `track_v8.mid` against `targets_v8.py`) is a **circular
    artifact**, not evidence of quality — it means the composition sits
    inside every band built from the same process, not that it sounds like
-   a hit. Real Billboard hits scored against out-of-sample holdout bands
-   top out around 0.777 — the hand-built demo currently outscores all 163
-   real songs ever measured this way (see `reports/holdout_validation.md`).
+   a hit. **The "demo outscores all 163 real songs" claim that used to sit
+   here was mostly a scoring bug, fixed 2026-07-25** (ROADMAP.md Phase 0.1):
+   drumless files were scored 0.00 on three drum metrics instead of having
+   them omitted, which penalised every Theorytab corpus song — the format
+   has no drums — while the project's own drum-bearing output kept the
+   points. Corrected, the real-hit median against `targets_v10` is 0.950 and
+   21 of 30 real hits beat the demo. Circularity is still real; that
+   particular piece of evidence for it was not.
    The proposed replacement validity metric is **holdout coverage /
    calibration error**, not composite score. Separately,
    `chromatic_chord_share` is flagged as unfalsifiable by construction
@@ -77,7 +93,7 @@ original music to those specs.
    targets_vN.py file -- pass --targets explicitly or the numbers below won't
    match:
      pip install -r requirements.txt
-     python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # CURRENT canonical composition (real bass, humanized drums, repeating choruses, composite 0.960 vs targets_v10 — 0.960 is the correct/honest number, not a regression; see point 4)
+     python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # CURRENT canonical composition (real bass, humanized drums, repeating choruses). Composite 0.922 vs targets_v10 (NOT 0.960 -- that was its targets_v8 score; see the ROADMAP.md banner above)
      python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v9's predecessor (voiced chords + melody dynamics), composite 1.000 vs targets_v8 (this 1.000 is the circular artifact described in point 4)
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition
      python scripts/hitmetrics.py archive/data/track_v6.mid    # v6 composition, superseded + archived (see reports/targets_v7_diff.md for why its score changed)

@@ -1,0 +1,662 @@
+# Roadmap: measurement framework → composer
+
+**Written 2026-07-25, after a full-tree audit. Nothing in this document has been
+executed.** The tree is at commit `4ef7ffd`, suite green (`319 passed, 1 skipped`).
+
+The end goal is **a composer**: a system that generates original material from
+corpus-derived models, not a scorer that grades hand-written material.
+
+---
+
+## Do not trust this document — verify it
+
+Every load-bearing claim below was measured, and every measurement is reproducible
+in one command. The appendix has the snippets. This project has repeatedly been
+damaged by inherited claims that were true once and silently stopped being true
+(`targets_v7` described as current in 23 places; a headline composite of 0.960 that
+is actually 0.922). **Re-run the appendix checks before acting on Phase 0.**
+
+If a check disagrees with this document, the check is right.
+
+---
+
+## The reframe: you already built a generative model and only used it backwards
+
+`data/ppm_model.json` stores raw symbol **counts per context per order level**,
+across 8 viewpoints including `sd_x_chordfn` (scale degree × chord function) and
+`sd_x_metric` (scale degree × metrical position). `ppm_surprisal.py:456` exposes
+`marginal_sd_distribution(vp_model, viewpoint, context)` — a predictive
+distribution accessor. That is a complete sampling primitive for a chord-conditioned,
+meter-aware melody generator.
+
+It has only ever been called to compute surprisal.
+
+So the composer is a wiring job plus a search loop over parts that already exist:
+
+| Need | Exists as | Status |
+|---|---|---|
+| Melody grammar | `ppm_surprisal.py` (Moffat 1990 Method-C, 8 viewpoints) | correct; trained on 4% of available data |
+| Harmonic legality | `nct_classify.py` | correct; analyzer only, never a constraint |
+| Chord realization | `voice_leading.py` DP + Adler low-interval table | correct; missing LT/7th resolution rules |
+| Chord vocabulary | `chord_prior_2020s.json`, corpus loop n-grams | ready |
+| Stock frames | `schema_mine.py` (17k frames) | ready |
+| Fitness function | `hitmetrics.py` | needs Phase 0 + 2 before it can be optimized against |
+| Style corpus | 1,144 SheetSage songs (`data/sheetsage/`) | **unused for generation** |
+
+`ppm_model.json`'s `meta` reads `nSongs: 22, nSections: 84, nNotes: 5154`. The
+1,144-song corpus on disk would take that to roughly **250k notes (~45×)**. For an
+order-4 model over a 16-symbol alphabet, that is the difference between sparse and
+usable.
+
+**What does not exist:** a composer. `compose_v9.py:76-107` is six hardcoded
+`(pitch, beat)` tables plus a fixed 12-entry `SECTIONS` list. `VERSE_B` is
+hand-written, not derived from `VERSE_A`. The only stochastic element in the file is
+`random.Random(HUMANIZE_SEED)` for ±6ms timing jitter. No `compose_*.py` imports
+`nct_classify`, `schema_mine`, `ppm_surprisal`, `reduction`, `rhythm_analysis`, or
+`quirk_profile` — the entire theory stack is disconnected from generation, and
+`theory_analysis_design.md`'s "Analysis → Generation mapping" table is aspirational.
+
+---
+
+## The governing risk
+
+> **A metric-satisfying melody is not a good melody.**
+
+Today a human is the optimizer, hand-editing notes until bands pass. Replace the
+human with a search and Goodhart's law applies at full force: the search will find
+degenerate optima that satisfy all 28 metrics and sound like nothing. Measured
+evidence that the degenerate space is large — an endless chromatic run scores
+**0.601 with 8 metrics in band** (appendix A5).
+
+Four defenses, wired into the architecture rather than bolted on:
+
+1. **Corpus log-likelihood as co-objective.** Band score says *legal*; PPM
+   likelihood says *plausible*. Degenerate solutions are legal but improbable.
+   This is the primary defense.
+2. **Hard constraints as filters, never scored terms.** Voice-leading legality,
+   range, NCT resolution → reject, don't penalize. Scored terms get traded away.
+3. **Held-out metrics.** Optimize on a subset, validate on the rest. Divergence
+   between them is the overfitting alarm.
+4. **A human ear gate that actually runs** (Phase 6).
+
+Most apparent ceremony below is one of these four.
+
+---
+
+# Phase 0 — Stop the fitness function from lying
+
+**Blocking. Nothing downstream is meaningful until this lands.** Size: S
+
+> ## ✅ EXECUTED 2026-07-25. Suite: **335 passed, 1 skipped** (was 319/1).
+> Both parity scripts pass. Nothing committed yet.
+>
+> | Item | Result |
+> |---|---|
+> | 0.1 drum zeros | `drum_metrics()` returns `{}`. In-sample real-hit median **0.869 → 0.950**; real hits beating the demo **0/30 → 21/30**. |
+> | 0.2 tempo regression | Slicer copies the source tempo map *and* snaps the origin to a bar line. Section `syncopation_index` band **(0.47, 0.75) → (0.07, 0.37)**, now overlapping the full-song band (0.1, 0.4). |
+> | 0.3 guards | `tests/test_section_slicing.py`, 15 tests. **Verified to fail on the old code** (7 failures incl. both detectors) before being kept. Already in CI, which runs `pytest tests/`. |
+> | 0.4 version drift | `compose_v9.py` → `targets_v10` (reports **0.922**, not 0.960). `build_app.py` deliberately NOT repointed — see below. |
+>
+> **Deviation from this plan, 0.4.** The app was left on `targets_v7` rather
+> than repointed, for two reasons found during execution: `load_targets()`
+> `ast.literal_eval`s a *literal* TARGETS dict and `targets_v10` computes its
+> bands at import, so there is nothing to read; and the app's JS engine scores
+> 19 metrics against v10's 28, so repointing would render 9 targets it cannot
+> compute — more ambiguity, not less. Both dissolve in Phase 1 when targets
+> collapse to one literal file. Instead the pin is now **explicit**:
+> `CANONICAL_TARGET_SET` in `build_app.py`, a build-time `[STALE]` banner, and
+> the gap stated in the app's own provenance line. Also fixed a hardcoded
+> "22-song" corpus string there that had been stale since the corpus reached 30.
+>
+> **Correction to this document's own framing.** Phase 0.1 was described here
+> as overturning "the demo outscores all 163 real hits." That is true
+> **in-sample** only. Re-measured **out-of-sample**, the 147-song 2016-2020
+> holdout moves median 0.522 → 0.662 and max 0.777 → 0.839, but **0 of 147**
+> still reach the demo's 1.000 against `targets_v8` — those bands were
+> hand-tuned toward it. Circularity survives as a live finding; the bug
+> inflated the evidence and reversed the in-sample direction, but did not
+> manufacture it. `reports/holdout_validation.md` carries the full correction.
+
+### 0.1 Phantom drum zeros — `hitmetrics.py:512`
+
+Theorytab transcribes melody + chords only, so **corpus MIDIs have no drum track**.
+`drum_metrics()` returns an all-zero dict when no drums exist, and those zeros are
+then *scored*, not omitted. Every real hit takes 0.00 on three metrics it
+structurally cannot have; the synthetic demo has drums and collects the points.
+
+Fix: return `{}`. `analyze()`'s `for k in TARGETS if k in metrics` already handles
+omission — that is exactly how degenerate-velocity dynamics metrics work.
+
+Measured effect (appendix A2):
+
+| | as-shipped | corrected |
+|---|---|---|
+| real-hit median | 0.869 | **0.950** |
+| real hits beating the demo (0.922) | **0/30** | **22/30** |
+| top hit (`huntr-x__golden`) | 0.911 | **0.997** |
+
+**This changes a published conclusion.** README, START_HERE, and
+`holdout_validation.md` all state the demo outscores every real song measured. It
+does not — the real songs were handicapped 6.7% of total weight. Circularity is
+still real (`compose_v8`'s melody was hand-edited against these bands; documented in
+`targets_v9.py`'s header), but the headline evidence for it is contaminated. Re-run
+every validity number after this fix and rewrite those three documents.
+
+### 0.2 Tempo-map regression — `targets_v10.py:75`
+
+```python
+sliced = pretty_midi.PrettyMIDI(initial_tempo=120)   # notes copied in SECONDS
+```
+
+This is the third occurrence of the defect `reports/syncopation_investigation.md`
+already diagnosed and fixed in both converters — now inside the file that defines
+the project's current targets.
+
+Tell: `syncopation_index` full-song band `(0.1, 0.4)` vs section band
+`(0.47, 0.75)` — **disjoint, for a length-normalized metric**. Impossible.
+
+Measured across 85 corpus sections (appendix A3):
+
+```
+as-shipped (forced 120 BPM) : p20=0.519  med=0.603  p80=0.720
+tempo-preserved (correct)   : p20=0.104  med=0.229  p80=0.377
+paired median shift         : +0.359        (known signature: +0.311)
+```
+
+Corrected, the section band **agrees** with the full-song band. Blast radius is
+contained: `syncopation_index` (+0.359), `mean_chord_surprise` (+0.062),
+`tempo_bpm` (excluded from `SECTION_TARGETS` anyway). But `syncopation_index` is the
+highest-weighted metric in the suite (0.0919) and `SECTION_TARGETS` is the band set
+the docs recommend going forward.
+
+Fix: pass the source tempo through. Re-cut `SECTION_TARGETS`.
+
+### 0.3 Permanent guard against this bug family
+
+Two tests, both cheap, both catch the entire class:
+
+- **Lint**: any `initial_tempo=` literal in a function that also copies
+  second-valued note times → fail.
+- **Unit-agreement invariant**: for every length-normalized metric, the full-song
+  band and the section band must overlap. This would have caught all three
+  occurrences and is the cheapest detector available.
+
+### 0.4 Version drift
+
+Three "current" target versions are live simultaneously:
+
+| Consumer | Uses | Evidence |
+|---|---|---|
+| `compose_v9.py` (canonical composer) | **v8** | `compose_v9.py:61` |
+| `build_app.py` → the Mac app | **v7** | `build_app.py:43-44` |
+| Docs / CLI | **v10** | `START_HERE.md` point 3 |
+
+This also explains a doc error: `track_v9` scores **0.922** against `targets_v10`,
+not the 0.960 claimed in three places. 0.960 is its score against `targets_v8` —
+what the composer actually targets. The number survived a label change.
+
+Point everything at one target set. Superseded by Phase 1, but must not be left
+ambiguous in the interim.
+
+**Phase 0 exit criteria:** all four fixed; suite green; the two new guards in CI;
+README/START_HERE/`holdout_validation.md` restated against re-measured numbers.
+
+---
+
+# Phase 1 — Collapse to one spine
+
+**Do this before writing new code, or you restructure twice.** Size: M
+
+### 1.1 One targets file
+
+Ten targets modules exist. The real import graph (verified, comments excluded) is
+only `targets_v10 → targets_v9 → targets_v8_dynamics` and
+`targets_v8 → targets_v8_dynamics`. **`targets_v3/v5/v6/v7` are imported by
+nothing** — `build_app.py` parses them as text.
+
+Replace with:
+
+- **`targets.py`** — frozen **literal** dict; each entry carries
+  `(band, provenance_tier, n, precision)`. Literal matters: `targets_v10.py`
+  currently computes at import time, so the source of truth is invisible to
+  `git diff` and changes silently when `data/validated_midis/` changes.
+- **`scripts/derive_targets.py`** — regenerates and rewrites `targets.py`.
+- **CI check**: regeneration must be a no-op.
+
+This buys reproducibility *and* auditability; the current design forces a choice.
+
+Carry the `prec` honesty rubric forward — it is one of the best things in the repo.
+Note what it currently says: at the full-song unit, **only `mean_chord_surprise`
+(0.49) clears the project's own "usable" bar** (<0.50). Everything else is "weak"
+(0.50–1.00) or "decorative" (≥1.00: `chromatic_chord_share` 1.47,
+`n_unique_chords` 1.00). Section-unit precisions are far better (0.10–0.36) — that
+is the right unit, and it is the one Phase 0.2 repairs.
+
+### 1.2 One composer path
+
+`compose_v9.py` is imported by nothing but its own test. `compose_v8.py` has real
+dependents. Both become `compose/` in Phase 3. `data/track_v*.mid` collapses to a
+single reference render.
+
+### 1.3 Package layout — end the `sys.path.insert` sprawl
+
+```
+hitlab/
+  corpus/     fetch.py  convert.py  qc.py  align.py
+  analysis/   metrics.py  key.py  nct.py  rhythm.py  schema.py  ppm.py  norm.py  reduce.py
+  compose/    form.py  harmony.py  melody.py  motif.py  realize.py  search.py
+  targets.py
+tests/
+scripts/      thin CLI entry points only
+data/
+```
+
+The 319-test suite is the safety net for what is otherwise mechanical churn.
+
+### 1.4 Documentation
+
+Currently 46KB README + 29KB handoff + START_HERE, describing v7 as current in 23
+places, with a wrong headline number.
+
+- **`README.md`** (~200 lines) — what it is, how to run, current state, honest limits.
+- **`DECISIONS.md`** — the durable findings, condensed: the QC de-bias derivation,
+  the tempo-bug 2×2 experiment, the circularity analysis, the holdout-coverage
+  argument. **This content is a genuine asset; the format is the problem.**
+- Delete `START_HERE.md`, `HANDOFF_PARALLEL_AUDIT.md`, `reports/targets_v*_diff.md`.
+  Git history preserves them.
+
+**Phase 1 exit criteria:** one targets file, one composer path, package imports with
+no `sys.path` hacks, docs ≤ 3 files, suite green.
+
+---
+
+# Phase 2 — Make the scorer generation-grade
+
+Size: M
+
+### 2.1 Add a search objective; do not corrupt the reporting scorer
+
+`score_metric` (`hitmetrics.py:903`) is a flat plateau — dead-centre scores
+identically to the band edge, so there is zero gradient. **Do not make it peaked.**
+The flat band is honest: it correctly says this data cannot resolve within-band
+differences. Add a separate objective used only by search:
+
+```
+search_objective = α·corpus_loglik(candidate)          # PPM — plausibility
+                 + β·Σ z_penalty(metric, corpus_μ, σ)  # gradient toward centroid
+                 − γ·constraint_violations             # should already be filtered
+```
+
+Band score stays the published gate. Two jobs, two functions.
+
+### 2.2 Fix duration blindness
+
+`melody_metrics()` reduces to monophony by onset, so note duration is invisible to
+the whole suite — proven when fixing 17% of v8's melody moved zero metrics. A search
+will exploit this immediately. Add articulation/legato metrics that bite.
+
+Related, worth fixing while here: `data/track_v9.mid` has **201 of 391 melody
+transitions carrying 23–162ms of two-pitch overlap**. For a track whose melody is
+explicitly a vocal-topline proxy, that is a monophony violation a singer cannot
+produce, and it is currently unmeasurable.
+
+### 2.3 Fix free-point and unfalsifiable metrics
+
+In-sample coverage by the 30 songs the bands came from (appendix A4):
+
+- `drum_syncopation_index`, `pct_articulate_notes` — **100% in band. Free points.**
+  Delete or redefine.
+- `time_to_first_hook_s` — band is `(0.48, 93.04)`, a 93-second window on a metric
+  whose entire thesis is "fast payoff". Redefine as section-relative position.
+- `chromatic_chord_share` — CI spans [0,1] even at n=918; `prec=1.47`.
+  Unfalsifiable by construction. Redefine (e.g. borrowed-chord count conditioned on
+  mode) or drop.
+- `snare_backbeat_score` — unweighted onset count, so it penalizes idiomatic ghost
+  notes. Velocity-weight it.
+- `hihat_regularity` — a dead metronome scores 1.00; cannot detect humanization
+  (±6ms is ~5σ inside tolerance).
+- `duration_s` — covers 10% of its own corpus, because the MIDIs are section
+  excerpts and the band is 150–220s. Same unit-mismatch family as 0.1/0.2.
+
+### 2.4 Weights
+
+28 hand-assigned floats, no multiple-comparison correction, n=30 (ratio ~1:1).
+Either derive them (inverse-variance from corpus dispersion) or cut to a documented
+small set. Hand floats plus a search is how you get invisible overfitting.
+
+**Phase 2 exit criteria:** search objective exists and is separate from the band
+gate; no metric is 100%-in-band on the corpus; duration is observable.
+
+---
+
+# Phase 3 — The generative core
+
+Size: L — **this is where the composer actually arrives**
+
+### 3.1 Retrain PPM on the full corpus
+
+Train on the 1,144-song historical corpus for **grammar** (how melodies move);
+adapt with upweighted 2023–25 songs for **currency**. Standard domain adaptation.
+Keep the 30-song corpus for target bands. Clean division of labour: big corpus
+teaches syntax, small corpus sets contemporary style.
+
+Gate: out-of-sample mean IC must improve vs the current 22-song model.
+`corpus_baseline_stats()` (`ppm_surprisal.py:655`) already computes this.
+
+### 3.2 Melody generation — rhythm-first, pitch-conditioned
+
+**Rhythm first**, because both rhythm metrics are pitch-independent — you hit them
+by construction rather than by search. Sample onsets from the metrical-position
+histogram + `ioi_class` viewpoint, conditioned on target `onset_density` and
+`syncopation_index`.
+
+**Then pitch.** At each onset, sample scale degree from the PPM `sd_x_chordfn` and
+`sd_x_metric` viewpoints (precisely what those linked viewpoints are for), then
+apply **hard filters**:
+
+- within target `pitch_range`, centred on a declared tessitura
+- chord tone on strong beats — *unless* an NCT with a legal resolution available
+- leap followed by step in the opposite direction (gap-fill)
+- **distinct-leap budget**: `leap_anomaly_count`'s band (3–9) becomes a
+  generation-time budget rather than a post-hoc score — the founding thesis
+  enforced structurally
+
+**Invert `nct_classify.py` into a constraint.** It currently classifies
+passing/neighbour/suspension/appoggiatura/escape/anticipation after the fact. Run it
+in *generate* mode: a non-chord tone is admissible only if a legal resolution exists
+in the continuation set. **This is the highest-leverage single change in the plan** —
+it is the "theory-first generation" the design doc promised and never wired up.
+
+Fix the two theory errors while in that file: unaccented leap-in/step-out is folded
+into `"appoggiatura"` (`nct_classify.py:280-288`) although appoggiatura is defined by
+metric accent; and `"pedal"` (`:405-412`) is inferred from a single melodic note's
+approach/departure.
+
+### 3.3 Harmony
+
+Sample chord loops from `chord_prior_2020s.json` / corpus loop n-grams conditioned on
+section type; one surprise chord in the verse per the founding thesis; realize with
+the `voice_leading.py` DP.
+
+**Add the missing rules first:** there is currently **no leading-tone and no
+chordal-7th resolution rule anywhere** in that module (grep for "leading tone":
+zero hits), and the parallel-5th/8ve check (`voice_leading.py:357-366`) inspects
+only outer voices, leaving inner-voice parallels unpoliced.
+
+### 3.4 The deviation engine — the founding thesis, made executable
+
+> reward = predictability × one calibrated deviation
+
+With a trained PPM you can compute per-note information content directly. Express
+the thesis as a **target IC profile**: low mean IC, with exactly one spike per
+phrase-group placed at the phrase climax — then optimize the melody to match it.
+
+This is the strongest idea in the project, it has never been implemented, and it is
+also the best structural anti-Goodhart defence available: it constrains *where*
+surprise may live, not merely how much.
+
+**Phase 3 exit criteria:** a melody generated end-to-end from corpus models with no
+hardcoded note tables; PPM out-of-sample IC improved; NCT constraint active.
+
+---
+
+# Phase 4 — Form and motif
+
+Size: M — **this is what n-gram models cannot do, and where musical quality comes from**
+
+PPM produces locally-plausible, globally-aimless melodies. That failure mode is well
+known and it is exactly what separates "generated" from "composed". An explicit
+symbolic layer above the sampler is required:
+
+- **4.1 Form grammar.** Sample section sequences from corpus `.sections.json`
+  statistics. Phrase plan per section: 2/4-bar units in antecedent/consequent
+  relation. Explicit repetition scheme — chorus hook identical every time
+  ("familiar chorus loop"), verse as A/A′.
+- **4.2 Motif transformation algebra.** Generate one seed cell, then develop it:
+  diatonic transposition, inversion, retrograde-rhythm, augmentation/diminution,
+  tail variation, sequence. Choose transformations to hit a target self-similarity.
+  This is what makes `VERSE_B` *a variation of* `VERSE_A` rather than a second
+  hand-written tune.
+- **4.3 Cadential targeting.** Phrase endings land on 1/3/5 by cadence type;
+  half-cadences on 2/7. Partially present in `compose_v8`'s cadential targeting —
+  generalize it.
+
+**Also fix here:** the generator is 4/4-only, single-tonic, no modulation, no pickup
+bars, no swing — while `rhythm_analysis.py:37-60` already supports 6/8, 12/8,
+compound meters and swing estimation. The analyzer is strictly more capable than the
+thing it analyzes. Minimum: swing and pickup bars. Meter beyond 4/4 requires
+generalizing the hardcoded `_LHL_W16` template (`hitmetrics.py:360`).
+
+**Phase 4 exit criteria:** generated output shows measurable motivic relation between
+sections and identical hooks across choruses, without hand-authoring.
+
+---
+
+# Phase 5 — Search
+
+Size: M
+
+- Generate K candidates per phrase slot.
+- **Beam search** over phrase-by-phrase decisions, scored by the Phase-2 objective,
+  hard constraints as filters.
+- Final note-level local refinement **with the hook locked** (it must stay identical
+  across choruses).
+- Emit a **candidate family** (12–18 across tempo/hook/harmony space), not one
+  winner — already the stated vision, and the right shape for the ear gate.
+
+**Overfitting instrumentation from day one:** every run reports optimized-metric
+score, held-out-metric score, and corpus log-likelihood. If held-out degrades while
+optimized improves, the search is gaming — visible immediately rather than in six
+months.
+
+**Phase 5 exit criteria:** a candidate family generated unattended; held-out metrics
+do not degrade relative to optimized ones.
+
+---
+
+# Phase 6 — Validation that is not circular
+
+Size: S per pass, but runs continuously from Phase 0
+
+- **6.1 Holdout coverage replaces composite score as the headline number.** Composite
+  1.000 is a circular artifact. Report coverage / calibration error against the
+  226-song holdout instead.
+- **6.2 The ear check finally happens.** Open across every handoff to date. Make it
+  small enough to actually run: **6 songs × 30 seconds, one sitting.** Start with
+  `Golden` (47% off-grid note durations — a real rhythm-reading smell). Until this
+  happens the corpus is provisional regardless of how many gates pass: every
+  automated gate cross-checks Hooktheory's published stats against a transcription
+  derived from the same crowd source, so agreement there is **not** independent
+  evidence about the recording. `qc_theorytab.py:809-816` says this itself.
+- **6.3 Listening protocol for generated output.** Blind A/B of candidates against
+  corpus songs on a fixed scale. The only Goodhart defence that does not itself
+  depend on a metric.
+- **6.4 The real dependent variable.** Already named in the README: 15-second
+  hook-clip retention / skip rate as paid social. Replaces chart-proxy calibration
+  with attention. Keep on the roadmap.
+
+---
+
+# Phase 7 — The app becomes a player, not a second engine
+
+Size: M — parallelizable with Phases 3–5
+
+The largest bloat item: **204 hand-ported JS functions duplicating Python**, of which
+**6 have live parity tests**. `verify_app_parity.py` compares one frozen export, so
+if JS drifts and Python does not, it still passes. `tests/jsengine.py:45` defines
+`BUILT` and never references it — no test ever executes the shipped file. No
+pre-commit or CI guard, so a hand-edit to the 13k-line generated HTML goes
+undetected. And it is pinned to `targets_v7` while the project is on v10 — precisely
+the drift `build_app.py` was written to prevent.
+
+**Recommendation: delete the JS scorer entirely.** Python generates candidates →
+exports JSON → the app renders piano roll, plays audio, and displays **precomputed**
+numbers. Removes ~150 functions, ends the parity problem permanently, keeps what is
+genuinely good: the Web Audio chain and the UI.
+
+Audio fixes while there:
+- **No true limiter after the compressor** — a 6ms-attack 4:1 comp does not prevent
+  overs when kick + snare + pad stack + lead land together; the browser hard-clamps.
+- **Lead sub-oscillator (freq/2) overlaps the kick's 45–120Hz sweep with no ducking.**
+- **DOM-XSS**: MIDI-import track names go unescaped into `innerHTML`
+  (`hit-lab.template.html:3685`, `:3991`, `:4018`). Low impact — local `file://`, no
+  cookies, no network — but the app already has a `_theoryEsc` helper used 9×
+  elsewhere. Inconsistency, not ignorance.
+
+---
+
+## Delete list
+
+All recoverable from git history.
+
+| Item | Why |
+|---|---|
+| `archive/` (13 files) | frozen artifacts, in history |
+| `targets_v3/v5/v6/v7` | imported by nothing |
+| `targets_v8`, `_dispersion`, `_dynamics`, `v9`, `v10` | collapse into `targets.py` |
+| `compose_v8.py`, `compose_v9.py` | become `compose/` |
+| `data/full40_clean.json` | contaminated 40-song corpus; referenced by 0 files; README says never trust it |
+| `data/track_v3/v7/v8/v9.mid` + score txts | keep one reference render |
+| `START_HERE.md`, `HANDOFF_PARALLEL_AUDIT.md` | superseded by this file + `DECISIONS.md` |
+| `reports/targets_v5–v8_diff.md` | fold durable findings into `DECISIONS.md` |
+| App JS scorer (~150 fns) | Phase 7 |
+| 2 stale worktrees | zero unique commits vs main |
+
+## Test-suite repairs (fold into Phase 1)
+
+- **`tests/test_voice_leading.py` defines zero pytest functions** — only `main()`
+  under `if __name__ == "__main__"`. It is the acceptance gate for
+  `voice_leading.py`'s core invariant (harmony byte-identical before/after
+  re-voicing) and it **silently never runs**. pytest reports no error for a file
+  with no test functions.
+- Add a CI assertion that collected-test count never drops.
+- `build_app.py` and `targets_v10.py` have zero coverage; CI never runs
+  `build_app.py` — which is how the v7 pinning survived.
+- CI installs are unpinned (`pip install pretty_midi mido numpy pytest`).
+- `reports/test_coverage.md` is stale (references a `hihat_regularity` xfail that is
+  now fixed).
+
+---
+
+## Sequencing
+
+```
+Phase 0 ──▶ Phase 1 ──▶ Phase 2 ──┬──▶ Phase 3 ──▶ Phase 4 ──▶ Phase 5
+(blocking)  (before      (fitness) │    (generate)   (form)      (search)
+            new code)              │
+                                   └──▶ Phase 7 (app — parallel)
+
+Phase 6 (validation) runs continuously from Phase 0 onward.
+```
+
+Phases 0–2 are not optional prerequisites. They are the difference between a search
+that finds music and one that finds exploits.
+
+---
+
+## Open judgment calls — need a human decision
+
+1. **Deleting the JS scorer** (Phase 7). Irreversible in spirit even if git-recoverable;
+   it is a lot of real work. Recommended, but it is a call.
+2. **Dropping vs. redefining `chromatic_chord_share`** and the other unfalsifiable
+   metrics (2.3). Redefinition changes what the project claims to measure.
+3. **`tests/fixtures/app_export_track_v8.json` is a stale pre-fix export.** Still
+   passes parity via quality-based tolerance but no longer reflects app output.
+   Swapping a golden fixture is a human call; moot if Phase 7 lands.
+4. **Whether the 1,144-song historical corpus should ever feed target bands**, or
+   only the PPM grammar. This roadmap assumes grammar-only (it is 1958–2022, not
+   Gen-Z-current). Pooling it with Hooktheory entries would need a lower evidence
+   tier, not silent merging.
+
+---
+
+## Honest assessment
+
+Phases 0–2 and 7 are well-understood engineering; high confidence in both the
+estimates and the outcomes.
+
+Phases 3–5 are a research problem with a known failure mode. Corpus-statistical
+melody generation reliably produces output that is locally idiomatic and globally
+forgettable, and no amount of metric satisfaction fixes that. The mitigations here
+are real — PPM co-objective, hard theory constraints, explicit form layer, IC-profile
+deviation targeting — and are substantially better than most attempts at this. But
+**plan for the first generated candidates to be plausible and boring**, and for
+Phase 4 to be where musical quality actually comes from. Over-invest there.
+
+The encouraging part: the founding thesis — *predictability × one calibrated
+deviation* — is unusually well matched to the tools already built. An
+information-content profile is exactly the right formalization of that idea, and
+there is a working IC model in the repo. That is the piece to build first once
+Phase 0–2 clears.
+
+---
+
+# Appendix — verification snippets
+
+Run from the repo root. `.venv/bin/python` or system `python3` both work.
+
+**A1 — baseline: suite and documented scores**
+```bash
+.venv/bin/python -m pytest tests/ -q                  # expect: 319 passed, 1 skipped
+.venv/bin/python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10 | tail -3
+# expect COMPOSITE 0.922, NOT the 0.960 claimed in START_HERE/README
+```
+
+**A2 — the phantom drum bug (Phase 0.1)**
+```bash
+.venv/bin/python -c "
+import sys,glob,os; sys.path.insert(0,'scripts')
+import hitmetrics, targets_v10, statistics as st
+hitmetrics.TARGETS=targets_v10.TARGETS
+W=hitmetrics.WEIGHTS; D=['kicks_per_bar','snare_backbeat_score','hihat_regularity','drum_syncopation_index']
+f=lambda s: sum(W[k]*s[k] for k in s)/sum(W[k] for k in s)
+rows=[]
+for p in sorted(glob.glob('data/validated_midis/*.mid')):
+    r=hitmetrics.analyze(p); s=dict(r['scores'])
+    for k in D: s.pop(k,None)
+    rows.append((f(s), r['composite_score']))
+demo=hitmetrics.analyze('data/track_v9.mid')['composite_score']
+print('median  as-shipped %.3f -> corrected %.3f' % (st.median([r[1] for r in rows]), st.median([r[0] for r in rows])))
+print('real hits beating demo (%.3f): %d/30 -> %d/30' % (demo, sum(1 for r in rows if r[1]>demo), sum(1 for r in rows if r[0]>demo)))"
+```
+
+**A3 — the tempo-map regression (Phase 0.2)**
+```bash
+.venv/bin/python -c "
+import sys; sys.path.insert(0,'scripts')
+import pretty_midi, hitmetrics, targets_v10, os
+f='data/validated_midis/miley-cyrus__flowers.mid'
+pm=pretty_midi.PrettyMIDI(f)
+print('source tempo:', pm.get_tempo_changes()[1][0])
+t=targets_v10.slice_midi_to_tempfile(pm, *hitmetrics.load_section_labels(f)[0][:2])
+print('slice tempo :', pretty_midi.PrettyMIDI(t).get_tempo_changes()[1][0], '  <- forced 120')
+print('full-song syncopation:', round(hitmetrics.analyze(f)['metrics']['syncopation_index'],3))
+print('slice     syncopation:', round(hitmetrics.analyze(t)['metrics']['syncopation_index'],3))
+os.remove(t)"
+```
+
+**A4 — per-metric in-sample coverage (Phase 2.3)** — a `[p20,p80]` CI-band should
+cover ~60–80%; 100% means free points.
+```bash
+.venv/bin/python -c "
+import sys,glob; sys.path.insert(0,'scripts')
+import hitmetrics, targets_v10
+from collections import defaultdict
+hitmetrics.TARGETS=targets_v10.TARGETS
+c=defaultdict(list)
+for f in sorted(glob.glob('data/validated_midis/*.mid')):
+    for k,v in hitmetrics.analyze(f)['scores'].items(): c[k].append(v>=1.0)
+for k,v in sorted(c.items(), key=lambda x: sum(x[1])/len(x[1])):
+    print('%6.1f%%  %s' % (100*sum(v)/len(v), k))"
+```
+
+**A5 — the scorer discriminates, but the floor is ~0.5 not 0** — read every composite
+on a 0.5–1.0 scale. Feed it uniform random pitch, an endless chromatic run, one note
+repeated 360×, and a two-note siren: they score **0.47–0.60** vs 0.92 for real
+material, with 6–8 metrics still in band. The degenerate space is large; this is the
+empirical basis for the governing risk above.
+
+**A6 — real import graph** (comments excluded — most apparent dependencies are prose)
+```bash
+grep -rnE "^\s*(from|import)\s+(targets_v[0-9a-z_]*|compose_v[0-9])" scripts/*.py tests/*.py
+```

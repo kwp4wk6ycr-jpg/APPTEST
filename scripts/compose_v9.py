@@ -58,7 +58,14 @@ import pretty_midi
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hitmetrics import analyze
 import hitmetrics
-from targets_v8 import TARGETS as T2
+# CANONICAL TARGETS. This module used to score against targets_v8 while every
+# doc named targets_v10 as the source of truth, so the composite it printed
+# (0.960) was a v8 number wearing a v10 label. Scoring against v10 reports
+# 0.922 and surfaces two genuinely out-of-band metrics (arch_score,
+# hook_occurrences) that the v8 bands hid. No note changed -- this only stops
+# the composer and the docs disagreeing about what it is being measured
+# against. Collapses to a single `targets.py` in Phase 1.
+from targets_v10 import TARGETS as T2
 import voice_leading
 
 BPM = 108
@@ -447,7 +454,7 @@ def full_score(path):
         res = analyze(path)
     finally:
         hitmetrics.TARGETS = orig
-    print(f"\n=== {path} ===  key {res['detected_key']}  (scored vs. targets_v8)")
+    print(f"\n=== {path} ===  key {res['detected_key']}  (scored vs. targets_v10)")
     print(f"{'metric':32}{'value':>10}{'target':>16}{'score':>7}")
     print("-" * 66)
     for k in T2:
@@ -461,7 +468,7 @@ def full_score(path):
         flag = "" if s >= .999 else ("  <-LOW" if v < lo else "  <-HIGH")
         print(f"{k:32}{vs:>10}{f'{lo}-{hi}':>16}{s:>7.2f}{flag}")
     print("-" * 66)
-    print(f"COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets_v8): {res['composite_score']:.3f}")
+    print(f"COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets_v10): {res['composite_score']:.3f}")
     return res['composite_score'], res
 
 

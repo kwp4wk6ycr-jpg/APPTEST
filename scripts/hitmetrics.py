@@ -505,13 +505,30 @@ def drum_metrics(pm):
     """Find the drum track (prefer one literally named "drums", else the
     first is_drum instrument, mirroring pick_melody_track()'s naming
     preference), and compute four convention-grounded rhythm-section
-    metrics. Returns an all-zero/neutral dict if no drum track exists --
-    drums are optional; a MIDI without one shouldn't crash scoring."""
+    metrics.
+
+    Returns an EMPTY dict if no drum track exists, so analyze()'s
+    `for k in TARGETS if k in metrics` omits these metrics entirely rather
+    than scoring them. This follows the module's "skip, don't fake a value"
+    convention (see the dynamics_metrics() preamble below, and
+    chord_metrics() returning empty results when there are no segments).
+
+    It used to return an all-zero dict here. That looked like a harmless
+    don't-crash guard, but zero is a real value that gets scored: with
+    bands of (2,4)/(0.9,1.0)/(0.85,1.0), a drumless file scored 0.00 on
+    three metrics and 1.00 on drum_syncopation_index (whose band starts at
+    0.0), for a net ~6.7% of total weight. That silently penalised every
+    file whose SOURCE FORMAT has no drums -- which is the entire Theorytab
+    corpus, since Hooktheory transcribes melody and chords only. All 30
+    validated corpus songs took the hit; the project's own generated tracks,
+    which do write a drum track, did not. That asymmetry is what made a
+    synthetic composition appear to outscore every real hit measured
+    against these bands (0/30 real hits above it before this fix, 22/30
+    after). Absent drums are unmeasured, not bad."""
     named = [i for i in pm.instruments if i.name == "drums" and i.is_drum]
     drum = named[0] if named else next((i for i in pm.instruments if i.is_drum), None)
     if drum is None or not drum.notes:
-        return {"kicks_per_bar": 0.0, "snare_backbeat_score": 0.0,
-                "hihat_regularity": 0.0, "drum_syncopation_index": 0.0}
+        return {}
 
     downbeats = pm.get_downbeats()
     beats = pm.get_beats()
@@ -593,7 +610,7 @@ def drum_metrics(pm):
 # So on every file this project currently has, melody velocity has zero
 # variance and every metric below is undefined/degenerate. Per this
 # module's existing "skip, don't fake a value" convention (e.g.
-# drum_metrics() returning an all-zero dict when there's no drum track,
+# drum_metrics() returning an EMPTY dict when there's no drum track,
 # chord_metrics() returning empty results when there are no segments),
 # these metrics are SKIPPED -- simply omitted from the returned dict --
 # rather than reported as 0 or as a failing value, whenever the input

@@ -1,0 +1,872 @@
+[
+ {
+  "song": "Birds of a Feather",
+  "artist": "Billie Eilish",
+  "hard_pass": true,
+  "confidence": 0.891,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 280,
+   "pitch_range": 21,
+   "density": 1.856,
+   "our_bpn": 0.885,
+   "pub_bpn": 0.91,
+   "spacing_off": 0.028
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.028,
+   "interval_l1": 0.075,
+   "duration_l1": 0.025,
+   "duration_unbinned_pct": 2.5,
+   "pub_n_notes": 280,
+   "our_n_notes": 280,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Espresso",
+  "artist": "Sabrina Carpenter",
+  "hard_pass": true,
+  "confidence": 0.81,
+  "n_contrib": 8,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 169,
+   "pitch_range": 21,
+   "density": 1.526,
+   "our_bpn": 0.554,
+   "pub_bpn": 0.59,
+   "spacing_off": 0.061
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.061,
+   "interval_l1": 0.129,
+   "duration_l1": 0.017,
+   "duration_unbinned_pct": 1.8,
+   "pub_n_notes": 169,
+   "our_n_notes": 169,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "A Bar Song (Tipsy)",
+  "artist": "Shaboozey",
+  "hard_pass": true,
+  "confidence": 0.934,
+  "n_contrib": 3,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.986,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 146,
+   "pitch_range": 19,
+   "density": 2.991,
+   "our_bpn": 0.86,
+   "pub_bpn": 0.86,
+   "spacing_off": 0.0
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.0,
+   "interval_l1": 0.053,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 146,
+   "our_n_notes": 146,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Not Like Us",
+  "artist": "Kendrick Lamar",
+  "hard_pass": true,
+  "confidence": 0.818,
+  "n_contrib": 2,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 44,
+   "pitch_range": 8,
+   "density": 1.852,
+   "our_bpn": 0.887,
+   "pub_bpn": 0.91,
+   "spacing_off": 0.025
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.025,
+   "interval_l1": 0.129,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 44,
+   "our_n_notes": 44,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Good Luck Babe!",
+  "artist": "Chappell Roan",
+  "hard_pass": true,
+  "confidence": 0.927,
+  "n_contrib": 11,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 243,
+   "pitch_range": 21,
+   "density": 2.154,
+   "our_bpn": 0.725,
+   "pub_bpn": 0.72,
+   "spacing_off": 0.007
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.007,
+   "interval_l1": 0.094,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 243,
+   "our_n_notes": 243,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Beautiful Things",
+  "artist": "Benson Boone",
+  "hard_pass": true,
+  "confidence": 0.818,
+  "n_contrib": 3,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 136,
+   "pitch_range": 22,
+   "density": 0.872,
+   "our_bpn": 1.511,
+   "pub_bpn": 1.59,
+   "spacing_off": 0.05
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.05,
+   "interval_l1": 0.071,
+   "duration_l1": 0.031,
+   "duration_unbinned_pct": 3.7,
+   "pub_n_notes": 136,
+   "our_n_notes": 136,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Please Please Please",
+  "artist": "Sabrina Carpenter",
+  "hard_pass": true,
+  "confidence": 0.774,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 264,
+   "pitch_range": 26,
+   "density": 1.783,
+   "our_bpn": 0.765,
+   "pub_bpn": 0.85,
+   "spacing_off": 0.1
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.1,
+   "interval_l1": 0.097,
+   "duration_l1": 0.013,
+   "duration_unbinned_pct": 4.5,
+   "pub_n_notes": 264,
+   "our_n_notes": 264,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Die with a Smile",
+  "artist": "Lady Gaga & Bruno Mars",
+  "hard_pass": true,
+  "confidence": 0.879,
+  "n_contrib": 9,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.912,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 455,
+   "pitch_range": 34,
+   "density": 0.983,
+   "our_bpn": 1.194,
+   "pub_bpn": 1.15,
+   "spacing_off": 0.038
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.038,
+   "interval_l1": 0.097,
+   "duration_l1": 0.011,
+   "duration_unbinned_pct": 1.1,
+   "pub_n_notes": 455,
+   "our_n_notes": 455,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Lose Control",
+  "artist": "Teddy Swims",
+  "hard_pass": true,
+  "confidence": 0.874,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 168,
+   "pitch_range": 17,
+   "density": 2.341,
+   "our_bpn": 1.112,
+   "pub_bpn": 1.14,
+   "spacing_off": 0.024
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.024,
+   "interval_l1": 0.058,
+   "duration_l1": 0.05,
+   "duration_unbinned_pct": 7.1,
+   "pub_n_notes": 168,
+   "our_n_notes": 168,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Greedy",
+  "artist": "Tate McRae",
+  "hard_pass": true,
+  "confidence": 1.0,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 217,
+   "pitch_range": 20,
+   "density": 2.048,
+   "our_bpn": 0.556,
+   "pub_bpn": 0.55,
+   "spacing_off": 0.012
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.012,
+   "interval_l1": 0.022,
+   "duration_l1": 0.004,
+   "duration_unbinned_pct": 1.4,
+   "pub_n_notes": 217,
+   "our_n_notes": 217,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Vampire",
+  "artist": "Olivia Rodrigo",
+  "hard_pass": true,
+  "confidence": 0.896,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.988,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 255,
+   "pitch_range": 31,
+   "density": 1.992,
+   "our_bpn": 0.799,
+   "pub_bpn": 0.78,
+   "spacing_off": 0.024
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.024,
+   "interval_l1": 0.067,
+   "duration_l1": 0.03,
+   "duration_unbinned_pct": 10.2,
+   "pub_n_notes": 255,
+   "our_n_notes": 255,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Cruel Summer",
+  "artist": "Taylor Swift",
+  "hard_pass": true,
+  "confidence": 0.895,
+  "n_contrib": 3,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 249,
+   "pitch_range": 24,
+   "density": 3.266,
+   "our_bpn": 0.402,
+   "pub_bpn": 0.4,
+   "spacing_off": 0.006
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.006,
+   "interval_l1": 0.08,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 249,
+   "our_n_notes": 249,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Paint the Town Red",
+  "artist": "Doja Cat",
+  "hard_pass": true,
+  "confidence": 0.896,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 319,
+   "pitch_range": 19,
+   "density": 3.323,
+   "our_bpn": 0.494,
+   "pub_bpn": 0.5,
+   "spacing_off": 0.011
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.011,
+   "interval_l1": 0.068,
+   "duration_l1": 0.006,
+   "duration_unbinned_pct": 0.6,
+   "pub_n_notes": 319,
+   "our_n_notes": 319,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Ordinary",
+  "artist": "Alex Warren",
+  "hard_pass": true,
+  "confidence": 0.93,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.916,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 214,
+   "pitch_range": 24,
+   "density": 0.925,
+   "our_bpn": 1.972,
+   "pub_bpn": 1.96,
+   "spacing_off": 0.006
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.006,
+   "interval_l1": 0.052,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 214,
+   "our_n_notes": 214,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Manchild",
+  "artist": "Sabrina Carpenter",
+  "hard_pass": true,
+  "confidence": 0.857,
+  "n_contrib": 3,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 200,
+   "pitch_range": 19,
+   "density": 2.384,
+   "our_bpn": 0.78,
+   "pub_bpn": 0.8,
+   "spacing_off": 0.024
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.024,
+   "interval_l1": 0.08,
+   "duration_l1": 0.014,
+   "duration_unbinned_pct": 1.5,
+   "pub_n_notes": 200,
+   "our_n_notes": 200,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Golden",
+  "artist": "HUNTR/X",
+  "hard_pass": true,
+  "confidence": 0.527,
+  "n_contrib": 6,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 399,
+   "pitch_range": 31,
+   "density": 2.451,
+   "our_bpn": 0.693,
+   "pub_bpn": 0.71,
+   "spacing_off": 0.023
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.023,
+   "interval_l1": 0.123,
+   "duration_l1": 0.266,
+   "duration_unbinned_pct": 46.9,
+   "pub_n_notes": 399,
+   "our_n_notes": 399,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Apt.",
+  "artist": "ROSE & Bruno Mars",
+  "hard_pass": true,
+  "confidence": 0.953,
+  "n_contrib": 6,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "match",
+  "sanity_detail": {
+   "n_notes": 225,
+   "pitch_range": 14,
+   "density": 2.19,
+   "our_bpn": 0.843,
+   "pub_bpn": 0.84,
+   "spacing_off": 0.004
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.004,
+   "interval_l1": 0.075,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 225,
+   "our_n_notes": 225,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Flowers",
+  "artist": "Miley Cyrus",
+  "hard_pass": true,
+  "confidence": 0.82,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.907,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 216,
+   "pitch_range": 26,
+   "density": 2.213,
+   "our_bpn": 0.795,
+   "pub_bpn": 0.87,
+   "spacing_off": 0.086
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.086,
+   "interval_l1": 0.103,
+   "duration_l1": 0.018,
+   "duration_unbinned_pct": 1.9,
+   "pub_n_notes": 216,
+   "our_n_notes": 216,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Stick Season",
+  "artist": "Noah Kahan",
+  "hard_pass": true,
+  "confidence": 0.638,
+  "n_contrib": 1,
+  "trust_flag": true,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 229,
+   "pitch_range": 15,
+   "density": 3.163,
+   "our_bpn": 0.561,
+   "pub_bpn": 0.6,
+   "spacing_off": 0.066
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.066,
+   "interval_l1": 0.08,
+   "duration_l1": 0.004,
+   "duration_unbinned_pct": 0.4,
+   "pub_n_notes": 229,
+   "our_n_notes": 229,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Houdini",
+  "artist": "Dua Lipa",
+  "hard_pass": true,
+  "confidence": 0.865,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 135,
+   "pitch_range": 17,
+   "density": 2.742,
+   "our_bpn": 0.709,
+   "pub_bpn": 0.67,
+   "spacing_off": 0.058
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.058,
+   "interval_l1": 0.069,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 135,
+   "our_n_notes": 135,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Training Season",
+  "artist": "Dua Lipa",
+  "hard_pass": true,
+  "confidence": 0.848,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 272,
+   "pitch_range": 24,
+   "density": 1.927,
+   "our_bpn": 0.858,
+   "pub_bpn": 0.91,
+   "spacing_off": 0.057
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.057,
+   "interval_l1": 0.114,
+   "duration_l1": 0.007,
+   "duration_unbinned_pct": 0.7,
+   "pub_n_notes": 272,
+   "our_n_notes": 272,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Too Sweet",
+  "artist": "Hozier",
+  "hard_pass": true,
+  "confidence": 0.6,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 229,
+   "pitch_range": 20,
+   "density": 2.326,
+   "our_bpn": 0.8,
+   "pub_bpn": 0.83,
+   "spacing_off": 0.036
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.036,
+   "interval_l1": 0.149,
+   "duration_l1": 0.05,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 193,
+   "our_n_notes": 229,
+   "note_count_off": 0.187
+  }
+ },
+ {
+  "song": "End of Beginning",
+  "artist": "Djo",
+  "hard_pass": true,
+  "confidence": 0.837,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 134,
+   "pitch_range": 17,
+   "density": 1.314,
+   "our_bpn": 0.645,
+   "pub_bpn": 0.72,
+   "spacing_off": 0.104
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.104,
+   "interval_l1": 0.081,
+   "duration_l1": 0.015,
+   "duration_unbinned_pct": 1.5,
+   "pub_n_notes": 134,
+   "our_n_notes": 134,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "I Had Some Help",
+  "artist": "Post Malone & Morgan Wallen",
+  "hard_pass": true,
+  "confidence": 0.802,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 132,
+   "pitch_range": 19,
+   "density": 2.816,
+   "our_bpn": 0.678,
+   "pub_bpn": 0.73,
+   "spacing_off": 0.071
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.071,
+   "interval_l1": 0.111,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 132,
+   "our_n_notes": 132,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "What Was I Made For?",
+  "artist": "Billie Eilish",
+  "hard_pass": true,
+  "confidence": 0.518,
+  "n_contrib": 4,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 125,
+   "pitch_range": 19,
+   "density": 0.846,
+   "our_bpn": 1.12,
+   "pub_bpn": 1.31,
+   "spacing_off": 0.145
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.145,
+   "interval_l1": 0.189,
+   "duration_l1": 0.075,
+   "duration_unbinned_pct": 8.0,
+   "pub_n_notes": 125,
+   "our_n_notes": 125,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Kill Bill",
+  "artist": "SZA",
+  "hard_pass": true,
+  "confidence": 0.943,
+  "n_contrib": 7,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.995,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 184,
+   "pitch_range": 19,
+   "density": 1.422,
+   "our_bpn": 0.483,
+   "pub_bpn": 0.5,
+   "spacing_off": 0.033
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.033,
+   "interval_l1": 0.064,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 184,
+   "our_n_notes": 184,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Dance The Night",
+  "artist": "Dua Lipa",
+  "hard_pass": true,
+  "confidence": 0.885,
+  "n_contrib": 5,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.943,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 282,
+   "pitch_range": 36,
+   "density": 2.866,
+   "our_bpn": 0.629,
+   "pub_bpn": 0.63,
+   "spacing_off": 0.001
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.001,
+   "interval_l1": 0.107,
+   "duration_l1": 0.018,
+   "duration_unbinned_pct": 1.8,
+   "pub_n_notes": 282,
+   "our_n_notes": 282,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Yes, And?",
+  "artist": "Ariana Grande",
+  "hard_pass": true,
+  "confidence": 0.792,
+  "n_contrib": 6,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.989,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 176,
+   "pitch_range": 30,
+   "density": 2.182,
+   "our_bpn": 0.887,
+   "pub_bpn": 0.77,
+   "spacing_off": 0.152
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.152,
+   "interval_l1": 0.097,
+   "duration_l1": 0.006,
+   "duration_unbinned_pct": 0.6,
+   "pub_n_notes": 176,
+   "our_n_notes": 176,
+   "note_count_off": 0.0
+  }
+ },
+ {
+  "song": "Pink Pony Club",
+  "artist": "Chappell Roan",
+  "hard_pass": true,
+  "confidence": 0.641,
+  "n_contrib": 6,
+  "trust_flag": false,
+  "voice_flag": false,
+  "voice_frac": 0.971,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 349,
+   "pitch_range": 29,
+   "density": 2.962,
+   "our_bpn": 0.585,
+   "pub_bpn": 0.59,
+   "spacing_off": 0.009
+  },
+  "xval_detail": {
+   "range_off": 0.036,
+   "spacing_off": 0.009,
+   "interval_l1": 0.124,
+   "duration_l1": 0.061,
+   "duration_unbinned_pct": 6.6,
+   "pub_n_notes": 246,
+   "our_n_notes": 349,
+   "note_count_off": 0.419
+  }
+ },
+ {
+  "song": "Exes",
+  "artist": "Tate McRae",
+  "hard_pass": true,
+  "confidence": 0.648,
+  "n_contrib": 1,
+  "trust_flag": true,
+  "voice_flag": false,
+  "voice_frac": 1.0,
+  "bpm_status": "skip",
+  "sanity_detail": {
+   "n_notes": 136,
+   "pitch_range": 19,
+   "density": 3.697,
+   "our_bpn": 0.602,
+   "pub_bpn": 0.56,
+   "spacing_off": 0.074
+  },
+  "xval_detail": {
+   "range_off": 0.0,
+   "spacing_off": 0.074,
+   "interval_l1": 0.072,
+   "duration_l1": 0.0,
+   "duration_unbinned_pct": 0.0,
+   "pub_n_notes": 136,
+   "our_n_notes": 136,
+   "note_count_off": 0.0
+  }
+ }
+]

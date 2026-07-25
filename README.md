@@ -14,6 +14,12 @@ repeatedly:
 > of an inverted-U, and only one layer "surprises" at a time.
 
 ## Current state (as of handoff)
+- **Test coverage: DONE.** 300+ tests (up from near-zero), with the repo's
+  first CI (`.github/workflows/tests.yml`, Python 3.10/3.11 matrix) running
+  on every push, including an **executable** Python/JS parity check (not
+  just a golden-file diff) via `tests/jsengine.py`, which extracts the
+  app's real ported JS functions by name and runs them live against
+  Python's own constants. See `reports/test_coverage.md`.
 - **Measurement framework: DONE and validated.** `hitmetrics.py` scores any MIDI
   on 19 metrics across melody/rhythm/harmony/structure/drums.
 - **Composition: DONE for melody + chords + drums, all targets hit.**
@@ -46,19 +52,31 @@ repeatedly:
   structure, chord-progression pools, melody generation parameters, scale,
   key set, tempo range and drum pattern — with presets for v5/v6/v7 and
   JSON config import/export.
-- **Corpus calibration: DONE (small-sample), current targets in `targets_v7.py`.**
-  The two auto-transcription attempts (full-mix; then Demucs+pYIN) both
-  produced contaminated melody data and were abandoned. The replacement
-  pipeline uses **Hooktheory Theorytab** public JSON (fetch → convert →
-  QC-validate), which sidesteps audio transcription entirely — see
-  "Corpus acquisition pipeline" below. Of 30 candidate 2023–2025 hits run
-  through QC, **22 passed all hard gates** and form the validated corpus in
-  `data/validated_midis/` (full detail: `data/qc_report.md`). `targets_v7.py`
-  derives the six melody-shape metrics + syncopation + three chord metrics
-  from those 22 songs as **[p20, p80]**, under scoring logic that was
+- **Corpus calibration: DONE (small-sample), current canonical targets in
+  `targets_v10.py`.** The two auto-transcription attempts (full-mix; then
+  Demucs+pYIN) both produced contaminated melody data and were abandoned.
+  The replacement pipeline uses **Hooktheory Theorytab** public JSON
+  (fetch → convert → QC-validate), which sidesteps audio transcription
+  entirely — see "Corpus acquisition pipeline" below. Of 30 candidate
+  2023–2025 hits run through QC, **30 now pass all hard gates** (grown from
+  22 after a QC-gate de-bias pass found the old density/section-name gates
+  were rejecting valid songs, not risky ones — see `reports/qc_gate_audit.md`)
+  and form the validated corpus in `data/validated_midis/` (full detail:
+  `data/qc_report.md`). Separately, a **1,144-song 1958–2022 Billboard
+  corpus** now exists (`data/corpus_songlist_sheetsage.csv`, built from a
+  local 26k-entry SheetSage dataset — no fetching required) with an 80/20
+  holdout split used for out-of-sample validation — see
+  `reports/corpus_expansion.md` and `reports/holdout_validation.md`.
+  `targets_v10.py` derives the six melody-shape metrics + syncopation +
+  three chord metrics from the corrected 30-song corpus (both full-song and
+  section-level bands) as **[p20, p80]**, under scoring logic that was
   audited and fixed (ground-truth chord timing, richer chord templates,
   distinct-leap counting, regression-based arch scoring — see
-  `reports/targets_v7_diff.md` for exactly what was wrong and what changed).
+  `reports/targets_v7_diff.md` for the original scorer fixes). The
+  hardcoded-tempo bug that previously inflated `syncopation_index` (see
+  below) has been fixed in **both** `sheetsage_to_midi.py` and
+  `hookpad_to_midi.py`, correcting the metric on 10 of the 30 songs —
+  `targets_v10.py` is derived from the corrected MIDIs.
 
 - **Theory-first riff analysis (v9): DONE.** `scripts/quirk_profile.py`
   replaces the old harmony-blind, theory-free motif fingerprinting with a
@@ -98,32 +116,43 @@ repeatedly:
 
 ## The one open problem
 ~~Getting clean vocal-topline MIDI transcriptions~~ — **solved** (see above).
-The real open problem now is **corpus size**: n=22 validated songs is enough
-to replace literature guesses with real observations and use real
-percentiles, but still not enough to trust exact range edges (see
-`reports/targets_v7_diff.md`'s confidence read —
-`chromatic_chord_share` still looks like it may be a small-sample artifact
-rather than a settled finding). The fetch→convert→QC pipeline is proven,
-repeatable, and no longer self-censoring its own results (v6 fix) or
-scoring harmony through a lossy re-detection that ignored ground truth
-(v7 fix); the highest-value next step is running more songs through it,
-not changing how it works. See "Where the vision goes next" below.
+~~Corpus size~~ — **no longer the blocker it was**: the validated corpus
+grew 22→30 via a de-biased QC pass (`reports/qc_gate_audit.md`), and a
+separate 1,144-song historical corpus with a proven, repeatable
+fetch→convert→QC pipeline now exists (`reports/corpus_expansion.md`). The
+real open problem now is **band validity, not sample count**: a composite
+score of 1.000 (as `track_v8.mid`/`track_v9.mid` achieve against their own
+targets) is a **circular artifact**, not evidence of quality — it means
+the composition sits inside every band that was built from the same
+process, not that it sounds like a hit. Even real Billboard hits scored
+against out-of-sample holdout bands top out well below 1.000 (`track_v8.mid`
+outscores all 163 real songs ever measured against these bands — see
+`reports/holdout_validation.md`). The proposed replacement validity number
+is **holdout coverage / calibration error** (what fraction of real
+out-of-sample hits actually land inside the band), not composite score.
+See "Where the vision goes next" below.
 
-## Trust tiers for the current targets (targets_v7.py)
+## Trust tiers for the current targets (targets_v10.py)
 - **Solid:** tempo (99–122), duration (150–220) — confirmed by 3 independent
   public-metadata sources (unchanged from v4/v5; Theorytab excerpts can't
-  ground full-song tempo/duration, see `targets_v7.py` header).
-- **corpus-hooktheory (n=22, [p20,p80] range, moderate confidence — see
-  `reports/targets_v7_diff.md`):** all six melody-shape metrics
-  (`pct_stepwise_or_repeat`, `pct_repeated_notes`, `pitch_range_semitones`,
-  `mean_abs_interval`, `leap_anomaly_count`, `arch_score`), plus
-  `syncopation_index`, `mean_chord_surprise`, `n_unique_chords`,
-  `chromatic_chord_share`. Real observed data, not literature guesses — n=22
-  supports real percentiles, but treat exact edges as a working
-  calibration, not a finished one (`chromatic_chord_share` especially).
+  ground full-song tempo/duration, see `targets_v10.py` header).
+- **corpus-hooktheory (n=30, [p20,p80] range, moderate confidence — see
+  `reports/targets_v7_diff.md` and `reports/qc_gate_audit.md`):** all six
+  melody-shape metrics (`pct_stepwise_or_repeat`, `pct_repeated_notes`,
+  `pitch_range_semitones`, `mean_abs_interval`, `leap_anomaly_count`,
+  `arch_score`), plus `syncopation_index`, `mean_chord_surprise`,
+  `n_unique_chords`, `chromatic_chord_share`. Real observed data, not
+  literature guesses — n=30 supports real percentiles, but treat exact
+  edges as a working calibration, not a finished one. `chromatic_chord_share`
+  in particular is flagged as **unfalsifiable by construction**: its
+  confidence interval spans [0,1] even at the 918-song holdout scale, which
+  is a design flaw in the metric, not something more data fixes (see
+  `reports/holdout_validation.md`). `syncopation_index` was a provisional
+  placeholder in `targets_v9.py` pending the `hookpad_to_midi.py` tempo
+  fix; that fix has landed and `targets_v10.py` uses the corrected value.
 - **Never trust the old purged corpus.** If you find pre-2026 corpus-derived
   values (the 40-song auto-transcription run), they are stale and
-  contaminated — `targets_v7.py` is the current source of truth.
+  contaminated — `targets_v10.py` is the current source of truth.
 
 ---
 
@@ -172,8 +201,22 @@ not changing how it works. See "Where the vision goes next" below.
   regression-based `arch_score` — see `targets_v7.py`'s header for full
   detail on each). Closes the 2 resulting near-misses via composition
   changes only — see the file's header for exactly what changed and why.
-  **CURRENT canonical composition:** `data/track_v7.mid`, composite
-  **1.000**, all 19 metrics pass (score report: `data/track_v7_score.txt`).
+  Superseded by `compose_v8.py`, then `compose_v9.py` — see below.
+  Composite **1.000** against `targets_v7.py`, all 19 metrics pass (score
+  report: `data/track_v7_score.txt`) — but treat any 1.000 as illustrative,
+  not as proof of quality; see "The one open problem" above.
+- **compose_v8.py** — fork of `compose_v7.py` adding voiced chords and
+  melody dynamics, scored against `targets_v8.py` (27 metrics). Superseded
+  by `compose_v9.py`.
+- **compose_v9.py** — **CURRENT canonical composition script.** Fixes the
+  audio defects found in v8 (micro-notes under 50ms, chord register mud
+  from an octave-invariant voice-leading term, no real bass track, robotic
+  constant-velocity drums, choruses that didn't repeat) — see
+  `reports/audio_fixes.md` for before/after numbers. Canonical output:
+  `data/track_v9.mid`. Composite moved 1.000→0.960 fixing these defects,
+  which is the **correct** outcome, not a regression — see "The one open
+  problem" above for why a 1.000 composite is a circularity artifact, not
+  a quality signal.
 - **build_app.py** — generates `app/hit-lab.html` from the project's real
   target files, weights and chord prior, and installs it to
   `~/Library/Application Support/Music Generation Lab/` (where `Music Generation Lab.app` reads it).
@@ -251,12 +294,35 @@ not changing how it works. See "Where the vision goes next" below.
 - **build_chord_prior.py** — builds an empirical chord-transition prior from
   the validated corpus. Output: `data/chord_prior_2020s.json`, usable via
   `hitmetrics.py --prior`.
-- **sheetsage_to_midi.py** — companion converter used for the provisional
-  era-contrast comparison below (SheetSage-derived MIDI, separate from the
-  main Theorytab QC path).
-- **targets_v7.py** — CURRENT canonical targets (22-song Hooktheory-Theorytab
-  corpus, recomputed under hitmetrics.py's fixed scoring logic + literature/
-  csv where the corpus doesn't apply). Use this.
+- **sheetsage_to_midi.py** — companion converter used for the 1,144-song
+  Billboard corpus and the era-contrast/holdout comparisons. Previously
+  wrote a hardcoded flat 120 BPM tempo map while placing notes at real
+  recording seconds, and kept each excerpt's absolute offset in the source
+  song (median 44s leading silence) — a bug, not a real musical finding,
+  that inflated `syncopation_index` by a median +0.32 and threw off
+  `time_to_first_hook_s`/`onset_density`. **Fixed**: real multi-tempo map,
+  origin rebased to beat 0 — see `reports/syncopation_investigation.md`.
+  `hookpad_to_midi.py` (the Theorytab-side converter) had the same bug —
+  **now fixed too**, correcting `syncopation_index` on 10 of the 30 songs.
+- **expand_corpus.py** — builds the 1,144-song 1958–2022 Billboard corpus
+  from the local 26k-entry SheetSage dataset (`data/corpus_songlist_
+  sheetsage.csv` + `..._rejects.csv`), with an 80/20 holdout split and a
+  documented filter funnel. See `reports/corpus_expansion.md`.
+- **validate_holdout.py** — scores the holdout split against a targets file
+  and reports coverage/calibration error — the proposed replacement for
+  "composite 1.000" as the validity metric. See `reports/holdout_validation.md`.
+- **targets_v10.py** — **CURRENT canonical targets** (corrected 30-song
+  validated Hooktheory-Theorytab corpus, both full-song and section-level
+  bands, recomputed under hitmetrics.py's fixed scoring logic +
+  literature/csv where the corpus doesn't apply). Use this.
+- **targets_v9.py** — previous canonical targets (30-song corpus, but
+  `syncopation_index` was a provisional placeholder pending the
+  `hookpad_to_midi.py` tempo fix). Superseded by `targets_v10.py`.
+- **targets_v8.py** — previous canonical targets (22-song corpus, 27
+  metrics incl. voiced-chord/dynamics extensions). Kept for the
+  `compose_v8.py`/`track_v8.mid` historical scoring record.
+- **targets_v7.py** — previous canonical targets (22-song corpus). Kept for
+  the `compose_v7.py`/`track_v7.mid` historical scoring record.
 - **targets_v6.py** — previous canonical targets (same 22-song corpus, but
   scored under the old one-chord-per-bar/triad-only/raw-leap-count/3-point-
   arch logic — see `targets_v7.py`'s header for what changed and why those
@@ -276,13 +342,24 @@ not changing how it works. See "Where the vision goes next" below.
   `archive/README.md` for what each one was and why it's inactive.
 
 ### data/
-- **track_v7.mid** — **CURRENT canonical composition** (from
-  `scripts/compose_v7.py`), scored against `targets_v7.py`'s full 19-metric
+- **track_v9.mid** — **CURRENT canonical composition** (from
+  `scripts/compose_v9.py`), scored against `targets_v10.py` (originally
+  scored against `targets_v9.py`). Composite 0.960
+  — down from v8's 1.000 because v9 fixes real audio defects (micro-notes,
+  chord mud, no bass, robotic drums) that the scorer was structurally blind
+  to; see `reports/audio_fixes.md`. Treat the composite number itself as
+  illustrative, not as a validity proof — see "The one open problem" above.
+- **track_v8.mid** — previous canonical composition (from
+  `scripts/compose_v8.py`), composite 1.000 against `targets_v8.py` — this
+  is the exact number shown to be a circular artifact in
+  `reports/holdout_validation.md` (it outscores every real Billboard hit
+  ever measured against out-of-sample bands). Superseded by `track_v9.mid`.
+- **track_v7.mid** — previous canonical composition (from
+  `scripts/compose_v7.py`), scored against `targets_v7.py`'s 19-metric
   set — 15 corpus-hooktheory melody/chord metrics (under audited/fixed
   scoring logic, see `reports/targets_v7_diff.md`) plus 4 literature/
-  convention drum metrics (see "Known issues"). Composite **1.000**, every
-  metric passes — see `data/track_v7_score.txt` for the full per-metric
-  report.
+  convention drum metrics (see "Known issues"). Composite 1.000 — see
+  `data/track_v7_score.txt` for the full per-metric report.
 - **track_v6.mid** — previous canonical composition (from
   `scripts/compose_v6.py`). Composite 1.000 against `targets_v6.py`, but
   0.947 against `targets_v7.py` (2 near-misses caused by the v7 scorer
@@ -444,8 +521,9 @@ If the app was never built, it shows an alert telling you to run the build.
   tagged `literature/convention` provenance, explicitly NOT
   `corpus-hooktheory`, and weighted lower (.03 each vs. up to .1232 for the
   corpus-backed metrics) to reflect that lower confidence. The interactive
-  app (`app/hit-lab.jsx`) does not implement drum generation/scoring — it
-  remains melody+chords only.
+  app (`app/hit-lab.template.html`, generated to `app/hit-lab.html` — there
+  is no `.jsx` file in this project) does not implement drum generation/
+  scoring — it remains melody+chords only.
 - **`hitmetrics.py`'s `pick_melody_track()` used to mis-pick the wrong track**
   for at least 2 of the old 8-song corpus (Paint the Town Red, A Bar Song
   (Tipsy)): its "highest mean pitch among tracks with ≥8 notes" heuristic
@@ -491,7 +569,9 @@ version's own docs claim (this is exactly the footgun that made
 `data/track_v7.mid` look like it had regressed to 0.88 when it hadn't).
 
 ```
-python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v8 composition (CURRENT canonical: voiced chords + melody dynamics, composite 1.000, 27 metrics)
+python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # v9 composition (CURRENT canonical: real bass, humanized drums, repeating choruses, composite 0.960 vs targets_v10 — 0.960 is the correct/honest number, see "The one open problem")
+python scripts/compose_v9.py data/track_v9.mid            # regenerate the v9 composition
+python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v8 composition (v9's predecessor: voiced chords + melody dynamics, composite 1.000, 27 metrics — the 1.000 is a circularity artifact, not evidence of quality)
 python scripts/compose_v8.py data/track_v8.mid            # regenerate the v8 composition
 python scripts/hitmetrics.py data/track_v7.mid --targets targets_v7  # v7 composition (v8's predecessor: root-position chords, flat velocity, composite 1.000, 19 metrics)
 python scripts/compose_v7.py data/track_v7.mid            # regenerate the v7 composition
@@ -505,7 +585,7 @@ python scripts/compose_v5.py data/track_v5.mid            # regenerate the v5 co
 Dependencies: `pip install pretty_midi mido numpy --break-system-packages`
 (or, in this workspace, use the `.venv` already set up).
 
-### The transcription problem: RESOLVED (see below for the real, current blocker)
+### The transcription problem: RESOLVED (see below for the real, current issue)
 The prior blocker — clean vocal-topline MIDI transcription of current hits,
 all-digital, no manual work — is **resolved**, not by improving audio
 transcription but by sidestepping it: Hooktheory's **Theorytab** product
@@ -516,28 +596,30 @@ endpoint per song section. `scripts/fetch_theorytab.py` pulls it,
 validates it against hard gates (the same spirit of gates
 `archive/scripts/extract_pipeline.py` used, now applied to human-authored
 transcriptions instead of algorithmically-extracted ones). Of 30 candidate
-songs, **22 passed all hard gates** (v6 fix, up from 8 — see
-`reports/targets_v6_diff.md`) — see `data/qc_report.md`, including the
-mandatory ear-check that both prior audio-transcription attempts skipped
+songs, **all 30 now pass all hard gates** (up from 22, via a de-biased QC
+pass — see `reports/qc_gate_audit.md`) — see `data/qc_report.md`, including
+an honest `UNVERIFIED BY EAR` status (see "Known issues" below) rather than
+a claimed ear-check that both prior audio-transcription attempts skipped
 and died from skipping.
 
 `archive/scripts/extract_pipeline.py` (Demucs+pYIN) is kept for reference
 only — deprecated/historical, do not build on it further.
 
-### The real current blocker: corpus size (n=22)
-n=22 is a real improvement over v5's n=8 — enough that `targets_v7.py` uses
-real [p20, p80] percentiles instead of raw [min, max] — but still small
-relative to the true population of 2020s pop hits. `chromatic_chord_share`
-in particular is still flagged low-confidence (its p20/p80 span is nearly
-the full observable range; see the confidence read in
-`reports/targets_v7_diff.md`). The fetch→convert→QC pipeline itself is
-proven, repeatable, and — as of the v6 gate fix and v7 scorer-shortcut
-audit — no longer silently self-censoring its own gate results or scoring
-harmony through a lossy re-detection that ignored ground truth. The
-highest-value next step is now genuinely **expanding
-`data/corpus_songlist.csv` with more songs and re-running
-fetch→convert→QC**, since both the gates and the scorer running through it
-are trustworthy. See "Where the vision goes next" below.
+### The real current issue: band validity, not corpus size
+Corpus size is **no longer the blocker** it once was: the validated corpus
+is 30 songs (up from 22), and a separate 1,144-song 1958–2022 Billboard
+corpus with a proven, repeatable fetch pipeline now exists for out-of-
+sample validation (see "Corpus calibration" above). The real issue is that
+**a composite score of 1.000 is a circular artifact, not a validity
+signal** — see "The one open problem" above. `chromatic_chord_share`
+specifically has been shown to be **unfalsifiable by construction**, not
+just under-sampled: its confidence interval spans [0,1] even at n=918 (see
+`reports/holdout_validation.md`). The highest-value next step is now
+**holdout coverage / calibration error** work — using the 1,144-song
+corpus's holdout split to check how well `targets_v10.py`'s bands actually
+cover real out-of-sample hits, and fixing metric designs (like
+`chromatic_chord_share`) that can't be calibrated by more data alone. See
+"Where the vision goes next" below.
 
 ## Guardrails / lessons learned
 1. **Validate transcriptions before trusting them.** Every metric a corpus
@@ -566,27 +648,38 @@ are trustworthy. See "Where the vision goes next" below.
 **Decided: drums use literature/convention metrics, not a corpus.** Of the
 three options previously laid out (literature-only; a second drum-bearing
 corpus; unscored by design), literature/convention was chosen — see "Known
-issues" for the 4 metrics added and their reasoning. `compose_v7.py` now
-generates and scores melody + chords + drums together, composite 1.000.
+issues" for the 4 metrics added and their reasoning. `compose_v9.py` (the
+current canonical composer) generates and scores melody + chords + drums
+together, with a real bass track and humanized drums — see
+`reports/audio_fixes.md`. Two drum-metric design bugs were found in this
+pass and remain unfixed: `snare_backbeat_score` penalizes idiomatic ghost
+notes (should be velocity-weighted), and `hihat_regularity` cannot detect
+humanization at all (a dead metronome scores a perfect 1.00).
 **Still open, if a real drum corpus is ever wanted instead:** swap in
 Magenta's Groove MIDI Dataset or percussion-onset-only audio analysis (NOT
 pitch transcription — wouldn't reopen the two failed melody-transcription
 attempts) to make `kicks_per_bar`/etc. corpus-derived like the melody/chord
 metrics already are, rather than literature/convention.
 
-**Also open:** `app/hit-lab.jsx`'s `TARGETS`/`CHORD_PRIOR` still mirror
-`targets_v6.py`, not `targets_v7.py` — the app's JS scorer is a
-from-scratch approximation, not a wrapper around `hitmetrics.py`, and
-wasn't in scope for the v7 audit (which was Python-scorer-focused).
-Syncing it, or auditing the JS scorer for its own version of these
-shortcuts, is unclaimed follow-up work.
+**Also open (historical note, resolved by `scripts/build_app.py`):** the
+app used to hand-copy `TARGETS`/`CHORD_PRIOR` constants and drift from
+whatever `targets_vN.py` was current. It is now generated directly from
+the project's real target file at build time (see "Interactive app"
+above), but the JS scorer itself is a from-scratch port, not a wrapper
+around `hitmetrics.py` — auditing the JS port for its own version of the
+`targets_v7`-era scoring shortcuts is still unclaimed follow-up work.
 
-**Also highest-value:** expand `data/corpus_songlist.csv` with
-more 2023–2025 hits and re-run `fetch_theorytab.py` → `hookpad_to_midi.py` →
-`qc_theorytab.py`. The pipeline now has a de-biased ~73% hard-pass rate
-(22/30, up from 27% pre-v6-fix); getting to a few dozen+ validated songs
-would tighten `targets_v7.py`'s [p20,p80] bands further and settle whether
-`chromatic_chord_share` is a real finding or a small-sample artifact.
+**Also highest-value, and now underway:** the validated corpus is de-biased
+to 30/30 hard-pass (see `reports/qc_gate_audit.md`), and a 1,144-song
+1958–2022 Billboard corpus with a proven fetch pipeline exists for
+out-of-sample validation (`reports/corpus_expansion.md`). Continuing to
+expand `data/corpus_songlist.csv` with more 2023–2025 hits (2023–2025 is
+confirmed NOT reachable from the local SheetSage dataset — direct probes
+for Flowers/Kill Bill/Vampire/As It Was all came back absent) via
+`fetch_theorytab.py` → `hookpad_to_midi.py` → `qc_theorytab.py` remains
+useful, but per "The real current issue" above, **tightening bands is no
+longer the top priority — validating them out-of-sample and fixing
+unfalsifiable metrics like `chromatic_chord_share` is.**
 
 Once the corpus is bigger and targets are re-calibrated: generate a 12–18
 member candidate family across tempo/hook/harmony space, produce the top 3–4

@@ -52,11 +52,73 @@ BASS_LO, BASS_HI = 36, 60      # lowest voice register (roughly C2-C4)
 UPPER_LO, UPPER_HI = 48, 84    # remaining voices' register (roughly C3-C6)
 OCTAVE_CHOICES = range(1, 7)   # MIDI octave indices tried per pitch class (C1..C6ish)
 
-LOW_INTERVAL_LIMIT_MIDI = 40   # ~E2; an interval narrower than a 5th sounds
-# muddy below this in the bass -- classical/arranging convention (the
-# "low interval limit"). Penalized, not forbidden, since a bass-register
-# root by itself is fine; it's a THIRD or narrower voiced below this that
-# muddies.
+# ---------------------------------------------------------------------------
+# Low interval limits -- the classical/arranging convention that the SMALLER
+# an interval is, the higher its bottom note has to sit before it stops
+# sounding like mud. The single-threshold version this module shipped with
+# (LOW_INTERVAL_LIMIT_MIDI = 40, "anything narrower than a 4th below E2")
+# had two defects found by audit: (a) it was tested with a strict `<`, so a
+# bass sitting EXACTLY on the limit escaped the penalty entirely, and (b)
+# one flat threshold for every interval size is far too permissive -- a
+# minor 3rd and a perfect 5th have limits nearly an octave and a half apart
+# in every published table. Replaced with the interval-size-indexed table
+# below (Adler, "The Study of Orchestration", low-interval-limit chart;
+# the same numbers appear in Piston/Rimsky-Korsakov-derived versions),
+# expressed as MIDI note numbers for the interval's BOTTOM note.
+#
+# Penalty is proportional to how far BELOW its limit the bottom note sits,
+# which makes the boundary itself continuous -- a note exactly on the limit
+# costs 0 and each semitone under it costs W_LOW_INTERVAL, so there is no
+# `<` vs `<=` cliff left to get wrong. Intervals of an octave or wider are
+# not in the table at all (they are unpenalized: a wide bass gap under the
+# harmony is normal keyboard/guitar voicing, which is exactly why the
+# spacing rule already exempts the bass-to-next-voice gap).
+LOW_INTERVAL_LIMITS = {
+    1:  52,   # m2   -- E3
+    2:  51,   # M2   -- Eb3
+    3:  48,   # m3   -- C3
+    4:  46,   # M3   -- Bb2
+    5:  41,   # P4   -- F2
+    6:  41,   # TT   -- F2 (not tabulated separately; grouped with the 4th)
+    7:  34,   # P5   -- Bb1
+    8:  41,   # m6   -- F2
+    9:  39,   # M6   -- Eb2
+    10: 39,   # m7   -- Eb2
+    11: 41,   # M7   -- F2
+}
+
+# ---------------------------------------------------------------------------
+# Register centering -- the attractor the DP was missing.
+# ---------------------------------------------------------------------------
+# W_REGISTER (below) only fires OUTSIDE BASS_LO..UPPER_HI, i.e. a 4-octave
+# dead zone in which it contributes literally nothing. Inside that window the
+# objective was pure movement-minimisation, and movement minimisation has no
+# preferred absolute register: every voicing of the progression transposed
+# down an octave costs exactly the same. Audit found the consequence in the
+# rendered audio -- compose_v8.py's whole progression collapsed to D2-D3 with
+# thirds voiced at ~82 Hz, inaudible on a phone speaker and mud on monitors,
+# while the INPUT chords were written at C4. This term supplies the missing
+# absolute-register preference: a comping keyboard/guitar part gravitates to
+# a home register and only leaves it for a reason.
+REGISTER_CENTER = 60      # MIDI C4 -- target MEAN pitch of a voicing. Chosen
+# as the centre of the range a pop keyboard/guitar comp actually occupies
+# (roughly C3-C5), one octave above the bass instrument's home register.
+W_REGISTER_CENTER = 0.6   # cost per semitone the voicing's mean pitch sits
+# away from REGISTER_CENTER. Deliberately smaller than W_MOVEMENT so smooth
+# voice leading still wins locally (a 1-semitone-better transition beats a
+# 1-semitone-better centring), but it accumulates over every chord, so a
+# whole progression cannot drift an octave off-centre for free -- which is
+# exactly the failure mode it exists to prevent.
+
+CHORD_BASS_FLOOR = 48     # MIDI C3 -- the lowest note a CHORD voice should
+# take when a dedicated bass instrument is carrying the low end. Soft, not a
+# hard constraint: a hard floor could empty the candidate set for a chord
+# whose top voice is already pinned low by a low melody note (the melody-gap
+# constraint is hard), and `voice_progression()` raises rather than silently
+# falling back when a chord has no candidates.
+W_BASS_FLOOR = 1.2        # cost per semitone the bottom voice sits below
+# CHORD_BASS_FLOOR. Lower than W_LOW_INTERVAL because a low ROOT alone is
+# merely thick, whereas a low THIRD is genuinely muddy.
 
 MAX_ADJACENT_GAP = 12          # semitones; no gap greater than an octave
 # between adjacent upper voices -- avoids "holes" in real ensemble voicing.
@@ -231,8 +293,11 @@ def _candidate_voicings(slot, orig_root, orig_qual, melody_pitch, max_candidates
                     continue
             candidates.append(pitches)
     # de-dup, cap candidate set size (keep a spread rather than first-N by
-    # scoring cheaply on register centering, so the DP sees real diversity)
-    candidates = sorted(set(candidates), key=lambda p: abs(sum(p) / len(p) - 62))
+    # scoring cheaply on register centering, so the DP sees real diversity).
+    # Sorted by distance from REGISTER_CENTER -- the same centre the DP's own
+    # centring term uses, rather than the bare 62 this line used to hardcode.
+    candidates = sorted(set(candidates),
+                        key=lambda p: abs(sum(p) / len(p) - REGISTER_CENTER))
     return candidates[:max_candidates]
 
 
@@ -277,13 +342,17 @@ def _transition_cost(prev, curr, melody_pitch):
         if gap > MAX_ADJACENT_GAP:
             cost += W_SPACING * (gap - MAX_ADJACENT_GAP)
 
-    # 5. low-interval limit -- a 3rd (or narrower) sounding below roughly E2
-    # (LOW_INTERVAL_LIMIT_MIDI) reads as muddy; penalize the bass-to-next
-    # voice interval when it's narrow AND low.
-    if len(curr_s) >= 2 and curr_s[0] < LOW_INTERVAL_LIMIT_MIDI:
+    # 5. low-interval limit -- see LOW_INTERVAL_LIMITS. The bass-to-next-voice
+    # interval has a size-dependent lowest sane bottom note; cost is linear in
+    # how many semitones below that limit the bottom voice actually sits, so
+    # sitting exactly ON the limit is free and there is no off-by-one to get
+    # wrong (the previous strict `curr_s[0] < 40` let a bass at exactly 40
+    # escape the penalty no matter how narrow the interval above it was).
+    if len(curr_s) >= 2:
         interval = curr_s[1] - curr_s[0]
-        if interval < 5:  # narrower than a perfect 4th
-            cost += W_LOW_INTERVAL * (5 - interval)
+        limit = LOW_INTERVAL_LIMITS.get(interval)
+        if limit is not None and curr_s[0] < limit:
+            cost += W_LOW_INTERVAL * (limit - curr_s[0])
 
     # 6. parallel fifths/octaves between the outer voices (bass and top) --
     # classical part-writing avoids two voices moving in parallel perfect
@@ -302,6 +371,19 @@ def _transition_cost(prev, curr, melody_pitch):
             cost += W_REGISTER * (BASS_LO - p)
         elif p > UPPER_HI:
             cost += W_REGISTER * (p - UPPER_HI)
+
+    # 7b. register CENTRING -- term 7 is a hard-edge guard that contributes
+    # nothing at all inside BASS_LO..UPPER_HI (4 octaves), which left the
+    # objective completely indifferent to absolute register and let the DP
+    # sink an entire progression into the bass for free. See REGISTER_CENTER.
+    mean_pitch = sum(curr_s) / len(curr_s)
+    cost += W_REGISTER_CENTER * abs(mean_pitch - REGISTER_CENTER)
+
+    # 7c. chord bass floor -- with a real bass instrument carrying the low
+    # end, a CHORD voice below CHORD_BASS_FLOOR is doubling the bass's job
+    # and thickening the low mids. Soft, see CHORD_BASS_FLOOR's comment.
+    if curr_s[0] < CHORD_BASS_FLOOR:
+        cost += W_BASS_FLOOR * (CHORD_BASS_FLOOR - curr_s[0])
 
     # melody awareness -- top voice should sit below the melody with a
     # comfortable gap, and never sit a semitone off the sounding pitch.

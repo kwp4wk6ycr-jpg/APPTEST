@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Kill Bill",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sza__kill-bill__Verse__yvmrQWMEzoO.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 43.146,
+    "local_end_beat": 65,
+    "n_melody_notes": 80,
+    "tempo_bpm": 89
+  },
+  {
+    "name": "Kill Bill",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sza__kill-bill__Chorus__JNgqQWnqwgr.json",
+    "start_beat_global_s": 45.843,
+    "end_beat_global_s": 88.989,
+    "local_end_beat": 65,
+    "n_melody_notes": 41,
+    "tempo_bpm": 89
+  },
+  {
+    "name": "Kill Bill",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/sza__kill-bill__Bridge__KexEXZzWeg_.json",
+    "start_beat_global_s": 91.685,
+    "end_beat_global_s": 134.831,
+    "local_end_beat": 65,
+    "n_melody_notes": 63,
+    "tempo_bpm": 89
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "What Was I Made For",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__what-was-i-made-for__Intro-and-Verse__YAg-dyEDmle.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 98.462,
+    "local_end_beat": 129,
+    "n_melody_notes": 95,
+    "tempo_bpm": 78
+  },
+  {
+    "name": "What Was I Made For",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/billie-eilish__what-was-i-made-for__Verse__RzojyGOjxDe.json",
+    "start_beat_global_s": 101.538,
+    "end_beat_global_s": 150.769,
+    "local_end_beat": 65,
+    "n_melody_notes": 30,
+    "tempo_bpm": 78
+  }
+]

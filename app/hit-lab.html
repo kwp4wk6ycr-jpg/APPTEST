@@ -332,7 +332,7 @@
    Never hand-edit here; edit the project and rebuild.
    ============================================================ */
 const PROJECT = {
- "built_at": "2026-07-24",
+ "built_at": "2026-07-25",
  "built_from": [
   "targets_v5.py",
   "targets_v6.py",
@@ -8461,9 +8461,24 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
    ============================================================ */
 const VL_BASS_LO=36, VL_BASS_HI=60, VL_UPPER_LO=48, VL_UPPER_HI=84;
 const VL_OCTAVES=[1,2,3,4,5,6];
-const VL_LOW_INTERVAL_LIMIT=40;
+// Interval-size-indexed low interval limits (MIDI number of the interval's
+// BOTTOM note) -- mirrors voice_leading.py's LOW_INTERVAL_LIMITS, which
+// replaced a single flat VL_LOW_INTERVAL_LIMIT=40 threshold that was both
+// far too permissive for narrow intervals and tested with a strict `<`, so a
+// bass sitting exactly on it escaped the penalty. Source: Adler, "The Study
+// of Orchestration", low-interval-limit chart. Intervals of an octave or
+// wider are absent from the table and unpenalized.
+const VL_LOW_INTERVAL_LIMITS={1:52,2:51,3:48,4:46,5:41,6:41,7:34,8:41,9:39,10:39,11:41};
 const VL_MAX_ADJACENT_GAP=12;
 const VL_MELODY_GAP_MIN=3, VL_MELODY_CLASH_INTERVAL=1;
+// Register centring -- mirrors voice_leading.py's REGISTER_CENTER /
+// W_REGISTER_CENTER / CHORD_BASS_FLOOR / W_BASS_FLOOR. VL_W_REGISTER alone
+// only fires OUTSIDE VL_BASS_LO..VL_UPPER_HI (a 4-octave dead zone), leaving
+// the DP objective indifferent to absolute register, so a whole progression
+// could sink into the bass for free -- audit found exactly that in the
+// rendered audio. See the Python module for the full rationale.
+const VL_REGISTER_CENTER=60, VL_W_REGISTER_CENTER=0.6;
+const VL_CHORD_BASS_FLOOR=48, VL_W_BASS_FLOOR=1.2;
 const VL_W_MOVEMENT=1.0, VL_W_COMMON_TONE=-0.6, VL_W_CROSSING=4.0, VL_W_SPACING=2.0,
       VL_W_LOW_INTERVAL=3.0, VL_W_PARALLEL=5.0, VL_W_REGISTER=2.0, VL_W_MELODY_GAP=1.5,
       VL_W_MELODY_CLASH=6.0;
@@ -8602,7 +8617,9 @@ function vlCandidateVoicings(rootPc,pcs,nVoices,origRoot,origQual,melodyPitch,ma
   const pool=candidates.length?candidates:unGated;
   const seenKey=new Set(); const uniq=[];
   for(const c of pool){ const k=c.join(","); if(!seenKey.has(k)){seenKey.add(k); uniq.push(c);} }
-  uniq.sort((a,b)=>Math.abs(a.reduce((x,y)=>x+y,0)/a.length-62)-Math.abs(b.reduce((x,y)=>x+y,0)/b.length-62));
+  // Sorted by distance from VL_REGISTER_CENTER -- the same centre the DP's own
+  // centring term uses, rather than the bare 62 this line used to hardcode.
+  uniq.sort((a,b)=>Math.abs(a.reduce((x,y)=>x+y,0)/a.length-VL_REGISTER_CENTER)-Math.abs(b.reduce((x,y)=>x+y,0)/b.length-VL_REGISTER_CENTER));
   return uniq.slice(0,maxCandidates);
 }
 // Named transition cost terms -- mirrors voice_leading.py's _transition_cost().
@@ -8629,10 +8646,13 @@ function vlTransitionCost(prev,curr,melodyPitch){
     const gap=currS[i+1]-currS[i];
     if(gap>VL_MAX_ADJACENT_GAP) cost+=VL_W_SPACING*(gap-VL_MAX_ADJACENT_GAP);
   }
-  // 5. low-interval limit
-  if(currS.length>=2 && currS[0]<VL_LOW_INTERVAL_LIMIT){
+  // 5. low-interval limit -- size-dependent, cost linear in how far below its
+  // limit the bottom voice sits (so sitting exactly ON the limit is free and
+  // there is no `<` vs `<=` cliff left). Mirrors voice_leading.py term 5.
+  if(currS.length>=2){
     const interval=currS[1]-currS[0];
-    if(interval<5) cost+=VL_W_LOW_INTERVAL*(5-interval);
+    const limit=VL_LOW_INTERVAL_LIMITS[interval];
+    if(limit!==undefined && currS[0]<limit) cost+=VL_W_LOW_INTERVAL*(limit-currS[0]);
   }
   // 6. parallel 5ths/8ves between outer voices
   if(prevS.length>=2 && currS.length>=2){
@@ -8646,6 +8666,11 @@ function vlTransitionCost(prev,curr,melodyPitch){
     if(p<VL_BASS_LO) cost+=VL_W_REGISTER*(VL_BASS_LO-p);
     else if(p>VL_UPPER_HI) cost+=VL_W_REGISTER*(p-VL_UPPER_HI);
   }
+  // 7b. register CENTRING -- the attractor term 7's 4-octave dead zone left out.
+  let meanPitch=0; for(const p of currS) meanPitch+=p; meanPitch/=currS.length;
+  cost+=VL_W_REGISTER_CENTER*Math.abs(meanPitch-VL_REGISTER_CENTER);
+  // 7c. chord bass floor -- soft, so the candidate set can never be emptied.
+  if(currS[0]<VL_CHORD_BASS_FLOOR) cost+=VL_W_BASS_FLOOR*(VL_CHORD_BASS_FLOOR-currS[0]);
   // melody awareness
   if(melodyPitch!==null && melodyPitch!==undefined && currS.length){
     const top=currS[currS.length-1];
@@ -8839,21 +8864,33 @@ function drumMetrics(drums,beatLen,nBars){
   if(!drums||!drums.length) return {kicks_per_bar:0,snare_backbeat_score:0,hihat_regularity:0,drum_syncopation_index:0};
   const kicks=drums.filter(d=>d.kind==="kick"), snares=drums.filter(d=>d.kind==="snare");
   const hats=drums.filter(d=>d.kind==="hat").map(d=>d.start).sort((a,b)=>a-b);
-  let back=0;
+  // Velocity-weighted backbeat placement: loud on-the-beat hits count fully,
+  // quiet ghost notes barely move the score. Mirrors hitmetrics.py's
+  // snare_backbeat_score (default vel=100 when a note carries none, matching
+  // pretty_midi test/fixture notes so unweighted callers see identical scores).
+  let back=0,totalW=0;
   for(const s of snares){
     const f=((s.start/beatLen)%4+4)%4;
-    if(Math.min(Math.abs(f-1),Math.abs(f-3))<0.25) back++;
+    const w=Math.max(s.vel!=null?s.vel:100,1);
+    totalW+=w;
+    if(Math.min(Math.abs(f-1),Math.abs(f-3))<0.25) back+=w;
   }
   let reg=0;
   if(hats.length>2){
     const iv=[];for(let i=1;i<hats.length;i++) iv.push(hats[i]-hats[i-1]);
-    const sorted=[...iv].sort((a,b)=>a-b), med=sorted[Math.floor(sorted.length/2)];
-    const tol=Math.max(med*0.15,0.02);
-    reg=iv.filter(v=>Math.abs(v-med)<tol).length/iv.length;
+    const sorted=[...iv].sort((a,b)=>a-b), n=sorted.length;
+    // numpy.median semantics: average the two middle values on an even-length
+    // array (sorted[floor(n/2)] alone -- the prior JS behavior -- diverges
+    // from Python's np.median whenever n is even).
+    const med=n%2===0?(sorted[n/2-1]+sorted[n/2])/2:sorted[(n-1)/2];
+    if(med>0){
+      const relDevs=iv.map(v=>Math.abs(v-med)/med);
+      reg=relDevs.reduce((a,d)=>a+Math.max(0,Math.min(1,1-d/0.15)),0)/relDevs.length;
+    }
   }
   return {
     kicks_per_bar:kicks.length/Math.max(nBars,1),
-    snare_backbeat_score:snares.length?back/snares.length:0,
+    snare_backbeat_score:totalW?back/totalW:0,
     hihat_regularity:reg,
     drum_syncopation_index:syncFromOnsets(kicks.concat(snares).map(d=>d.start),beatLen),
   };

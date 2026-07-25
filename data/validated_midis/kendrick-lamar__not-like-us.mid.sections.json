@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Not Like Us",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/kendrick-lamar__not-like-us__Intro__bWgMqALXglX.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 4.752,
+    "local_end_beat": 9,
+    "n_melody_notes": 12,
+    "tempo_bpm": 101
+  },
+  {
+    "name": "Not Like Us",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/kendrick-lamar__not-like-us__Verse__nLgaMWvGgYp.json",
+    "start_beat_global_s": 7.129,
+    "end_beat_global_s": 26.139,
+    "local_end_beat": 33,
+    "n_melody_notes": 32,
+    "tempo_bpm": 101
+  }
+]

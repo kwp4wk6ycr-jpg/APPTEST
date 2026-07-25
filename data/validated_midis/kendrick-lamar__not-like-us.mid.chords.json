@@ -1,0 +1,222 @@
+[
+  {
+    "section": "Not Like Us",
+    "beat": 1,
+    "roman": "VI",
+    "type": 5,
+    "root_degree": 6,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 0.0,
+    "end_s": 2.376
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 2.376,
+    "end_s": 3.564
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 7,
+    "roman": "v7 (borrowed:harmonicMinor)",
+    "type": 7,
+    "root_degree": 5,
+    "borrowed": "harmonicMinor",
+    "applied": 0,
+    "start_s": 3.564,
+    "end_s": 4.752
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 1,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 7.129,
+    "end_s": 7.723
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 2,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 7.723,
+    "end_s": 8.02
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 2.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 8.02,
+    "end_s": 10.099
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 6,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 10.099,
+    "end_s": 10.396
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 6.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 10.396,
+    "end_s": 12.475
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 10,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 12.475,
+    "end_s": 12.772
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 10.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 12.772,
+    "end_s": 14.851
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 14,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 14.851,
+    "end_s": 15.149
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 14.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 15.149,
+    "end_s": 17.228
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 18,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 17.228,
+    "end_s": 17.525
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 18.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 17.525,
+    "end_s": 19.604
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 22,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 19.604,
+    "end_s": 19.901
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 22.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 19.901,
+    "end_s": 21.98
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 26,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 21.98,
+    "end_s": 22.277
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 26.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 22.277,
+    "end_s": 24.356
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 30,
+    "roman": "iv",
+    "type": 5,
+    "root_degree": 4,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 24.356,
+    "end_s": 24.653
+  },
+  {
+    "section": "Not Like Us",
+    "beat": 30.5,
+    "roman": "i",
+    "type": 5,
+    "root_degree": 1,
+    "borrowed": "",
+    "applied": 0,
+    "start_s": 24.653,
+    "end_s": 26.139
+  }
+]

@@ -10,52 +10,77 @@ original music to those specs.
    transcribing audio, the corpus now comes from Hooktheory's **Theorytab**
    public JSON (crowd-authored melody+chord transcriptions, fetched and
    QC-validated — see README "The transcription problem: RESOLVED").
-   22 songs passed QC (`data/qc_report.md`) and calibrate `targets_v7.py`
-   (grown from an original 8 after a self-censoring QC-gate bug and a
-   melody-track-detection bug were found and fixed, then rescored under
-   `targets_v7.py` after an eagle-eye audit found and fixed several
-   `hitmetrics.py` scoring shortcuts — see README "Known issues",
-   `reports/targets_v6_diff.md`, and `reports/targets_v7_diff.md`).
-3. Source of truth for targets is `scripts/targets_v7.py` (22-song
-   Hooktheory-Theorytab corpus + literature/csv where the corpus doesn't
-   apply). `targets_v6.py`/`targets_v5.py` are previous generations —
-   superseded but not contaminated. `targets_v3.py` is still live (imported
-   by `compose_v4.py`, a pre-existing naming quirk). `targets_v2.py` and
+   30 songs pass QC (`data/qc_report.md`) and calibrate `targets_v10.py`
+   (grown from an original 8, then 22, then 30, after a self-censoring
+   QC-gate bug, a melody-track-detection bug, and a density/section-name
+   gate bias were each found and fixed — see README "Known issues",
+   `reports/targets_v6_diff.md`, `reports/targets_v7_diff.md`, and
+   `reports/qc_gate_audit.md`). A separate 1,144-song 1958–2022 Billboard
+   corpus also exists (`reports/corpus_expansion.md`), built from a local
+   26k-entry SheetSage dataset with no fetching required, with an 80/20
+   holdout split used for out-of-sample validation.
+3. Source of truth for targets is `scripts/targets_v10.py` (30-song
+   Hooktheory-Theorytab corpus, corrected for a tempo-map bug that had
+   inflated `syncopation_index` — see point 4 — + literature/csv where the
+   corpus doesn't apply). `targets_v9.py`/`targets_v8.py`/`targets_v7.py`/
+   `targets_v6.py`/`targets_v5.py` are previous generations — superseded
+   but not contaminated. `targets_v3.py` is still live (imported by
+   `compose_v4.py`, a pre-existing naming quirk). `targets_v2.py` and
    `targets_v4.py` have zero active code path and live in `archive/scripts/`.
-4. **The corpus is n=22.** That's the current frontier, not a blocker —
-   real observed ranges beat literature guesses, and n=22 now supports real
-   [p20,p80] percentiles, but don't over-trust exact edges (see
-   `reports/targets_v7_diff.md`'s confidence note, especially
-   `chromatic_chord_share`). Growing the corpus via the now-proven, de-biased
-   fetch→convert→QC pipeline is the highest-value next step.
+4. **Corpus size is no longer the blocker it was.** The validated corpus
+   grew 22→30 via a de-biased QC pass, and a 1,144-song historical corpus
+   with a proven fetch pipeline now exists (see point 2). The real open
+   issue is **band validity, not sample count**: a composite score of 1.000
+   (e.g. `track_v8.mid` against `targets_v8.py`) is a **circular
+   artifact**, not evidence of quality — it means the composition sits
+   inside every band built from the same process, not that it sounds like
+   a hit. Real Billboard hits scored against out-of-sample holdout bands
+   top out around 0.777 — the hand-built demo currently outscores all 163
+   real songs ever measured this way (see `reports/holdout_validation.md`).
+   The proposed replacement validity metric is **holdout coverage /
+   calibration error**, not composite score. Separately,
+   `chromatic_chord_share` is flagged as unfalsifiable by construction
+   (its CI spans [0,1] even at n=918) — a metric-design flaw, not something
+   more data fixes.
 5. **The app**: `Music Generation Lab.app` (repo root) is a double-clickable Mac app.
    Build/refresh it with `python3 scripts/build_app.py` (system python3 is
-   fine). It is GENERATED from targets_v7.py + hitmetrics.py + the chord
-   prior, so it cannot drift from the project; `scripts/verify_app_parity.py`
-   proves its JS engine matches hitmetrics.py. Nearly every knob (targets,
-   weights, prior, structure, melody params, drums) is editable in-app.
+   fine). It is GENERATED from the project's real target file + hitmetrics.py
+   + the chord prior, so it cannot drift from the project;
+   `scripts/verify_app_parity.py` proves its JS engine matches hitmetrics.py.
+   Nearly every knob (targets, weights, prior, structure, melody params,
+   drums) is editable in-app. There is no `.jsx` file anywhere in this
+   project — the app's source is `app/hit-lab.template.html`
+   (plain HTML/vanilla JS), generated to `app/hit-lab.html`.
 6. **v9: theory-first riff analysis is DONE too** — a music-theory-grounded
    replacement for the old chromatic-interval motif fingerprinting.
-   `python3 scripts/quirk_profile.py data/track_v8.mid` prints a ranked
+   `python3 scripts/quirk_profile.py data/track_v9.mid` prints a ranked
    quirk profile (melody-over-harmony deviations, NCT treatment, modal
    inflection, a typed rhythm battery, scale-degree schema mining, and —
    Python-CLI-only — per-note PPM expectancy/surprisal). The app's Theory
    analysis panel ports 3 of the 4 dimensions (not expectancy) to
    JavaScript; `scripts/verify_theory_parity.py` proves the two engines
-   agree (100/100 quirks on `data/track_v8.mid`). Read
-   `reports/theory_analysis_design.md` for the design, and README's
-   "Theory-first riff analysis (v9)" section for the architecture.
-7. Quick sanity check that everything runs. IMPORTANT: hitmetrics.py's bare
+   agree. Read `reports/theory_analysis_design.md` for the design, and
+   README's "Theory-first riff analysis (v9)" section for the architecture.
+   (This "v9" is the theory-analysis version; unrelated to `compose_v9.py`/
+   `targets_v9.py`, which are a separate composition/targets version line.)
+7. **Test coverage is DONE**: 300+ tests, first CI in repo history
+   (`.github/workflows/tests.yml`), including an executable Python/JS
+   parity check (not just a golden-file diff) — see
+   `reports/test_coverage.md`.
+8. Quick sanity check that everything runs. IMPORTANT: hitmetrics.py's bare
    CLI (no --targets) scores against its own old built-in preset, NOT any
    targets_vN.py file -- pass --targets explicitly or the numbers below won't
    match:
      pip install -r requirements.txt
-     python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # CURRENT canonical composition (voiced chords + melody dynamics, composite 1.000 vs targets_v8)
-     python scripts/hitmetrics.py data/track_v7.mid --targets targets_v7  # v8's predecessor (root-position chords, flat velocity), composite 1.000 vs targets_v7
+     python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # CURRENT canonical composition (real bass, humanized drums, repeating choruses, composite 0.960 vs targets_v10 — 0.960 is the correct/honest number, not a regression; see point 4)
+     python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v9's predecessor (voiced chords + melody dynamics), composite 1.000 vs targets_v8 (this 1.000 is the circular artifact described in point 4)
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition
      python scripts/hitmetrics.py data/track_v6.mid    # v6 composition, superseded (see reports/targets_v7_diff.md for why its score changed)
+     pytest tests/ -q   # 300+ tests, should be green
 
 Do not trust any pre-2026 corpus-derived values (the old 40-song
 auto-transcription run) — those are stale and contaminated. The current
-Hooktheory-Theorytab corpus was QC-validated including an ear-check; still
-treat it as a small, provisional sample, not a settled calibration.
+Hooktheory-Theorytab corpus was QC-validated, but the ear-check remains
+genuinely **unverified** (`data/qc_report.md` says so explicitly — a
+6-song listening queue is staged, not completed); still treat the corpus
+as a provisional sample, not a settled calibration.

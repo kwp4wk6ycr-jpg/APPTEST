@@ -121,6 +121,9 @@ class Timeline:
         return self.beat_to_seconds(end_beat)
 
 
+MIDI_RESOLUTION = 480  # ticks per quarter note (beat), matches sheetsage_to_midi.py
+
+
 def key_at_beat(keys, beat):
     """Return (tonic_str, scale_name) active at the given beat."""
     active = None
@@ -284,6 +287,23 @@ def convert(paths, out_path):
     cursor_seconds = 0.0
     SILENT_BAR_SECONDS_DEFAULT = 2.0  # fallback if a section has no meter/tempo info
 
+    # Tempo map (see TIMING CONTRACT note below): ticks are proportional to
+    # beats regardless of tempo, so a global tick counter can be advanced
+    # section-by-section (and across the inserted silent bars) in lockstep
+    # with cursor_seconds, while emitting one (tick, sec_per_tick) knot per
+    # tempo change -- exactly reproducing what tl.beat_to_seconds() computed
+    # for the note times above.
+    ticks_per_beat = MIDI_RESOLUTION
+    tempo_scales = []  # list of (tick, sec_per_tick)
+    cursor_ticks = 0.0
+
+    def _add_scale(tick, sec_per_tick):
+        tick = int(round(tick))
+        if tempo_scales and tempo_scales[-1][0] == tick:
+            tempo_scales[-1] = (tick, sec_per_tick)
+        else:
+            tempo_scales.append((tick, sec_per_tick))
+
     for path in paths:
         jd, name = load_hookpad_json(path)
 
@@ -300,6 +320,15 @@ def convert(paths, out_path):
         tl = Timeline(tempos)
         section_duration_s = tl.total_seconds(end_beat)
         section_start_s = cursor_seconds
+
+        # Emit one tempo-map knot per tempo change in this section (TIMING
+        # CONTRACT: this is what makes get_beats()/get_downbeats() agree with
+        # the note times placed via tl.beat_to_seconds() below, instead of
+        # the old code's single flat tempo for the whole file).
+        for seg in tl.tempos:
+            seg_tick = cursor_ticks + (seg["beat"] - 1) * ticks_per_beat
+            sec_per_tick = (60.0 / seg["bpm"]) / ticks_per_beat
+            _add_scale(seg_tick, sec_per_tick)
 
         # --- melody ---
         n_rendered = 0
@@ -355,12 +384,37 @@ def convert(paths, out_path):
 
         # advance cursor: section duration + one empty bar of silence
         numbeats = meters[0].get("numBeats", 4)
-        bpm = tempos[-1]["bpm"]
+        bpm = tl.tempos[-1]["bpm"]
         bar_seconds = numbeats * (60.0 / bpm)
         cursor_seconds = section_start_s + section_duration_s + bar_seconds
+        # ticks are proportional to beats at the section's final tempo (no
+        # new tempo knot needed for the silent bar -- it continues at bpm)
+        cursor_ticks += (end_beat - 1) * ticks_per_beat + numbeats * ticks_per_beat
 
     # --- build the MIDI file ---
-    pm = pretty_midi.PrettyMIDI(initial_tempo=paths and _first_tempo(paths[0]) or 120)
+    # TIMING CONTRACT (see scripts/sheetsage_to_midi.py's docstring for the
+    # full rationale): the tempo map written into the file must reproduce the
+    # same beat grid the note onsets were placed on. The original code wrote
+    # only the first section's tempo (`initial_tempo=_first_tempo(paths[0])`)
+    # for the whole file, so any tempo change -- within a section, or between
+    # sections -- silently desynced get_beats() from where notes actually
+    # were, corrupting grid-relative metrics such as syncopation_index for
+    # every song with a tempo change after bar 1. `tempo_scales` above was
+    # built to exactly match the (tick, sec_per_tick) knots implied by each
+    # section's Timeline, so install it directly via pretty_midi's private
+    # `_tick_scales` (its only multi-tempo-map hook) instead of the
+    # single-BPM constructor argument.
+    pm = pretty_midi.PrettyMIDI(resolution=MIDI_RESOLUTION)
+    if not tempo_scales:
+        tempo_scales = [(0, (60.0 / 120.0) / ticks_per_beat)]
+    if tempo_scales[0][0] != 0:
+        tempo_scales.insert(0, (0, tempo_scales[0][1]))
+    pm._tick_scales = tempo_scales
+    max_time = max([e for _, e, _ in melody_notes + chord_notes + bass_notes] + [0.0])
+    _, last_spt = tempo_scales[-1]
+    overshoot_ticks = int((max(0.0, max_time) / last_spt)) + 4 * MIDI_RESOLUTION
+    end_tick = max(int(cursor_ticks) + overshoot_ticks, tempo_scales[-1][0] + 1)
+    pm._update_tick_to_time(end_tick)
 
     melody_inst = pretty_midi.Instrument(program=53, name="melody")  # voice-ish lead
     for start_s, end_s, pitch in melody_notes:

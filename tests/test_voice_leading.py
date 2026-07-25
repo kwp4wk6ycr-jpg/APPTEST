@@ -1,45 +1,49 @@
 #!/usr/bin/env python3
-"""
-tests/test_voice_leading.py -- acceptance gate for scripts/voice_leading.py.
+"""Acceptance gate for scripts/voice_leading.py.
 
-Loads the canonical data/track_v7.mid, reconstructs its chord_events +
-melody notes, re-voices the chords via voice_leading.voice_progression(),
-writes a new MIDI with ONLY the chords track replaced, and proves via
-scripts/hitmetrics.py's own chord_metrics()/analyze() that harmony
-inference is byte-for-byte identical before and after -- the hard
-requirement from the task spec. Also reports a concrete before/after
-voice-leading quality comparison (mean voice movement per transition,
-common-tone retention rate) against the original root-position block-chord
-approach.
+Loads the canonical data/track_v7.mid, reconstructs its chord_events + melody
+notes, re-voices the chords via voice_progression(), and proves via
+hitmetrics.py's own chord_metrics()/analyze() that harmony inference is
+identical before and after -- voice_leading's hard requirement is that it may
+change VOICING but never IDENTITY.
 
-Run: python3 tests/test_voice_leading.py
+Phase 1 note: this file previously defined only `main()` under
+`if __name__ == "__main__"`, so `pytest tests/` collected ZERO tests from it
+and it silently never ran -- in CI or locally. pytest reports no error for a
+file with no test functions, so nothing flagged it. It is the acceptance gate
+for this module's core invariant, so that was a real hole.
+
+Converting it also surfaced a missing assertion: the before/after
+voice-leading QUALITY comparison (mean voice movement, common-tone retention)
+was computed and printed but never asserted, so a regression that made
+voicing worse while preserving identity would have passed. It is asserted now.
 """
 import os
 import sys
 from collections import OrderedDict
 
 import pretty_midi
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import hitmetrics
-from voice_leading import voice_progression
+import hitmetrics  # noqa: E402
+from voice_leading import voice_progression  # noqa: E402
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 SRC = os.path.join(DATA_DIR, "track_v7.mid")
-OUT = os.path.join(DATA_DIR, "track_v7_voiced_test.mid")
+
+HARMONY_KEYS = ["mean_chord_surprise", "n_unique_chords", "chromatic_chord_share"]
 
 
 def load_chord_events(pm):
-    """Reconstruct compose_v7.py's own chord_events shape from the
-    rendered "chords" track: group notes by (start, end); insertion order
-    within a group is root, 3rd, 5th (build()'s `for p in chord` loop),
-    which is exactly the order voice_leading.py expects for pitches[0] ==
-    root."""
+    """Reconstruct compose_v7.py's chord_events shape from the rendered
+    "chords" track: group notes by (start, end); insertion order within a
+    group is root, 3rd, 5th, which is what voice_leading expects for
+    pitches[0] == root."""
     chords = next(i for i in pm.instruments if i.name == "chords")
     groups = OrderedDict()
     for n in chords.notes:
-        key = (round(n.start, 6), round(n.end, 6))
-        groups.setdefault(key, []).append(n.pitch)
+        groups.setdefault((round(n.start, 6), round(n.end, 6)), []).append(n.pitch)
     return [[s, e, pitches] for (s, e), pitches in groups.items()]
 
 
@@ -49,34 +53,29 @@ def load_melody_notes(pm):
 
 
 def voicing_quality(chord_events):
-    """Diagnostic: mean |semitone movement| per voice per transition, and
-    the fraction of shared-pitch-class voices that stayed on the same
-    pitch (common-tone retention rate)."""
+    """(mean |semitone movement| per voice per transition, common-tone
+    retention rate). Lower movement and higher retention are better."""
     moves, retained, retainable = [], 0, 0
     for i in range(1, len(chord_events)):
         prev = sorted(chord_events[i - 1][2])
         curr = sorted(chord_events[i][2])
         n = min(len(prev), len(curr))
         moves.extend(abs(curr[k] - prev[k]) for k in range(n))
-        prev_pcs = set(p % 12 for p in prev)
-        curr_pcs = set(p % 12 for p in curr)
-        shared = prev_pcs & curr_pcs
+        shared = set(p % 12 for p in prev) & set(p % 12 for p in curr)
         for k in range(n):
             if curr[k] % 12 in shared and prev[k] % 12 in shared:
                 retainable += 1
                 if curr[k] == prev[k]:
                     retained += 1
-    mean_move = sum(moves) / len(moves) if moves else 0.0
-    retention = retained / retainable if retainable else 0.0
-    return mean_move, retention
+    return (sum(moves) / len(moves) if moves else 0.0,
+            retained / retainable if retainable else 0.0)
 
 
 def build_voiced_midi(pm, new_chord_events):
-    """Copy the original PrettyMIDI, replacing only the "chords"
-    instrument's notes with the re-voiced ones. Tempo/melody/drums
+    """Copy the source, replacing only the "chords" notes. Tempo/melody/drums
     untouched."""
-    out = pretty_midi.PrettyMIDI(initial_tempo=float(pm.get_tempo_changes()[1][0])
-                                  if len(pm.get_tempo_changes()[1]) else 120.0)
+    tempi = pm.get_tempo_changes()[1]
+    out = pretty_midi.PrettyMIDI(initial_tempo=float(tempi[0]) if len(tempi) else 120.0)
     for inst in pm.instruments:
         if inst.name != "chords":
             out.instruments.append(inst)
@@ -88,62 +87,76 @@ def build_voiced_midi(pm, new_chord_events):
     return out
 
 
-def main():
+pytestmark = pytest.mark.skipif(not os.path.exists(SRC),
+                                reason="data/track_v7.mid missing")
+
+
+@pytest.fixture(scope="module")
+def revoiced(tmp_path_factory):
+    """Re-voice track_v7's chords once; every test below reads this.
+
+    Writes to a tmp dir, not into data/. The original wrote
+    data/track_v7_voiced_test.mid as a side effect of running the suite,
+    which is why that file existed in the repo at all."""
     pm = pretty_midi.PrettyMIDI(SRC)
     chord_events = load_chord_events(pm)
-    melody_notes = load_melody_notes(pm)
-
-    voiced_events = voice_progression(chord_events, melody_notes)
-
-    assert len(voiced_events) == len(chord_events)
-    for (s0, e0, _), (s1, e1, _) in zip(chord_events, voiced_events):
-        assert abs(s0 - s1) < 1e-6 and abs(e0 - e1) < 1e-6, "timing must be untouched"
-
-    out_pm = build_voiced_midi(pm, voiced_events)
-    out_pm.write(OUT)
-
-    # --- identity-preservation proof: re-score with hitmetrics.py itself ---
-    res_before = hitmetrics.analyze(SRC)
-    res_after = hitmetrics.analyze(OUT)
-
-    keys = ["mean_chord_surprise", "n_unique_chords", "chromatic_chord_share"]
-    print("=== Identity-preservation check (hitmetrics.chord_metrics via analyze()) ===")
-    all_ok = True
-    for k in keys:
-        b, a = res_before["metrics"][k], res_after["metrics"][k]
-        ok = (b == a) if isinstance(b, int) else abs(b - a) < 1e-9
-        all_ok &= ok
-        print(f"  {k:26} before={b}  after={a}  {'OK' if ok else 'MISMATCH'}")
-    rn_ok = res_before["chord_sequence"] == res_after["chord_sequence"]
-    all_ok &= rn_ok
-    print(f"  {'roman_numeral_sequence':26} {'identical' if rn_ok else 'DIFFERS'}")
-    if not rn_ok:
-        for i, (b, a) in enumerate(zip(res_before["chord_sequence"], res_after["chord_sequence"])):
-            if b != a:
-                print(f"    bar {i}: before={b} after={a}")
-
-    # full metrics dict should also be untouched (chord voicing shouldn't
-    # move anything melody/rhythm/structure-related)
-    full_ok = res_before["metrics"] == res_after["metrics"]
-    print(f"  {'full metrics dict':26} {'identical' if full_ok else 'DIFFERS'}")
-    all_ok &= full_ok
-
-    print()
-    print("=== Voice-leading quality: before (root-position block chords) vs after ===")
-    mv_before, ret_before = voicing_quality(chord_events)
-    mv_after, ret_after = voicing_quality(voiced_events)
-    print(f"  mean |semitone movement| / voice / transition: "
-          f"before={mv_before:.2f}  after={mv_after:.2f}")
-    print(f"  common-tone retention rate:                     "
-          f"before={ret_before:.2%}  after={ret_after:.2%}")
-
-    print()
-    if all_ok:
-        print("PASS: harmony identity fully preserved.")
-    else:
-        print("FAIL: harmony identity changed -- see mismatches above.")
-        sys.exit(1)
+    voiced_events = voice_progression(chord_events, load_melody_notes(pm))
+    out_path = str(tmp_path_factory.mktemp("vl") / "track_v7_voiced.mid")
+    build_voiced_midi(pm, voiced_events).write(out_path)
+    return {
+        "chord_events": chord_events,
+        "voiced_events": voiced_events,
+        "before": hitmetrics.analyze(SRC),
+        "after": hitmetrics.analyze(out_path),
+    }
 
 
-if __name__ == "__main__":
-    main()
+def test_chord_count_unchanged(revoiced):
+    assert len(revoiced["voiced_events"]) == len(revoiced["chord_events"])
+
+
+def test_chord_timing_untouched(revoiced):
+    """Voicing may move pitches; it must never move time."""
+    for (s0, e0, _), (s1, e1, _) in zip(revoiced["chord_events"], revoiced["voiced_events"]):
+        assert abs(s0 - s1) < 1e-6, f"chord start moved {s0} -> {s1}"
+        assert abs(e0 - e1) < 1e-6, f"chord end moved {e0} -> {e1}"
+
+
+@pytest.mark.parametrize("key", HARMONY_KEYS)
+def test_harmony_metrics_identical(revoiced, key):
+    """The hard requirement: re-voicing must not change what the scorer
+    thinks the harmony IS."""
+    b = revoiced["before"]["metrics"][key]
+    a = revoiced["after"]["metrics"][key]
+    ok = (b == a) if isinstance(b, int) else abs(b - a) < 1e-9
+    assert ok, f"{key} changed under re-voicing: {b} -> {a}"
+
+
+def test_roman_numeral_sequence_identical(revoiced):
+    b = revoiced["before"]["chord_sequence"]
+    a = revoiced["after"]["chord_sequence"]
+    diffs = [(i, x, y) for i, (x, y) in enumerate(zip(b, a)) if x != y]
+    assert not diffs, f"roman numerals changed at bars: {diffs[:8]}"
+
+
+def test_full_metrics_dict_identical(revoiced):
+    """Chord voicing must not move anything melody/rhythm/structure-related
+    either -- a change here means voicing leaked into another metric family."""
+    b, a = revoiced["before"]["metrics"], revoiced["after"]["metrics"]
+    diffs = {k: (b[k], a[k]) for k in b if k in a and b[k] != a[k]}
+    assert not diffs, f"non-harmony metrics moved under re-voicing: {diffs}"
+
+
+def test_revoicing_actually_improves_voice_leading(revoiced):
+    """This is the assertion the original file computed and only PRINTED.
+
+    Identity preservation alone is satisfiable by doing nothing at all, so
+    without this the gate could pass on a no-op. voice_leading exists to
+    reduce voice movement and retain common tones versus root-position block
+    chords; hold it to that."""
+    mv_before, ret_before = voicing_quality(revoiced["chord_events"])
+    mv_after, ret_after = voicing_quality(revoiced["voiced_events"])
+    assert mv_after < mv_before, (
+        f"mean voice movement did not improve: {mv_before:.2f} -> {mv_after:.2f}")
+    assert ret_after >= ret_before, (
+        f"common-tone retention regressed: {ret_before:.2%} -> {ret_after:.2%}")

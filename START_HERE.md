@@ -27,6 +27,11 @@ original music to those specs.
    but not contaminated. `targets_v3.py` is still live (imported by
    `compose_v4.py`, a pre-existing naming quirk). `targets_v2.py` and
    `targets_v4.py` have zero active code path and live in `archive/scripts/`.
+   `compose_v4.py`/`compose_v5.py`/`compose_v6.py`/`compose_v7.py` (and
+   their `track_v4.mid`/`track_v5.mid`/`track_v6.mid` outputs) are also
+   frozen historical artifacts, moved to `archive/scripts/`/`archive/data/`
+   — see `archive/README.md`. `compose_v4.py` still imports `targets_v3.py`
+   from its new archived location, so `targets_v3.py` stays live regardless.
 4. **Corpus size is no longer the blocker it was.** The validated corpus
    grew 22→30 via a de-biased QC pass, and a 1,144-song historical corpus
    with a proven fetch pipeline now exists (see point 2). The real open
@@ -75,7 +80,7 @@ original music to those specs.
      python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10  # CURRENT canonical composition (real bass, humanized drums, repeating choruses, composite 0.960 vs targets_v10 — 0.960 is the correct/honest number, not a regression; see point 4)
      python scripts/hitmetrics.py data/track_v8.mid --targets targets_v8  # v9's predecessor (voiced chords + melody dynamics), composite 1.000 vs targets_v8 (this 1.000 is the circular artifact described in point 4)
      python scripts/hitmetrics.py data/track_v3.mid    # v4 canonical composition
-     python scripts/hitmetrics.py data/track_v6.mid    # v6 composition, superseded (see reports/targets_v7_diff.md for why its score changed)
+     python scripts/hitmetrics.py archive/data/track_v6.mid    # v6 composition, superseded + archived (see reports/targets_v7_diff.md for why its score changed)
      pytest tests/ -q   # 300+ tests, should be green
 
 Do not trust any pre-2026 corpus-derived values (the old 40-song

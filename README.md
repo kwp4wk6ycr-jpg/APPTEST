@@ -172,14 +172,16 @@ See "Where the vision goes next" below.
   [p20,p80] — this is what `targets_v6.py`/`targets_v7.py` used directly
   (n=22 is large enough for the default statistic; `targets_v5.py` at n=8
   used [min,max] instead, see that file's header).
-- **compose_v4.py** — parametric composer, scored against `targets_v3.py`
+- **compose_v4.py** (moved to `archive/scripts/compose_v4.py` — frozen
+  historical artifact, see `archive/README.md`) — parametric composer, scored against `targets_v3.py`
   (see that file's entry below for why v3, not v4). Builds an arrangement
   to spec (cold-open hook, verse/pre/chorus/bridge, I–V–vi–IV chorus,
   surprise verse chord, medium syncopation), scores it, prints per-metric
   pass/fail. Canonical v4 output is `data/track_v3.mid`. Left as-is (not
   repointed at v5/v6/v7) so its documented v4 behavior stays reproducible —
   see `compose_v5.py`.
-- **compose_v5.py** — melody-retuned fork of `compose_v4.py`, scored against
+- **compose_v5.py** (moved to `archive/scripts/compose_v5.py` — frozen
+  historical artifact, see `archive/README.md`) — melody-retuned fork of `compose_v4.py`, scored against
   `targets_v5.py`'s corpus-calibrated ranges. Same section/chord structure;
   the melody phrases (pitch range, contour shape) were adjusted to fit v5's
   narrower/shifted corpus bands — see the file's header comment for exactly
@@ -187,14 +189,16 @@ See "Where the vision goes next" below.
   report: `data/track_v5_score.txt`). Under `targets_v6.py` its composite
   drops to 0.956, 3 near-misses — see `reports/targets_v6_diff.md`. Superseded
   by `compose_v6.py`.
-- **compose_v6.py** — melody-retuned fork of `compose_v5.py`, scored against
+- **compose_v6.py** (moved to `archive/scripts/compose_v6.py` — frozen
+  historical artifact, see `archive/README.md`) — melody-retuned fork of `compose_v5.py`, scored against
   `targets_v6.py` and `hitmetrics.py`'s now-empirical default `CHORD_PRIOR`.
   Closes all 3 of `compose_v5.py`'s v6 near-misses via composition changes
   only (never a target change, per guardrail #2) — see the file's header for
   exactly what changed and why. Under `targets_v7.py` its composite drops to
   0.947, 2 near-misses (see `scripts/compose_v7.py`'s header) — superseded
   by `compose_v7.py`.
-- **compose_v7.py** — melody-retuned fork of `compose_v6.py`, scored against
+- **compose_v7.py** (moved to `archive/scripts/compose_v7.py` — frozen
+  historical artifact, see `archive/README.md`) — melody-retuned fork of `compose_v6.py`, scored against
   `targets_v7.py`, built after an eagle-eye audit found and fixed several
   scoring shortcuts in `hitmetrics.py` (ground-truth chord timing instead of
   one-guess-per-bar, 7th-chord templates, distinct-leap-size counting, a
@@ -360,19 +364,22 @@ See "Where the vision goes next" below.
   scoring logic, see `reports/targets_v7_diff.md`) plus 4 literature/
   convention drum metrics (see "Known issues"). Composite 1.000 — see
   `data/track_v7_score.txt` for the full per-metric report.
-- **track_v6.mid** — previous canonical composition (from
+- **track_v6.mid** (moved to `archive/data/track_v6.mid` — frozen
+  historical artifact, see `archive/README.md`) — previous canonical composition (from
   `scripts/compose_v6.py`). Composite 1.000 against `targets_v6.py`, but
   0.947 against `targets_v7.py` (2 near-misses caused by the v7 scorer
   fixes, closed in `compose_v7.py` — see `reports/targets_v7_diff.md`).
 - **track_v3.mid** — canonical v4 composition, passes all `targets_v4.py`
   literature targets (composite 0.94; see `reports/targets_v5_diff.md` for
   how it scores under v5 instead — 0.914, two new failures).
-- **track_v5.mid** — canonical v5 composition (from `scripts/compose_v5.py`),
+- **track_v5.mid** (moved to `archive/data/track_v5.mid` — frozen
+  historical artifact, see `archive/README.md`) — canonical v5 composition (from `scripts/compose_v5.py`),
   scored against `targets_v5.py`'s corpus-calibrated targets. Composite
   0.998 — see `data/track_v5_score.txt` for the full per-metric report, and
   `reports/targets_v6_diff.md` for how it scores under `targets_v6.py`
   instead — 0.956, three near-misses.
-- **track_v4.mid** — variant with corpus-tuned syncopation (now out-of-spec
+- **track_v4.mid** (moved to `archive/data/track_v4.mid` — frozen
+  historical artifact, see `archive/README.md`) — variant with corpus-tuned syncopation (now out-of-spec
   under purged targets; kept for comparison).
 - **test_song.mid** — synthetic validation track for the scorer.
 - **full40_clean.json** — output of the rejected `archive/scripts/extract_pipeline.py`

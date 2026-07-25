@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+# ============================================================
+# ARCHIVED / FROZEN HISTORICAL ARTIFACT -- DO NOT EDIT, DO NOT AUDIT AS LIVE CODE
+# Moved from scripts/ on 2026-07-25. Nothing in this project imports this
+# file. Its scores are circular (hand-tuned against its own target file
+# in an iterative score -> edit -> rescore loop) and must not be cited as
+# validation. See archive/README.md for full context.
+# ============================================================
 """
 compose_v4.py — Step 3: compose an original track to the v2 empirical spec,
 then score it (hitmetrics core + 3 corpus-derived metrics: offbeat_fraction,

@@ -46,7 +46,10 @@ jobs:
           # heavy transcription/corpus-build extras in requirements.txt
           # (librosa, datasets, pyarrow, huggingface_hub) are not exercised
           # by tests and would dominate CI time.
-          pip install pretty_midi mido numpy pytest
+          # PINNED. These were unpinned, so a breaking release of any of them
+          # could change CI behaviour with no commit to point at -- the same
+          # class of silent drift the rest of this workflow exists to catch.
+          pip install 'pretty_midi==0.2.10' 'mido==1.3.2' 'numpy<2' 'pytest==8.3.4'
 
       - name: Confirm a JS runtime is present
         run: |
@@ -62,6 +65,18 @@ jobs:
       # too so their full human-readable diff output lands in the CI log.
       - name: targets.py is not stale (regeneration must be a no-op)
         run: python scripts/derive_targets.py --check
+
+      # app/hit-lab.html is generated from app/hit-lab.template.html plus
+      # constants read out of targets.py and hitmetrics.py, and BOTH files are
+      # committed. Nothing previously checked they agreed: you could hand-edit
+      # the 13k-line generated file, or change a Python constant without
+      # rebuilding, and no test would notice (jsengine.py always reads the
+      # TEMPLATE, never the built file). This closes that gap.
+      - name: Generated app is not stale (rebuild must be a no-op)
+        run: |
+          python scripts/build_app.py --no-install
+          git diff --exit-code -- app/hit-lab.html \
+            || (echo "app/hit-lab.html is stale or hand-edited. Run: python scripts/build_app.py" && exit 1)
 
       - name: App scorer parity (JS engine vs hitmetrics.py)
         run: |

@@ -165,14 +165,32 @@ loosened back to structural claims for this reason.
 
 ## Known non-green
 
-Final full-suite run: **272 passed, 1 failed, 1 skipped, 1 xfailed.**
+> **Superseded 2026-07-25 (ROADMAP Phase 0 + 1).** This section described
+> **272 passed, 1 failed, 1 skipped, 1 xfailed** at the time of writing. All
+> three of those are resolved and the numbers have moved substantially:
+>
+> - **Current: 375 passed, 1 skipped, 0 xfailed, 0 failed.**
+> - The `test_compose_v9.py::test_bass_lands_on_chord_roots_on_downbeats`
+>   failure below was in-flight churn and has since landed green.
+> - The `hihat_regularity` Python/JS xfail described earlier in this report
+>   is **fixed** — `hitmetrics.py` uses `np.median`, matching the JS port —
+>   and the marker is gone. Do not go looking for it.
+> - Phase 0 added `tests/test_section_slicing.py` (15 tests, tempo-bug
+>   detectors), Phase 1.1 added `tests/test_targets_generated.py` (33 tests,
+>   generated-file guards), and Phase 1.2 revived
+>   `tests/test_voice_leading.py`, which had been collecting **zero** tests.
+>
+> The historical text below is kept for the reasoning, not the numbers.
 
-The single failure is `tests/test_compose_v9.py::test_bass_lands_on_chord_roots_on_downbeats`
-(169/206 downbeats vs a >0.95 threshold). That file belongs to the
+Final full-suite run **at the time of this report**: 272 passed, 1 failed,
+1 skipped, 1 xfailed.
+
+The single failure was `tests/test_compose_v9.py::test_bass_lands_on_chord_roots_on_downbeats`
+(169/206 downbeats vs a >0.95 threshold). That file belonged to the
 composition/audio agent whose bass-track work was still landing as this pass
 finished — in-flight churn, not a finding from this work, and the file was left
 untouched.
 
-All 116 tests from this pass are green (1 skipped: the drumless degenerate
-fixture in the drum-parity parametrization; 1 xfailed: the open
-`hihat_regularity` port bug above).
+All 116 tests from that pass were green (1 skipped: the drumless degenerate
+fixture in the drum-parity parametrization; 1 xfailed: the then-open
+`hihat_regularity` port bug).

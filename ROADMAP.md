@@ -207,6 +207,39 @@ README/START_HERE/`holdout_validation.md` restated against re-measured numbers.
 
 **Do this before writing new code, or you restructure twice.** Size: M
 
+> ## Status 2026-07-25: 1.1, 1.2, 1.4 DONE. **1.3 deliberately deferred.**
+> Suite **375 passed, 1 skipped** (was 319). Pipeline verified end to end:
+> derive → compose → score → theory profile → app build.
+>
+> | Item | Result |
+> |---|---|
+> | 1.1 one targets file | Ten `targets_v*.py` → generated `targets.py` + hand-written `derive_targets.py`. Values byte-identical to v10 before deletion. CI asserts regeneration is a no-op. Retired the built-in-preset footgun and repointed the app at the canonical set, resolving the Phase 0.4 deviation. |
+> | 1.2 one composer path | `tests/test_voice_leading.py` revived (0 → 8 tests) with a previously-unasserted quality gate. `archive/`, `full40_clean.json`, orphan score txts deleted. |
+> | 1.3 package layout | **NOT DONE — see below.** |
+> | 1.4 documentation | `README.md` rewritten, `DECISIONS.md` created, superseded handoff docs deleted. |
+>
+> ### Why 1.3 was deferred rather than attempted
+>
+> Measured scope: **45 files carry `sys.path.insert`, 60 carry hardcoded path
+> constants.** The problem is not the count, it is that several of those paths
+> are used to READ SOURCE FILES rather than to import: `build_app.py`
+> ast-parses `scripts/hitmetrics.py` for WEIGHTS and the chord-template
+> constants, `tests/jsengine.py` slices JS functions by name out of
+> `app/hit-lab.template.html`, and both parity scripts resolve fixtures by
+> path. Get one of those wrong and the failure is **silent** — an empty
+> extraction, a stale parse, a check that passes vacuously.
+>
+> This repo's entire bug history is silent failures that survived because
+> nothing loud broke. A 45-file path restructure is the single easiest way to
+> add another one, and it carries no conceptual value — it is tidiness.
+>
+> **It is also less blocking than this document originally claimed.** The
+> "restructure twice" argument assumed Phase 3 must live inside a moved tree.
+> It does not: a new `hitlab/compose/` package can be created alongside
+> `scripts/` and the rest migrated incrementally, one module per PR, each with
+> the suite as the gate. Recommend doing exactly that, and treating 1.3 as
+> ongoing hygiene rather than a milestone that blocks the composer.
+
 ### 1.1 One targets file
 
 Ten targets modules exist. The real import graph (verified, comments excluded) is

@@ -2535,7 +2535,7 @@ document.addEventListener("scroll",()=>{helpTip.style.display="none";},true);
 
 $("provenance").textContent=PROJECT.provenance_line;
 $("buildInfo").innerHTML="Built from <b>"+PROJECT.built_from.join("</b>, <b>")+
-  "</b> on "+PROJECT.built_at+". Rebuild with <span class='mono'>python scripts/build_app.py</span> after "+
+  "</b> · build "+PROJECT.built_digest+". Rebuild with <span class='mono'>python scripts/build_app.py</span> after "+
   "changing any of those files — this page never diverges from the project because it is generated from it.";
 
 document.querySelectorAll("button.tab").forEach(b=>b.addEventListener("click",()=>{
@@ -3212,7 +3212,7 @@ $("dlJson").onclick=()=>{
   // with the real hitmetrics.py to confirm the JS engine hasn't drifted.
   download("hit-lab-analysis.json",JSON.stringify({
     generated_by:"Music Generation Lab (app) — engine ported from scripts/hitmetrics.py",
-    project_build:{built_at:PROJECT.built_at,built_from:PROJECT.built_from},
+    project_build:{built_digest:PROJECT.built_digest,built_from:PROJECT.built_from},
     target_set:CFG.targetSet,
     tempo:cand.tempo,root:cand.root,duration:cand.duration,nBars:cand.nBars,
     melody:cand.melody.map(n=>[n.pitch,+n.start.toFixed(6),+n.dur.toFixed(6),n.vel||92,n.section||""]),

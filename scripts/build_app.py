@@ -27,8 +27,8 @@ a normal shell, which *does* have Desktop permission, so it can do the copy.
 
 import argparse
 import ast
-import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -349,7 +349,15 @@ def main():
     )
 
     payload = {
-        "built_at": datetime.date.today().isoformat(),
+        # A CONTENT DIGEST, not a timestamp. This was date.today(), which made
+        # the generated app/hit-lab.html change every single day regardless of
+        # whether any input had -- so a "rebuild is a no-op" CI guard would
+        # have gone red the day after it was committed, and more importantly
+        # a genuinely stale app was indistinguishable from a freshly rebuilt
+        # one. A digest answers the question actually being asked ("does this
+        # app match the project?") instead of "when did someone run a script?".
+        # Filled in below, once the rest of the payload exists.
+        "built_digest": None,
         "built_from": TARGET_FILES + ["hitmetrics.py", "chord_prior_2020s.json"],
         "default_target_set": DEFAULT_SET,
         "target_sets": target_sets,
@@ -374,8 +382,15 @@ def main():
         "rhythm_norms": rhythm_norms,
     }
 
+    # Digest every injected input (and the template itself), so the stamp
+    # changes if and only if something that affects the app actually changed.
     with open(TEMPLATE) as fh:
-        html = fh.read()
+        template_src = fh.read()
+    digest_src = json.dumps({k: v for k, v in payload.items() if k != "built_digest"},
+                            sort_keys=True) + template_src
+    payload["built_digest"] = hashlib.sha256(digest_src.encode()).hexdigest()[:12]
+
+    html = template_src
     if "/*__PROJECT_DATA__*/" not in html:
         raise SystemExit("Template is missing the /*__PROJECT_DATA__*/ marker")
     html = html.replace("/*__PROJECT_DATA__*/", json.dumps(payload, indent=1))

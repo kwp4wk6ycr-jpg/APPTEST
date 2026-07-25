@@ -48,7 +48,36 @@ reports/: all 4 outstanding reports landed
 git: still nothing staged or committed
 ```
 
-## OPEN ITEMS FOR THE HUMAN — read before committing
+## STATUS 2026-07-25 (final): COMMITTED on branch `audit-remediation-2026-07`
+Two commits: `1288995` (converter fixes, QC de-bias, tests+CI) and `b759ada`
+(duration/chromaticism metrics, evidence tiers). Suite **319 passed, 1 skipped,
+0 xfailed**. Nothing pushed.
+
+**The headline result:** regenerating the holdout with the fixed converter took
+`syncopation_index` from **4% inside its band to 55%** — the apparent "era
+difference" was a converter bug. `targets_v10` reaches **17 pts calibration
+error / 65% mean coverage** vs a band targeting 60% (v9: 19 pts / 55%). Note the
+error direction FLIPPED: bands are now marginally *wide*, not 2-3x too narrow.
+
+Items 1-7 below are now RESOLVED (see per-problem table). Still open: **8 (ear
+check — needs a human to listen)**, **9 (done)**, plus the new items at the
+bottom of this section.
+
+### Still open after all remediation
+- **Ear-check.** Nobody has listened to anything. `qc_report.md` says
+  `UNVERIFIED BY EAR`; a 6-song queue is staged. Start with `Golden` (47%
+  off-grid note durations).
+- **The holdout is 147 songs, not the 141 originally quoted.** The old id
+  snapshot was overwritten and is not reproducible; the two sets are not in a
+  subset relationship. Current set uses the documented deterministic frame.
+  Any pre-2026-07-25 number quoted against "141 songs" is not comparable.
+- **Cosmetic:** `corpus_stats.py` mislabels a constant-valued metric as
+  "all-zero/absent" (`pct_articulate_notes` is a uniform 1.0 on the holdout).
+- **Two worktrees still present**, both with zero unique commits vs main. The
+  superseded rounding fix is preserved at `.claude/superseded-rounding-fix.patch`
+  so removal is lossless. Removal not done — never green-lit.
+
+## OPEN ITEMS (historical — see "Still open" above for what actually remains)
 Ordered by consequence. These are the things the agents deliberately did NOT do
 because they fell outside file ownership or required a judgement call.
 

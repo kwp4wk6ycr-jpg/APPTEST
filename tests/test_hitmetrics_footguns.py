@@ -82,6 +82,7 @@ def test_named_melody_zero_notes_still_returned_and_melody_metrics_survives():
         "pitch_range_semitones": 0,
         "mean_abs_interval": 0,
         "leap_anomaly_count": 0,
+        "pct_articulate_notes": 0.0,
         "arch_score": 0.0,
     }
 

@@ -674,6 +674,7 @@ function slope(ys){
 
 const ARCH_SLOPE_EPS = 0.15;   // hitmetrics.melody_metrics
 const MONO_CLUSTER_S = 0.03;   // hitmetrics.MONO_ONSET_CLUSTER_S
+const ARTICULATE_DURATION_FLOOR_S = 0.06;   // hitmetrics.ARTICULATE_DURATION_FLOOR_S (60ms click-audibility floor)
 
 function monoReduce(notes){
   const s=[...notes].sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
@@ -699,6 +700,9 @@ function melodyMetrics(notes){
     mean_abs_interval:abs.length?abs.reduce((a,b)=>a+b,0)/abs.length:0,
     // v7: DISTINCT leap sizes, not raw occurrences ("the one anomaly")
     leap_anomaly_count:new Set(abs.filter(v=>v>=5).map(v=>Math.round(v))).size,
+    // hitmetrics.melody_metrics: pct of mono notes whose sounding duration clears
+    // the click-audibility floor (ARTICULATE_DURATION_FLOOR_S).
+    pct_articulate_notes:mono.length?mono.filter(n=>(n.end-n.start)>=ARTICULATE_DURATION_FLOOR_S).length/mono.length:0,
   };
   // v7 arch: regression slope over every note in each half of a phrase
   const bounds=[];

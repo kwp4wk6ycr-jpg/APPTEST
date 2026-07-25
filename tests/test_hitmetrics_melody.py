@@ -186,6 +186,59 @@ def test_arch_score_two_phrases_arch_then_valley():
 
 
 # ---------------------------------------------------------------------------
+# 6b. pct_articulate_notes -- duration-audibility metric (fixes the
+# monophonic-reduction-by-onset-only blindness to note duration: a note can
+# survive dedup and still be an inaudible sub-floor click).
+# ---------------------------------------------------------------------------
+
+def test_pct_articulate_notes_all_normal_duration_scores_high():
+    # Every note is 0.4s long, far above ARTICULATE_DURATION_FLOOR_S (0.06s)
+    # -> all notes are articulate -> pct == 1.0 exactly.
+    pm = make_pm()
+    notes = [(60 + i, i * 0.5, 0.4, 100) for i in range(6)]
+    inst = add_track(pm, "melody", notes)
+    m, _ = hitmetrics.melody_metrics(inst)
+    assert m["pct_articulate_notes"] == pytest.approx(1.0)
+
+
+def test_pct_articulate_notes_all_clicks_scores_low():
+    # Every note is a 0.02s click, well below the 0.06s floor -> none are
+    # articulate -> pct == 0.0 exactly.
+    pm = make_pm()
+    notes = [(60 + i, i * 0.5, 0.02, 100) for i in range(6)]
+    inst = add_track(pm, "melody", notes)
+    m, _ = hitmetrics.melody_metrics(inst)
+    assert m["pct_articulate_notes"] == pytest.approx(0.0)
+
+
+def test_pct_articulate_notes_mixed_exact_fraction():
+    # 6 notes total: 4 sustained (0.3s, clears the floor) + 2 clicks
+    # (0.02s, below the floor) -> 4/6 exactly.
+    pm = make_pm()
+    durs = [0.3, 0.3, 0.02, 0.3, 0.02, 0.3]
+    notes = [(60 + i, i * 0.5, d, 100) for i, d in enumerate(durs)]
+    inst = add_track(pm, "melody", notes)
+    m, _ = hitmetrics.melody_metrics(inst)
+    assert m["pct_articulate_notes"] == pytest.approx(4 / 6)
+
+
+def test_pct_articulate_notes_boundary_is_inclusive():
+    # A note whose duration is EXACTLY the floor (0.06s) counts as
+    # articulate (melody_metrics uses >=, not >).
+    pm = make_pm()
+    inst = add_track(pm, "melody", [(60, 0.0, hitmetrics.ARTICULATE_DURATION_FLOOR_S, 100)])
+    m, _ = hitmetrics.melody_metrics(inst)
+    assert m["pct_articulate_notes"] == pytest.approx(1.0)
+
+
+def test_pct_articulate_notes_empty_is_zero_not_nan():
+    inst = pretty_midi.Instrument(0, name="melody")
+    m, mono = hitmetrics.melody_metrics(inst)
+    assert mono == []
+    assert m["pct_articulate_notes"] == 0.0
+
+
+# ---------------------------------------------------------------------------
 # 7. n_melody_notes + monophonic reduction
 # ---------------------------------------------------------------------------
 
@@ -431,3 +484,60 @@ def test_syncopation_index_offbeat_weak_position_is_nonzero():
     m, mono = hitmetrics.melody_metrics(inst)
     si = hitmetrics.syncopation_index(pm, mono)
     assert si == pytest.approx(0.6)
+
+
+# ---------------------------------------------------------------------------
+# pct_articulate_notes -- the duration-audibility metric
+#
+# melody_metrics()'s monophonic reduction (MONO_ONSET_CLUSTER_S) only ever
+# looks at note ONSETS, discarding duration entirely -- this is the
+# confirmed structural blind spot (fixing 67/392 sub-50ms click notes in a
+# prior v8 export moved the composite score by exactly 0.0). These tests
+# pin the new metric directly against that failure mode: a melody built
+# entirely of comfortably-long notes must score at (or near) 1.0, and one
+# built entirely of sub-50ms clicks must score at (or near) 0.0, using the
+# documented ARTICULATE_DURATION_FLOOR_S = 0.06s floor.
+# ---------------------------------------------------------------------------
+
+def test_pct_articulate_notes_all_normal_duration_scores_high():
+    pm = make_pm(tempo=120.0)
+    # step=0.25s, dur defaults to step*0.9=0.225s -- comfortably above the
+    # 0.06s floor, so every note should be counted as articulate.
+    notes = seq_notes([60, 62, 64, 65, 67, 65, 64, 62], step=0.25)
+    inst = add_track(pm, "melody", notes)
+    m, mono = hitmetrics.melody_metrics(inst)
+    assert m["n_melody_notes"] == 8
+    assert m["pct_articulate_notes"] == pytest.approx(1.0)
+
+
+def test_pct_articulate_notes_all_clicks_scores_low():
+    pm = make_pm(tempo=120.0)
+    # Every note truncated to 20ms, well under the 60ms audibility floor --
+    # these are inaudible "clicks", the exact defect class the metric exists
+    # to catch. Onsets are still spaced 0.25s apart so they don't trip the
+    # separate onset-cluster monophonic reduction.
+    notes = seq_notes([60, 62, 64, 65, 67, 65, 64, 62], step=0.25, dur=0.02)
+    inst = add_track(pm, "melody", notes)
+    m, mono = hitmetrics.melody_metrics(inst)
+    assert m["n_melody_notes"] == 8
+    assert m["pct_articulate_notes"] == pytest.approx(0.0)
+
+
+def test_pct_articulate_notes_mixed_duration_is_the_exact_fraction():
+    pm = make_pm(tempo=120.0)
+    # 4 notes at 0.02s (click, inaudible) + 4 notes at 0.2s (articulate) ->
+    # exactly half the melody should clear the floor.
+    click_notes = seq_notes([60, 62, 64, 65], step=0.25, dur=0.02, start=0.0)
+    normal_notes = seq_notes([67, 65, 64, 62], step=0.25, dur=0.2, start=1.0)
+    inst = add_track(pm, "melody", click_notes + normal_notes)
+    m, mono = hitmetrics.melody_metrics(inst)
+    assert m["n_melody_notes"] == 8
+    assert m["pct_articulate_notes"] == pytest.approx(0.5)
+
+
+def test_pct_articulate_notes_zero_notes_is_zero():
+    pm = make_pm(tempo=120.0)
+    inst = add_track(pm, "melody", [])
+    m, mono = hitmetrics.melody_metrics(inst)
+    assert mono == []
+    assert m["pct_articulate_notes"] == 0.0

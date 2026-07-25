@@ -171,7 +171,7 @@ def test_run_midi_mode_end_to_end(tmp_path):
             str(tmp_path / f"song{i}.mid"), pitch_offset=i, tempo=100 + i * 5
         )
 
-    vals, per_song = corpus_stats.run_midi_mode(str(tmp_path))
+    vals, per_song, tiers = corpus_stats.run_midi_mode(str(tmp_path))
 
     assert len(per_song) == n_songs
     for res in per_song:
@@ -206,7 +206,7 @@ def test_run_midi_mode_skips_unreadable_file_and_completes(tmp_path, capsys):
     corrupt_path = tmp_path / "corrupt.mid"
     corrupt_path.write_bytes(b"this is not a valid midi file at all")
 
-    vals, per_song = corpus_stats.run_midi_mode(str(tmp_path))
+    vals, per_song, tiers = corpus_stats.run_midi_mode(str(tmp_path))
 
     captured = capsys.readouterr()
     assert "[skip]" in captured.out

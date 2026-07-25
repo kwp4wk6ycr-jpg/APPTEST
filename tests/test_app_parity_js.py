@@ -53,12 +53,13 @@ def prelude():
     return jsengine.scoring_prelude()
 
 
-def _pm_from_notes(notes, tempo=120.0):
+def _pm_from_notes(notes, tempo=120.0, dur=0.05):
     pm = pretty_midi.PrettyMIDI(initial_tempo=tempo)
     inst = pretty_midi.Instrument(0, name="melody")
     for n in notes:
-        inst.notes.append(pretty_midi.Note(100, int(n["pitch"]),
-                                            float(n["start"]), float(n["start"]) + 0.05))
+        start = float(n["start"])
+        end = float(n["end"]) if isinstance(n, dict) and "end" in n else start + dur
+        inst.notes.append(pretty_midi.Note(100, int(n["pitch"]), start, end))
     pm.instruments.append(inst)
     return pm
 
@@ -94,15 +95,32 @@ MELODIES = {
 @pytest.mark.parametrize("name", list(MELODIES))
 def test_melody_metrics_parity(prelude, name):
     pitches = MELODIES[name]
-    notes = [{"pitch": p, "start": i * 0.25} for i, p in enumerate(pitches)]
+    notes = [{"pitch": p, "start": i * 0.25, "end": i * 0.25 + 0.05} for i, p in enumerate(pitches)]
     js = jsengine.run_js("__emit(melodyMetrics(%s).metrics);" % json.dumps(notes), prelude)
     pm = _pm_from_notes(notes)
     py, _ = H.melody_metrics(pm.instruments[0])
     for k in ("pct_stepwise_or_repeat", "pct_repeated_notes",
               "pitch_range_semitones", "mean_abs_interval",
-              "leap_anomaly_count", "arch_score", "n_melody_notes"):
+              "leap_anomaly_count", "arch_score", "n_melody_notes",
+              "pct_articulate_notes"):
         assert float(js[k]) == pytest.approx(float(py[k]), abs=1e-9), \
             f"{name}.{k}: JS={js[k]} PY={py[k]}"
+
+
+def test_pct_articulate_notes_parity_mixed_durations(prelude):
+    """Duration-aware parity check with a deliberate mix of sustained notes
+    (0.3s, clears ARTICULATE_DURATION_FLOOR_S=0.06s) and clicks (0.02s,
+    below it), so pct_articulate_notes is neither 0 nor 1 in either engine."""
+    pitches = [60, 62, 64, 65, 67, 69]
+    durs = [0.3, 0.02, 0.3, 0.02, 0.3, 0.3]
+    notes = [{"pitch": p, "start": i * 0.5, "end": i * 0.5 + d}
+             for i, (p, d) in enumerate(zip(pitches, durs))]
+    js = jsengine.run_js("__emit(melodyMetrics(%s).metrics);" % json.dumps(notes), prelude)
+    pm = _pm_from_notes(notes)
+    py, _ = H.melody_metrics(pm.instruments[0])
+    assert float(js["pct_articulate_notes"]) == pytest.approx(4 / 6)
+    assert float(py["pct_articulate_notes"]) == pytest.approx(4 / 6)
+    assert float(js["pct_articulate_notes"]) == pytest.approx(float(py["pct_articulate_notes"]))
 
 
 def test_mono_reduction_parity(prelude):

@@ -562,33 +562,34 @@ const PROJECT = {
   }
  },
  "weights": {
-  "pct_stepwise_or_repeat": 0.053856,
-  "pct_repeated_notes": 0.03366,
-  "pitch_range_semitones": 0.03366,
-  "mean_abs_interval": 0.03366,
-  "leap_anomaly_count": 0.040392,
-  "arch_score": 0.040392,
-  "syncopation_index": 0.094248,
-  "tempo_bpm": 0.03366,
-  "onset_density": 0.026928,
-  "mean_chord_surprise": 0.06732,
-  "n_unique_chords": 0.03366,
-  "chromatic_chord_share": 0.03366,
-  "time_to_first_hook_s": 0.06732,
-  "hook_occurrences": 0.053856,
-  "duration_s": 0.026928,
-  "kicks_per_bar": 0.02295,
-  "snare_backbeat_score": 0.02295,
-  "hihat_regularity": 0.02295,
-  "drum_syncopation_index": 0.02295,
-  "downbeat_vs_weakbeat_velocity_delta": 0.04,
-  "metrical_accent_consistency": 0.03,
-  "phrase_velocity_arc_range": 0.03,
-  "phrase_arc_prevalence": 0.03,
-  "melody_velocity_range_full_track": 0.03,
-  "melody_velocity_std_dev": 0.03,
-  "chorus_vs_verse_velocity_delta": 0.03,
-  "final_chorus_velocity_lift": 0.015
+  "pct_stepwise_or_repeat": 0.0525096,
+  "pct_repeated_notes": 0.0328185,
+  "pitch_range_semitones": 0.0328185,
+  "mean_abs_interval": 0.0328185,
+  "leap_anomaly_count": 0.0393822,
+  "arch_score": 0.0393822,
+  "pct_articulate_notes": 0.025,
+  "syncopation_index": 0.0918918,
+  "tempo_bpm": 0.0328185,
+  "onset_density": 0.0262548,
+  "mean_chord_surprise": 0.065637,
+  "n_unique_chords": 0.0328185,
+  "chromatic_chord_share": 0.0328185,
+  "time_to_first_hook_s": 0.065637,
+  "hook_occurrences": 0.0525096,
+  "duration_s": 0.0262548,
+  "kicks_per_bar": 0.02237625,
+  "snare_backbeat_score": 0.02237625,
+  "hihat_regularity": 0.02237625,
+  "drum_syncopation_index": 0.02237625,
+  "downbeat_vs_weakbeat_velocity_delta": 0.039,
+  "metrical_accent_consistency": 0.02925,
+  "phrase_velocity_arc_range": 0.02925,
+  "phrase_arc_prevalence": 0.02925,
+  "melody_velocity_range_full_track": 0.02925,
+  "melody_velocity_std_dev": 0.02925,
+  "chorus_vs_verse_velocity_delta": 0.02925,
+  "final_chorus_velocity_lift": 0.014625
  },
  "dispersion": {
   "pct_stepwise_or_repeat": 0.1,
@@ -8765,6 +8766,7 @@ function slope(ys){
 
 const ARCH_SLOPE_EPS = 0.15;   // hitmetrics.melody_metrics
 const MONO_CLUSTER_S = 0.03;   // hitmetrics.MONO_ONSET_CLUSTER_S
+const ARTICULATE_DURATION_FLOOR_S = 0.06;   // hitmetrics.ARTICULATE_DURATION_FLOOR_S (60ms click-audibility floor)
 
 function monoReduce(notes){
   const s=[...notes].sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
@@ -8790,6 +8792,9 @@ function melodyMetrics(notes){
     mean_abs_interval:abs.length?abs.reduce((a,b)=>a+b,0)/abs.length:0,
     // v7: DISTINCT leap sizes, not raw occurrences ("the one anomaly")
     leap_anomaly_count:new Set(abs.filter(v=>v>=5).map(v=>Math.round(v))).size,
+    // hitmetrics.melody_metrics: pct of mono notes whose sounding duration clears
+    // the click-audibility floor (ARTICULATE_DURATION_FLOOR_S).
+    pct_articulate_notes:mono.length?mono.filter(n=>(n.end-n.start)>=ARTICULATE_DURATION_FLOOR_S).length/mono.length:0,
   };
   // v7 arch: regression slope over every note in each half of a phrase
   const bounds=[];

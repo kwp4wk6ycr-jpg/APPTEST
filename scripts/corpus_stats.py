@@ -94,6 +94,53 @@ from hitmetrics import TARGETS, analyze  # noqa: E402
 
 PCTS = [10, 20, 50, 80, 90]
 
+# ---------------------------------------------------------------------------
+# EVIDENCE TIER
+# ---------------------------------------------------------------------------
+# Two corpus sources feed this pipeline and they are NOT the same quality of
+# evidence:
+#   TIER_VERIFIED   -- data/validated_midis/: Hooktheory Theorytab songs that
+#                       scripts/qc_theorytab.py cross-checked against
+#                       INDEPENDENTLY PUBLISHED per-song statistics (melody
+#                       range, beats_per_note spacing). See
+#                       reports/qc_gate_audit.md.
+#   TIER_UNVERIFIED -- data/sheetsage/: the SheetSage-derived historical
+#                       corpus (reports/corpus_expansion.md). These songs have
+#                       NO published Hooktheory page stats to cross-check
+#                       against, so qc_theorytab.py's two strongest hard gates
+#                       (range/spacing cross-validation) fall back to wide
+#                       generic bounds and cannot meaningfully validate them.
+#
+# Pooling these silently would let a handful of hard-verified songs lend
+# false confidence to a much larger pile of unverified ones (or vice versa).
+# Every function below that aggregates songs into a band is therefore made
+# TIER-AWARE: it can report which tier(s) contributed to a given band, and a
+# band derived from more than one tier is explicitly flagged MIXED-TIER in
+# whatever it emits, rather than being silently pooled.
+#
+# This is additive: existing callers that don't pass tier information keep
+# working exactly as before (no tier columns, no behaviour change, no band
+# value changes).
+TIER_VERIFIED = "verified"
+TIER_UNVERIFIED = "unverified"
+TIER_UNKNOWN = "unknown"
+
+
+def classify_tier(path):
+    """Classify a corpus file's evidence tier from its path.
+
+    data/validated_midis/  -> "verified"   (Hooktheory-published-stat cross-checked)
+    data/sheetsage/         -> "unverified" (no published stats to cross-check)
+    anything else           -> "unknown"    (caller should pass an explicit tier
+                                              instead of relying on this guess)
+    """
+    p = os.path.normpath(path)
+    if f"{os.sep}validated_midis{os.sep}" in p or p.endswith("validated_midis"):
+        return TIER_VERIFIED
+    if f"{os.sep}sheetsage{os.sep}" in p or f"{os.sep}sheetsage" == p[-len(f'{os.sep}sheetsage'):]:
+        return TIER_UNVERIFIED
+    return TIER_UNKNOWN
+
 # Band edges. [p20, p80] = middle 60% of the corpus; unchanged convention.
 BAND_LO_PCT, BAND_HI_PCT = 20, 80
 NOMINAL_COVERAGE = (BAND_HI_PCT - BAND_LO_PCT) / 100.0  # 0.60
@@ -160,7 +207,8 @@ def n_needed_for(precision_now, n_now, precision_target):
 
 
 def summarize(values_by_metric, min_n=MIN_N, bootstrap=True,
-              b=BOOTSTRAP_B, alpha=BOOTSTRAP_ALPHA, seed=SEED):
+              b=BOOTSTRAP_B, alpha=BOOTSTRAP_ALPHA, seed=SEED,
+              tiers_by_metric=None):
     """Returns (rows, point_targets, ci_targets).
 
     rows[metric] carries n, the p10/p20/p50/p80/p90 percentiles, the
@@ -173,10 +221,27 @@ def summarize(values_by_metric, min_n=MIN_N, bootstrap=True,
 
     point_targets[metric] = (p20, p80)                  — nominal 60% band
     ci_targets[metric]    = (p20 CI lower, p80 CI upper) — conservative band
+
+    `tiers_by_metric`, if given, is a dict {metric: [tier_of_value, ...]}
+    PARALLEL to values_by_metric[metric] (same length, same order; a None
+    value's tier entry is ignored). When supplied, each emitted row also
+    carries:
+        "tiers"       -- sorted list of distinct evidence tiers that
+                         contributed a value to this band
+        "mixed_tier"  -- True iff more than one tier contributed. This is the
+                         mechanism that makes it IMPOSSIBLE to silently pool
+                         evidence tiers: any band derived from more than one
+                         tier is flagged here rather than being indistinguishable
+                         from a single-tier band. See classify_tier()/TIER_*.
+    Omitting this argument leaves behaviour and output identical to before
+    tiers existed (no tier keys are added).
     """
     rows, point_targets, ci_targets = {}, {}, {}
-    for k, vals in values_by_metric.items():
-        vals = np.array([v for v in vals if v is not None], dtype=float)
+    for k, raw_vals in values_by_metric.items():
+        tier_seq = tiers_by_metric.get(k) if tiers_by_metric else None
+        pairs = list(zip(raw_vals, tier_seq)) if tier_seq is not None else [(v, None) for v in raw_vals]
+        kept = [(v, t) for v, t in pairs if v is not None]
+        vals = np.array([v for v, _ in kept], dtype=float)
         n = len(vals)
         if n < min_n:
             continue
@@ -192,6 +257,10 @@ def summarize(values_by_metric, min_n=MIN_N, bootstrap=True,
         lo, hi = p[BAND_LO_PCT], p[BAND_HI_PCT]
         row = {"n": n, **{f"p{q}": round(p[q], 2) for q in PCTS},
                "in_sample_coverage": float(np.mean((vals >= lo) & (vals <= hi)))}
+        if tier_seq is not None:
+            tiers_present = sorted({t for _, t in kept if t is not None})
+            row["tiers"] = tiers_present
+            row["mixed_tier"] = len(tiers_present) > 1
         if bootstrap:
             ci_lo = bootstrap_percentile_ci(vals, BAND_LO_PCT, b, alpha, seed)
             ci_hi = bootstrap_percentile_ci(vals, BAND_HI_PCT, b, alpha, seed)
@@ -204,23 +273,31 @@ def summarize(values_by_metric, min_n=MIN_N, bootstrap=True,
     return rows, point_targets, ci_targets
 
 
-def run_midi_mode(midi_dir):
+def run_midi_mode(midi_dir, tier=None):
+    """`tier`, if given, overrides classify_tier() for every file found here
+    (use when midi_dir mixes sources, or when the directory name alone
+    doesn't tell you the tier). Otherwise each file's tier is inferred from
+    its path via classify_tier()."""
     files = sorted(glob.glob(os.path.join(midi_dir, "*.mid"))
                    + glob.glob(os.path.join(midi_dir, "*.midi")))
     if not files:
         raise SystemExit(f"No MIDI files found in {midi_dir}")
     per_song, vals = [], {k: [] for k in TARGETS}
+    tiers = {k: [] for k in TARGETS}
     for f in files:
         try:
             res = analyze(f)
         except Exception as e:  # skip unreadable files, keep going
             print(f"  [skip] {os.path.basename(f)}: {e}")
             continue
+        song_tier = tier or classify_tier(f)
+        res["source_tier"] = song_tier
         per_song.append(res)
         for k in TARGETS:
             vals[k].append(res["metrics"].get(k))
-        print(f"  [ok] {os.path.basename(f)}  composite={res['composite_score']}")
-    return vals, per_song
+            tiers[k].append(song_tier)
+        print(f"  [ok] {os.path.basename(f)}  composite={res['composite_score']}  tier={song_tier}")
+    return vals, per_song, tiers
 
 
 def run_csv_mode(csv_path):
@@ -240,7 +317,7 @@ def run_csv_mode(csv_path):
     if modes:
         maj = modes.count("major") / len(modes)
         print(f"\nMode split (n={len(modes)}): {maj:.0%} major / {1-maj:.0%} minor")
-    return vals, None
+    return vals, None, None
 
 
 def _skipped_report(values_by_metric, rows, min_n):
@@ -259,6 +336,18 @@ def emit(rows, point_targets, ci_targets, out, min_n=MIN_N, band="ci"):
     for k, r in rows.items():
         print(f"{k:26} {r['n']:>4} " + " ".join(f"{r['p'+str(q)]:>8}" for q in PCTS))
     print("-" * 76)
+
+    if rows and "tiers" in next(iter(rows.values())):
+        mixed = [k for k, r in rows.items() if r.get("mixed_tier")]
+        print("\nEVIDENCE TIER (data/validated_midis/=verified, data/sheetsage/=unverified)")
+        for k, r in rows.items():
+            flag = "  *** MIXED-TIER — pooled across sources, see reports ***" if r["mixed_tier"] else ""
+            print(f"  {k:26} tiers={','.join(r['tiers'])}{flag}")
+        if mixed:
+            print(f"\n  WARNING: {len(mixed)} band(s) derived from MIXED evidence tiers "
+                  f"(verified Hooktheory cross-checked songs pooled with unverified "
+                  f"SheetSage-derived songs that have no published stats to check "
+                  f"against): {', '.join(mixed)}")
 
     if rows and "ci_p20" in next(iter(rows.values())):
         print(f"\nUNCERTAINTY ON THE BAND EDGES  "
@@ -303,6 +392,10 @@ def emit(rows, point_targets, ci_targets, out, min_n=MIN_N, band="ci"):
             r = rows.get(k, {})
             tag = (f"corpus (n={r.get('n', '?')}, {band}-band, "
                    f"prec={r.get('precision', float('nan')):.2f})")
+            if "tiers" in r:
+                tag += f", tiers={'+'.join(r['tiers'])}"
+                if r.get("mixed_tier"):
+                    tag += " MIXED-TIER"
         else:
             tag = "literature default"
         lines.append(f'    "{k}": ({lo}, {hi}),  # {tag}')
@@ -339,19 +432,23 @@ if __name__ == "__main__":
                     help="skip the bootstrap CIs (forces --band point)")
     ap.add_argument("--boot-samples", type=int, default=BOOTSTRAP_B)
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--tier", choices=(TIER_VERIFIED, TIER_UNVERIFIED), default=None,
+                     help="override the per-file evidence-tier guess (classify_tier()) "
+                          "for every file in --midi-dir, e.g. when the directory mixes "
+                          "sources or has an unrecognised name")
     args = ap.parse_args()
 
     if args.midi_dir:
-        vals, per_song = run_midi_mode(args.midi_dir)
+        vals, per_song, tiers = run_midi_mode(args.midi_dir, tier=args.tier)
         if args.json and per_song:
             with open(args.json, "w") as fh:
                 json.dump(per_song, fh, indent=2, default=float)
     else:
-        vals, _ = run_csv_mode(args.csv)
+        vals, _, tiers = run_csv_mode(args.csv)
 
     rows, point_targets, ci_targets = summarize(
         vals, min_n=args.min_n, bootstrap=not args.no_bootstrap,
-        b=args.boot_samples, seed=args.seed)
+        b=args.boot_samples, seed=args.seed, tiers_by_metric=tiers)
     emit(rows, point_targets, ci_targets, args.out, min_n=args.min_n,
          band="point" if args.no_bootstrap else args.band)
 

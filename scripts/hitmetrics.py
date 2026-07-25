@@ -43,6 +43,15 @@ TARGETS = {
     "mean_abs_interval":       (1.2, 2.6),     # semitones
     "leap_anomaly_count":      (1, 4),         # distinct leaps >= 5 semitones (the "one anomaly")
     "arch_score":              (0.3, 1.0),     # phrase rise-then-fall tendency, -1..1
+    "pct_articulate_notes":    (0.85, 1.0),    # LITERATURE-DEFAULT/REASONED, NOT
+    # corpus-derived. Verified via targets_v10.py's build_targets() pipeline: every
+    # one of the 30 validated_midis/ corpus songs scores exactly 1.0 (hookpad_to_midi.py
+    # writes clean, fully-sustained note durations, so the corpus has zero examples of
+    # the click/truncation failure mode this metric exists to catch) -- a degenerate,
+    # zero-variance sample that can't yield a real CI band, so build_targets() leaves
+    # this key at its TARGETS default rather than manufacturing a fake band from an
+    # all-1.0 corpus. (0.85, 1.0) is a reasoned placeholder: real melodies should clear
+    # a 60ms click floor on nearly every note, with slack for legitimately fast passages.
     # rhythm
     "syncopation_index":       (0.15, 0.45),   # normalized LHL-style, medium = peak of inverted U
     "tempo_bpm":               (88, 126),      # union of trap and dance-pop chart clusters
@@ -50,7 +59,18 @@ TARGETS = {
     # harmony
     "mean_chord_surprise":     (2.2, 4.5),     # bits, vs corpus chord distribution
     "n_unique_chords":         (3, 6),         # loop-based harmony
-    "chromatic_chord_share":   (0.02, 0.25),   # some borrowed color, not chaos
+    "chromatic_chord_share":   (0.0, 0.3),     # corpus-derived (targets_v10.py,
+    # n=30 full-song, prec=1.47) AFTER fixing chord_metrics() to use the
+    # already-detected `mode` when deciding what counts as diatonic. Previously
+    # chromatic_chord_share was computed against DIATONIC_MAJOR only, so every
+    # minor-key song's OWN tonic-relative diatonic chords (i, iv, v, bIII,
+    # bVI, bVII) were counted as "chromatic" -- this made the metric a near-
+    # binary major/minor detector (holdout: major-key mean 0.055, minor-key
+    # mean 0.907) rather than a measure of chromaticism, which is why its
+    # band had collapsed to the full (0.0, 1.0) unit interval. With the
+    # mode-aware fix the holdout distribution is genuinely concentrated near
+    # 0 (real hit songs are mostly diatonic) with a real, informative tail
+    # out to ~0.9 for songs that do borrow -- see reports/holdout_validation.md.
     # structure
     "time_to_first_hook_s":    (0.0, 15.0),
     "hook_occurrences":        (3, 99),
@@ -89,16 +109,27 @@ TARGETS = {
 # literature/convention confidence vs. the corpus-hooktheory metrics above)
 # scaled every pre-existing weight by 0.88 to keep the sum exact, rather
 # than just appending and letting the total drift past 1.0.
+
+# 2026-07: added pct_articulate_notes (the duration-audibility metric --
+# see ARTICULATE_DURATION_FLOOR_S -- fixing melody_metrics()'s blindness to
+# note duration, where 67/392 sub-50ms click notes in a prior v8 export
+# moved the composite by exactly 0.0). Weighted at .025 (modest -- one
+# metric among 28 shouldn't dominate), and rather than just appending it
+# and letting the sum drift past 1.0, every pre-existing weight below was
+# rescaled by (1 - .025) = .975 -- the same rescale-don't-just-append
+# technique the drum and dynamics blocks' own comments document using when
+# THEY were added.
 WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
-    "pct_stepwise_or_repeat": .053856, "pct_repeated_notes": .03366,
-    "pitch_range_semitones": .03366, "mean_abs_interval": .03366,
-    "leap_anomaly_count": .040392, "arch_score": .040392,
-    "syncopation_index": .094248, "tempo_bpm": .03366, "onset_density": .026928,
-    "mean_chord_surprise": .06732, "n_unique_chords": .03366,
-    "chromatic_chord_share": .03366,
-    "time_to_first_hook_s": .06732, "hook_occurrences": .053856, "duration_s": .026928,
-    "kicks_per_bar": .02295, "snare_backbeat_score": .02295,
-    "hihat_regularity": .02295, "drum_syncopation_index": .02295,
+    "pct_stepwise_or_repeat": 0.0525096, "pct_repeated_notes": 0.0328185,
+    "pitch_range_semitones": 0.0328185, "mean_abs_interval": 0.0328185,
+    "leap_anomaly_count": 0.0393822, "arch_score": 0.0393822,
+    "pct_articulate_notes": 0.025,
+    "syncopation_index": 0.0918918, "tempo_bpm": 0.0328185, "onset_density": 0.0262548,
+    "mean_chord_surprise": 0.065637, "n_unique_chords": 0.0328185,
+    "chromatic_chord_share": 0.0328185,
+    "time_to_first_hook_s": 0.065637, "hook_occurrences": 0.0525096, "duration_s": 0.0262548,
+    "kicks_per_bar": 0.02237625, "snare_backbeat_score": 0.02237625,
+    "hihat_regularity": 0.02237625, "drum_syncopation_index": 0.02237625,
     # dynamics (velocity) -- added targets_v8, all literature-only (no
     # corpus, same as drums above). Weighted using the SAME per-metric
     # scale drums already established for literature/convention metrics
@@ -112,14 +143,14 @@ WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
     # 19 by 0.765 to keep the sum at exactly 1.0 is the same
     # rescale-don't-just-append technique the drum block's own comment
     # documents using when IT was added.
-    "downbeat_vs_weakbeat_velocity_delta": .04,   # literature (KTH rules) -- bumped above the .03 convention baseline
-    "metrical_accent_consistency": .03,
-    "phrase_velocity_arc_range": .03,
-    "phrase_arc_prevalence": .03,
-    "melody_velocity_range_full_track": .03,
-    "melody_velocity_std_dev": .03,
-    "chorus_vs_verse_velocity_delta": .03,
-    "final_chorus_velocity_lift": .015,           # weakest-grounded target in the file -- lowest weight of all 27
+    "downbeat_vs_weakbeat_velocity_delta": 0.039,   # literature (KTH rules) -- bumped above the .03 convention baseline
+    "metrical_accent_consistency": 0.02925,
+    "phrase_velocity_arc_range": 0.02925,
+    "phrase_arc_prevalence": 0.02925,
+    "melody_velocity_range_full_track": 0.02925,
+    "melody_velocity_std_dev": 0.02925,
+    "chorus_vs_verse_velocity_delta": 0.02925,
+    "final_chorus_velocity_lift": 0.014625,           # weakest-grounded target in the file -- lowest weight of all 28
 }
 
 # Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
@@ -154,6 +185,14 @@ def _load_default_chord_prior():
 
 CHORD_PRIOR = _load_default_chord_prior()
 DIATONIC_MAJOR = {"I", "ii", "iii", "IV", "V", "vi"}
+# Natural/harmonic-minor diatonic set, in the same major-scale-relative roman
+# numeral vocabulary chord_metrics() emits (rn_map_maj + the qbase-driven
+# case fixups). "V"/"v" are both accepted because pop harmonic minor freely
+# uses the major dominant (raised leading tone) alongside the natural-minor
+# minor dominant. Chosen mode-aware so a song's own tonic-triad, subdominant,
+# and modal-mixture-free borrowed chords aren't counted as "chromatic" just
+# for being in a minor key -- see reports/chromatic_chord_share_audit.md.
+DIATONIC_MINOR = {"i", "ii", "bIII", "iv", "v", "V", "bVI", "bVII"}
 
 MAJOR_PROFILE = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
 MINOR_PROFILE = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
@@ -230,6 +269,20 @@ MONO_ONSET_CLUSTER_S = 0.03  # onsets within this window are treated as "simulta
 # perception (Rasch 1978), i.e. small enough to only merge genuinely-chorded
 # notes rather than two deliberately-separate fast melody notes.
 
+ARTICULATE_DURATION_FLOOR_S = 0.06  # 60ms. The monophonic reduction above
+# keeps exactly one note per onset cluster but says nothing about how long
+# that note SOUNDS -- a kept note can still be an inaudible click. Below
+# roughly 50ms a pitched tone stops reading as a tone and reads as a click
+# (perceptual "click fusion"/minimum audible duration for pitch perception);
+# 60ms is set just above that floor so genuinely-short-but-audible
+# sixteenth-note runs at moderate tempo aren't penalized, while true
+# sub-50ms truncation artifacts (the kind hookpad_to_midi.py / riff-import
+# were found producing -- see HANDOFF notes on the 67/392-click bug) are
+# caught. This directly targets the bug melody_metrics() was blind to:
+# reducing to monophony by ONSET ONLY discards duration entirely, so
+# staccato clicks and notes that never sustain were invisible to every
+# other metric in this function.
+
 
 def melody_metrics(inst):
     notes = sorted(inst.notes, key=lambda n: (n.start, n.pitch))
@@ -263,6 +316,10 @@ def melody_metrics(inst):
         # (see compose_v6.py); hitmetrics.py itself had drifted to a raw
         # count -- this reunifies the two into one definition.
         "leap_anomaly_count": len(set(int(v) for v in absiv if v >= 5)),
+        # pct of melody notes (post monophonic-reduction, same denominator as
+        # n_melody_notes) whose sounding duration clears the audibility floor
+        # -- see ARTICULATE_DURATION_FLOOR_S above for the threshold rationale.
+        "pct_articulate_notes": float(np.mean([(n.end - n.start) >= ARTICULATE_DURATION_FLOOR_S for n in mono])) if mono else 0.0,
     }
     # arch score: split melody into phrases at gaps > 1s; for each phrase,
     # +1 if first half net-rises and second half net-falls (arch), -1 if
@@ -806,7 +863,8 @@ def chord_metrics(pm, tonic, mode, prior=None, segments=None):
         return {"mean_chord_surprise": 0, "n_unique_chords": 0,
                 "chromatic_chord_share": 0}, []
     surprises = [-math.log2(prior.get(l, prior["other"])) for l in labels]
-    chromatic = [l for l in labels if l not in DIATONIC_MAJOR]
+    diatonic_set = DIATONIC_MINOR if mode == "minor" else DIATONIC_MAJOR
+    chromatic = [l for l in labels if l not in diatonic_set]
     return {
         "mean_chord_surprise": float(np.mean(surprises)),
         "n_unique_chords": len(set(labels)),

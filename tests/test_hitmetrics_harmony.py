@@ -139,6 +139,34 @@ def test_chromatic_chord_share():
     assert out["chromatic_chord_share"] == pytest.approx(0.25)
 
 
+def test_chromatic_chord_share_mode_aware_minor_key():
+    # WHY: chord_metrics() previously ignored its own `mode` argument and
+    # always tested labels against DIATONIC_MAJOR, so a minor-key song's own
+    # tonic/subdominant/dominant/mediant chords (i, iv, v, bVII -- all
+    # genuinely diatonic IN A MINOR KEY) were counted as "chromatic" purely
+    # for being lowercase/flatted labels. That made chromatic_chord_share a
+    # near-binary major/minor detector rather than a chromaticism measure
+    # (holdout: major-key mean 0.055, minor-key mean 0.907 -- see
+    # reports/holdout_validation.md). With mode="minor", these four labels
+    # must now all be treated as diatonic (share == 0.0).
+    pm = make_pm()
+    segs = _build_chord_track(pm, [C_MIN, F_MIN, G_MIN, BB_MAJ])
+    out, labels = hitmetrics.chord_metrics(pm, 0, "minor", segments=segs)
+    assert labels == ["i", "iv", "v", "bVII"]
+    assert out["chromatic_chord_share"] == pytest.approx(0.0)
+
+
+def test_chromatic_chord_share_minor_key_still_flags_true_borrowing():
+    # WHY: mode-awareness shouldn't make chromatic_chord_share vacuous in the
+    # other direction -- a minor-key song using a genuinely borrowed/altered
+    # chord (major II, not in DIATONIC_MINOR) must still count as chromatic.
+    pm = make_pm()
+    segs = _build_chord_track(pm, [C_MIN, D_MAJ, G_MIN, BB_MAJ])
+    out, labels = hitmetrics.chord_metrics(pm, 0, "minor", segments=segs)
+    assert labels == ["i", "II", "v", "bVII"]
+    assert out["chromatic_chord_share"] == pytest.approx(0.25)
+
+
 def test_chord_metrics_degenerate_empty_segments():
     # WHY: documented behaviour -- an empty segments list means the for-loop
     # never runs, labels stays [], and the "if not labels" branch returns the

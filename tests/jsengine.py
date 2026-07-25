@@ -198,7 +198,8 @@ def scoring_prelude():
     """Prelude that makes the app's extracted scoring functions runnable:
     the PROJECT payload, the module-level consts the functions close over,
     and the functions themselves."""
-    consts = extract_consts(["DIATONIC", "ARCH_SLOPE_EPS", "MONO_CLUSTER_S", "LHL_W"])
+    consts = extract_consts(["DIATONIC", "ARCH_SLOPE_EPS", "MONO_CLUSTER_S",
+                             "ARTICULATE_DURATION_FLOOR_S", "LHL_W"])
     fns = extract_functions(["slope", "monoReduce", "melodyMetrics",
                              "syncFromOnsets", "chordMetrics", "hookMetrics",
                              "drumMetrics", "scoreMetric"])

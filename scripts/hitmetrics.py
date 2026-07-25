@@ -112,8 +112,8 @@ HAND_GUESSED_CHORD_PRIOR = {
 # from 38,686 2015+ pop/pop-rock songs (Chordonomicon dataset) --
 # data/chord_prior_2020s.json -- instead of the hand-guessed dict above.
 # Rationale: this project's whole discipline is measured corpus data over
-# literature/hand-guessed defaults wherever real data exists (see targets_v6.py,
-# the QC-gate fix in reports/targets_v6_diff.md); a hand-guessed chord prior
+# literature/hand-guessed defaults wherever real data exists (see DECISIONS.md
+# section 2, the QC-gate de-bias); a hand-guessed chord prior
 # was the one place still defaulting to a guess despite a validated empirical
 # alternative sitting unused on disk. Falls back to the hand-guessed dict only
 # if the file is missing (e.g. a fresh clone before running build_chord_prior.py).

@@ -517,10 +517,20 @@ Size: M — parallelizable with Phases 3–5
 The largest bloat item: **204 hand-ported JS functions duplicating Python**, of which
 **6 have live parity tests**. `verify_app_parity.py` compares one frozen export, so
 if JS drifts and Python does not, it still passes. `tests/jsengine.py:45` defines
-`BUILT` and never references it — no test ever executes the shipped file. No
-pre-commit or CI guard, so a hand-edit to the 13k-line generated HTML goes
-undetected. And it is pinned to `targets_v7` while the project is on v10 — precisely
-the drift `build_app.py` was written to prevent.
+`BUILT` and never references it — no test ever executes the shipped file.
+
+> **Partly addressed in Phase 1.** Two of the four complaints above are fixed:
+> the app is no longer pinned to `targets_v7` (it reads the canonical
+> `targets.py`, which is a literal dict the existing ast path parses natively),
+> and CI now rebuilds the app and asserts a clean diff, so a hand-edit to the
+> generated HTML or an un-rebuilt constant change fails the build. Making that
+> guard work first required replacing the payload's `built_at:
+> date.today()` — which changed the generated file daily regardless of inputs —
+> with a `built_digest` sha256 over every injected input plus the template.
+>
+> **Still open, and still the real problem:** ~150 hand-ported JS functions with
+> parity coverage on 6 of them, and one frozen-export golden check. The
+> recommendation below stands.
 
 **Recommendation: delete the JS scorer entirely.** Python generates candidates →
 exports JSON → the app renders piano roll, plays audio, and displays **precomputed**
@@ -542,27 +552,45 @@ Audio fixes while there:
 
 All recoverable from git history.
 
-| Item | Why |
-|---|---|
-| `archive/` (13 files) | frozen artifacts, in history |
-| `targets_v3/v5/v6/v7` | imported by nothing |
-| `targets_v8`, `_dispersion`, `_dynamics`, `v9`, `v10` | collapse into `targets.py` |
-| `compose_v8.py`, `compose_v9.py` | become `compose/` |
-| `data/full40_clean.json` | contaminated 40-song corpus; referenced by 0 files; README says never trust it |
-| `data/track_v3/v7/v8/v9.mid` + score txts | keep one reference render |
-| `START_HERE.md`, `HANDOFF_PARALLEL_AUDIT.md` | superseded by this file + `DECISIONS.md` |
-| `reports/targets_v5–v8_diff.md` | fold durable findings into `DECISIONS.md` |
-| App JS scorer (~150 fns) | Phase 7 |
-| 2 stale worktrees | zero unique commits vs main |
+| Item | Why | Status |
+|---|---|---|
+| `archive/` (13 files) | frozen artifacts, in history | ✅ done |
+| `targets_v3/v5/v6/v7` | imported by nothing | ✅ done |
+| `targets_v8`, `_dispersion`, `_dynamics`, `v9`, `v10` | collapse into `targets.py` | ✅ done |
+| `data/full40_clean.json` | contaminated 40-song corpus; referenced by 0 files | ✅ done |
+| `data/track_v5/v6/v7_score.txt`, `track_v7_voiced_test.mid` | orphaned artifacts | ✅ done |
+| `START_HERE.md`, `HANDOFF_PARALLEL_AUDIT.md` | superseded by this file + `DECISIONS.md` | ✅ done |
+| `reports/targets_v5–v8_diff.md` | durable findings folded into `DECISIONS.md` | ✅ done |
+| `compose_v8.py`, `compose_v9.py` | become `compose/` | ⏳ Phase 3 |
+| `data/track_v3/v7/v8/v9.mid` | keep one reference render | ⏳ **not done — see below** |
+| App JS scorer (~150 fns) | Phase 7 | ⏳ Phase 7 |
+| 2 stale worktrees | zero unique commits vs main | ⏳ never green-lit |
 
-## Test-suite repairs (fold into Phase 1)
+**On the track MIDIs:** these were *not* collapsed to one render, because
+`data/track_v8.mid` turned out to be load-bearing — it is the reference riff
+for **22 files** across the theory-analysis layer (`quirk_profile`,
+`riff_lift`, `reduction`, `schema_mine`, `rhythm_analysis`,
+`verify_theory_parity`, 11 test modules, the CI workflow and the app
+template). `track_v7.mid` is the voice-leading acceptance gate's input and
+`track_v9.mid` is the canonical output. Only `track_v3.mid` is a genuine
+orphan (comment mentions only). Collapse these in Phase 3, when `compose/`
+lands and there is a single generated reference render to point everything at.
 
-- **`tests/test_voice_leading.py` defines zero pytest functions** — only `main()`
-  under `if __name__ == "__main__"`. It is the acceptance gate for
-  `voice_leading.py`'s core invariant (harmony byte-identical before/after
-  re-voicing) and it **silently never runs**. pytest reports no error for a file
-  with no test functions.
-- Add a CI assertion that collected-test count never drops.
+## Test-suite repairs (folded into Phase 1) — ✅ mostly done
+
+- ✅ **`tests/test_voice_leading.py` defined zero pytest functions** — only
+  `main()` under `if __name__ == "__main__"`. It is the acceptance gate for
+  `voice_leading.py`'s core invariant and it **silently never ran**. Now 8 real
+  tests. Converting it surfaced a second defect the audit had not caught: the
+  before/after voice-leading QUALITY comparison was computed and only
+  *printed*, never asserted — and identity preservation alone is satisfiable by
+  doing nothing, so the gate could have passed on a no-op. Now asserted, with
+  real margin (mean voice movement 2.93 → 1.71, retention 66.7% → 100%).
+- ✅ **CI dependency pinning** (was fully unpinned).
+- ✅ **Generated-app staleness guard** in CI (see Phase 7 note).
+- ⏳ **Still open: a CI assertion that collected-test count never drops.** This
+  is the guard that would have caught the zero-test file in the first place,
+  and it is the one repair not yet made.
 - `build_app.py` and `targets_v10.py` have zero coverage; CI never runs
   `build_app.py` — which is how the v7 pinning survived.
 - CI installs are unpinned (`pip install pretty_midi mido numpy pytest`).

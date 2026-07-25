@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Beautiful Things",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/benson-boone__beautiful-things__Verse__JNgqnKlExrz.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 32.571,
+    "local_end_beat": 77,
+    "n_melody_notes": 63,
+    "tempo_bpm": 140
+  },
+  {
+    "name": "Beautiful Things",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/benson-boone__beautiful-things__Pre-Chorus__nLgazyQZxYp.json",
+    "start_beat_global_s": 34.286,
+    "end_beat_global_s": 96.0,
+    "local_end_beat": 73,
+    "n_melody_notes": 34,
+    "tempo_bpm": 70
+  },
+  {
+    "name": "Beautiful Things",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/benson-boone__beautiful-things__Chorus__Abm_EJZrxak.json",
+    "start_beat_global_s": 101.143,
+    "end_beat_global_s": 162.857,
+    "local_end_beat": 73,
+    "n_melody_notes": 39,
+    "tempo_bpm": 70
+  }
+]

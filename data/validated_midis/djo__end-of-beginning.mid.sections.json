@@ -1,0 +1,29 @@
+[
+  {
+    "name": "End of Beginning",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/djo__end-of-beginning__Verse__ZbgOl--bxnY.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 33.0,
+    "local_end_beat": 45,
+    "n_melody_notes": 45,
+    "tempo_bpm": 80
+  },
+  {
+    "name": "End of Beginning",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/djo__end-of-beginning__Chorus__ROmNjLWAmNw.json",
+    "start_beat_global_s": 36.0,
+    "end_beat_global_s": 84.0,
+    "local_end_beat": 65,
+    "n_melody_notes": 34,
+    "tempo_bpm": 80
+  },
+  {
+    "name": "End Of Beginning",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/djo__end-of-beginning__Bridge__dPoDzQwOgnM.json",
+    "start_beat_global_s": 87.0,
+    "end_beat_global_s": 108.0,
+    "local_end_beat": 29,
+    "n_melody_notes": 55,
+    "tempo_bpm": 80
+  }
+]

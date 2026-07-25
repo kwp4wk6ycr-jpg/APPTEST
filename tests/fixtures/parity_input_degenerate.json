@@ -1,0 +1,37 @@
+{
+ "desc": "Degenerate: 3-note melody (below hook floor), no drums, one chord",
+ "tempo": 120,
+ "root": 60,
+ "meter": [
+  4,
+  4
+ ],
+ "melody": [
+  [
+   60,
+   0.0,
+   0.45,
+   100
+  ],
+  [
+   64,
+   0.5,
+   0.45,
+   100
+  ],
+  [
+   67,
+   1.0,
+   0.45,
+   100
+  ]
+ ],
+ "chords": [
+  [
+   "I",
+   0,
+   2.0
+  ]
+ ],
+ "drums": []
+}

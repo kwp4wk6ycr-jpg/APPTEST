@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Verse___Ngb-QlYDmQ.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 169.811,
+    "local_end_beat": 151,
+    "n_melody_notes": 98,
+    "tempo_bpm": 53
+  },
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Verse-and-Pre-Chorus__LAgQbbE-Exy.json",
+    "start_beat_global_s": 176.604,
+    "end_beat_global_s": 285.283,
+    "local_end_beat": 97,
+    "n_melody_notes": 79,
+    "tempo_bpm": 53
+  },
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Chorus__yvgPXGzndgY.json",
+    "start_beat_global_s": 292.075,
+    "end_beat_global_s": 349.037,
+    "local_end_beat": 151,
+    "n_melody_notes": 73,
+    "tempo_bpm": 158
+  },
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Bridge__yvmrQzJ_ZoO.json",
+    "start_beat_global_s": 351.316,
+    "end_beat_global_s": 406.0,
+    "local_end_beat": 145,
+    "n_melody_notes": 69,
+    "tempo_bpm": 158
+  },
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Instrumental__JNgqQBZ_rgr.json",
+    "start_beat_global_s": 408.278,
+    "end_beat_global_s": 444.734,
+    "local_end_beat": 97,
+    "n_melody_notes": 82,
+    "tempo_bpm": 158
+  },
+  {
+    "name": "Die With A Smile (with Bruno Mars)",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/lady-gaga-bruno-mars__die-with-a-smile__Pre-Outro__KexEXNdbwg_.json",
+    "start_beat_global_s": 447.012,
+    "end_beat_global_s": 483.468,
+    "local_end_beat": 97,
+    "n_melody_notes": 54,
+    "tempo_bpm": 158
+  }
+]

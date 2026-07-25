@@ -43,6 +43,15 @@ TARGETS = {
     "mean_abs_interval":       (1.2, 2.6),     # semitones
     "leap_anomaly_count":      (1, 4),         # distinct leaps >= 5 semitones (the "one anomaly")
     "arch_score":              (0.3, 1.0),     # phrase rise-then-fall tendency, -1..1
+    "pct_articulate_notes":    (0.85, 1.0),    # LITERATURE-DEFAULT/REASONED, NOT
+    # corpus-derived. Verified via targets_v10.py's build_targets() pipeline: every
+    # one of the 30 validated_midis/ corpus songs scores exactly 1.0 (hookpad_to_midi.py
+    # writes clean, fully-sustained note durations, so the corpus has zero examples of
+    # the click/truncation failure mode this metric exists to catch) -- a degenerate,
+    # zero-variance sample that can't yield a real CI band, so build_targets() leaves
+    # this key at its TARGETS default rather than manufacturing a fake band from an
+    # all-1.0 corpus. (0.85, 1.0) is a reasoned placeholder: real melodies should clear
+    # a 60ms click floor on nearly every note, with slack for legitimately fast passages.
     # rhythm
     "syncopation_index":       (0.15, 0.45),   # normalized LHL-style, medium = peak of inverted U
     "tempo_bpm":               (88, 126),      # union of trap and dance-pop chart clusters
@@ -50,7 +59,18 @@ TARGETS = {
     # harmony
     "mean_chord_surprise":     (2.2, 4.5),     # bits, vs corpus chord distribution
     "n_unique_chords":         (3, 6),         # loop-based harmony
-    "chromatic_chord_share":   (0.02, 0.25),   # some borrowed color, not chaos
+    "chromatic_chord_share":   (0.0, 0.3),     # corpus-derived (targets_v10.py,
+    # n=30 full-song, prec=1.47) AFTER fixing chord_metrics() to use the
+    # already-detected `mode` when deciding what counts as diatonic. Previously
+    # chromatic_chord_share was computed against DIATONIC_MAJOR only, so every
+    # minor-key song's OWN tonic-relative diatonic chords (i, iv, v, bIII,
+    # bVI, bVII) were counted as "chromatic" -- this made the metric a near-
+    # binary major/minor detector (holdout: major-key mean 0.055, minor-key
+    # mean 0.907) rather than a measure of chromaticism, which is why its
+    # band had collapsed to the full (0.0, 1.0) unit interval. With the
+    # mode-aware fix the holdout distribution is genuinely concentrated near
+    # 0 (real hit songs are mostly diatonic) with a real, informative tail
+    # out to ~0.9 for songs that do borrow -- see reports/holdout_validation.md.
     # structure
     "time_to_first_hook_s":    (0.0, 15.0),
     "hook_occurrences":        (3, 99),
@@ -89,16 +109,27 @@ TARGETS = {
 # literature/convention confidence vs. the corpus-hooktheory metrics above)
 # scaled every pre-existing weight by 0.88 to keep the sum exact, rather
 # than just appending and letting the total drift past 1.0.
+
+# 2026-07: added pct_articulate_notes (the duration-audibility metric --
+# see ARTICULATE_DURATION_FLOOR_S -- fixing melody_metrics()'s blindness to
+# note duration, where 67/392 sub-50ms click notes in a prior v8 export
+# moved the composite by exactly 0.0). Weighted at .025 (modest -- one
+# metric among 28 shouldn't dominate), and rather than just appending it
+# and letting the sum drift past 1.0, every pre-existing weight below was
+# rescaled by (1 - .025) = .975 -- the same rescale-don't-just-append
+# technique the drum and dynamics blocks' own comments document using when
+# THEY were added.
 WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
-    "pct_stepwise_or_repeat": .053856, "pct_repeated_notes": .03366,
-    "pitch_range_semitones": .03366, "mean_abs_interval": .03366,
-    "leap_anomaly_count": .040392, "arch_score": .040392,
-    "syncopation_index": .094248, "tempo_bpm": .03366, "onset_density": .026928,
-    "mean_chord_surprise": .06732, "n_unique_chords": .03366,
-    "chromatic_chord_share": .03366,
-    "time_to_first_hook_s": .06732, "hook_occurrences": .053856, "duration_s": .026928,
-    "kicks_per_bar": .02295, "snare_backbeat_score": .02295,
-    "hihat_regularity": .02295, "drum_syncopation_index": .02295,
+    "pct_stepwise_or_repeat": 0.0525096, "pct_repeated_notes": 0.0328185,
+    "pitch_range_semitones": 0.0328185, "mean_abs_interval": 0.0328185,
+    "leap_anomaly_count": 0.0393822, "arch_score": 0.0393822,
+    "pct_articulate_notes": 0.025,
+    "syncopation_index": 0.0918918, "tempo_bpm": 0.0328185, "onset_density": 0.0262548,
+    "mean_chord_surprise": 0.065637, "n_unique_chords": 0.0328185,
+    "chromatic_chord_share": 0.0328185,
+    "time_to_first_hook_s": 0.065637, "hook_occurrences": 0.0525096, "duration_s": 0.0262548,
+    "kicks_per_bar": 0.02237625, "snare_backbeat_score": 0.02237625,
+    "hihat_regularity": 0.02237625, "drum_syncopation_index": 0.02237625,
     # dynamics (velocity) -- added targets_v8, all literature-only (no
     # corpus, same as drums above). Weighted using the SAME per-metric
     # scale drums already established for literature/convention metrics
@@ -112,14 +143,14 @@ WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
     # 19 by 0.765 to keep the sum at exactly 1.0 is the same
     # rescale-don't-just-append technique the drum block's own comment
     # documents using when IT was added.
-    "downbeat_vs_weakbeat_velocity_delta": .04,   # literature (KTH rules) -- bumped above the .03 convention baseline
-    "metrical_accent_consistency": .03,
-    "phrase_velocity_arc_range": .03,
-    "phrase_arc_prevalence": .03,
-    "melody_velocity_range_full_track": .03,
-    "melody_velocity_std_dev": .03,
-    "chorus_vs_verse_velocity_delta": .03,
-    "final_chorus_velocity_lift": .015,           # weakest-grounded target in the file -- lowest weight of all 27
+    "downbeat_vs_weakbeat_velocity_delta": 0.039,   # literature (KTH rules) -- bumped above the .03 convention baseline
+    "metrical_accent_consistency": 0.02925,
+    "phrase_velocity_arc_range": 0.02925,
+    "phrase_arc_prevalence": 0.02925,
+    "melody_velocity_range_full_track": 0.02925,
+    "melody_velocity_std_dev": 0.02925,
+    "chorus_vs_verse_velocity_delta": 0.02925,
+    "final_chorus_velocity_lift": 0.014625,           # weakest-grounded target in the file -- lowest weight of all 28
 }
 
 # Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
@@ -154,6 +185,14 @@ def _load_default_chord_prior():
 
 CHORD_PRIOR = _load_default_chord_prior()
 DIATONIC_MAJOR = {"I", "ii", "iii", "IV", "V", "vi"}
+# Natural/harmonic-minor diatonic set, in the same major-scale-relative roman
+# numeral vocabulary chord_metrics() emits (rn_map_maj + the qbase-driven
+# case fixups). "V"/"v" are both accepted because pop harmonic minor freely
+# uses the major dominant (raised leading tone) alongside the natural-minor
+# minor dominant. Chosen mode-aware so a song's own tonic-triad, subdominant,
+# and modal-mixture-free borrowed chords aren't counted as "chromatic" just
+# for being in a minor key -- see reports/chromatic_chord_share_audit.md.
+DIATONIC_MINOR = {"i", "ii", "bIII", "iv", "v", "V", "bVI", "bVII"}
 
 MAJOR_PROFILE = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
 MINOR_PROFILE = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
@@ -230,6 +269,20 @@ MONO_ONSET_CLUSTER_S = 0.03  # onsets within this window are treated as "simulta
 # perception (Rasch 1978), i.e. small enough to only merge genuinely-chorded
 # notes rather than two deliberately-separate fast melody notes.
 
+ARTICULATE_DURATION_FLOOR_S = 0.06  # 60ms. The monophonic reduction above
+# keeps exactly one note per onset cluster but says nothing about how long
+# that note SOUNDS -- a kept note can still be an inaudible click. Below
+# roughly 50ms a pitched tone stops reading as a tone and reads as a click
+# (perceptual "click fusion"/minimum audible duration for pitch perception);
+# 60ms is set just above that floor so genuinely-short-but-audible
+# sixteenth-note runs at moderate tempo aren't penalized, while true
+# sub-50ms truncation artifacts (the kind hookpad_to_midi.py / riff-import
+# were found producing -- see HANDOFF notes on the 67/392-click bug) are
+# caught. This directly targets the bug melody_metrics() was blind to:
+# reducing to monophony by ONSET ONLY discards duration entirely, so
+# staccato clicks and notes that never sustain were invisible to every
+# other metric in this function.
+
 
 def melody_metrics(inst):
     notes = sorted(inst.notes, key=lambda n: (n.start, n.pitch))
@@ -263,6 +316,10 @@ def melody_metrics(inst):
         # (see compose_v6.py); hitmetrics.py itself had drifted to a raw
         # count -- this reunifies the two into one definition.
         "leap_anomaly_count": len(set(int(v) for v in absiv if v >= 5)),
+        # pct of melody notes (post monophonic-reduction, same denominator as
+        # n_melody_notes) whose sounding duration clears the audibility floor
+        # -- see ARTICULATE_DURATION_FLOOR_S above for the threshold rationale.
+        "pct_articulate_notes": float(np.mean([(n.end - n.start) >= ARTICULATE_DURATION_FLOOR_S for n in mono])) if mono else 0.0,
     }
     # arch score: split melody into phrases at gaps > 1s; for each phrase,
     # +1 if first half net-rises and second half net-falls (arch), -1 if
@@ -299,25 +356,116 @@ def melody_metrics(inst):
     return out, mono
 
 
+# metrical weights for 16 sixteenth positions in a 4/4 bar (LHL-style)
+_LHL_W16 = [4,0,1,0, 2,0,1,0, 3,0,1,0, 2,0,1,0]
+
+
+def _round_half_up(x):
+    """Quantise a grid position the way the app's JS port does.
+
+    Python's built-in round() is round-half-to-even (round(4.5) == 4) while
+    JavaScript's Math.round is round-half-up (Math.round(4.5) == 5). An onset
+    sitting exactly on a half-sixteenth boundary therefore buckets to a
+    different metrical slot in the two implementations, changing its LHL
+    weight. The old Python grid happened to agree with the JS port only
+    because its particular float expression landed a hair above .5; that is
+    luck, not parity. Rounding half-up explicitly makes the agreement
+    deterministic and independent of how the position was computed."""
+    return int(math.floor(x + 0.5))
+
+
+def _sixteenth_positions(pm, onset_times):
+    """Map each onset time to an ABSOLUTE integer 16th-note position along the
+    whole timeline, anchored to the real beat grid and the real bar phase.
+
+    Positions are NOT reduced modulo the bar: they run 0,1,2,... across the
+    entire song, so each bar's onsets keep their own slots and the LHL event
+    count (which applies ``% 16`` only in the weight lookup) is evaluated bar
+    by bar exactly as the original implementation did. The two things this
+    changes versus the old ``round((t - beats[0]) / median_beat_len)`` grid:
+
+      * subdivision uses the ACTUAL ``get_beats()`` intervals instead of one
+        median seconds-per-beat, so on a song whose sections differ in tempo
+        the 16th grid no longer slides against the music. That median-grid
+        drift added +0.10 to +0.30 syncopation on the 8 multi-tempo songs in
+        the n=22 corpus (worst: rose-bruno-mars/apt, +0.303).
+
+      * position 0 is phase-locked to a real downbeat (``get_downbeats()``)
+        rather than assumed at ``beats[0]``, so metrical weight 4 lands on the
+        true "one" of the bar even when the grid begins on a pickup. For files
+        whose grid already starts on a downbeat this is identical to the old
+        anchor.
+
+    Returns a set of ints. Empty when there are too few beats to establish
+    intervals."""
+    if not onset_times:
+        return set()
+    beats = np.asarray(pm.get_beats(), dtype=float)
+    if len(beats) < 2:
+        # Degenerate grid: get_beats() drops beats past get_end_time(), so a
+        # clip shorter than one beat yields a single element (or none) and no
+        # intervals to interpolate. Fall back to a uniform grid from the tempo
+        # map. The previous implementation bailed out with 0.0 here via its
+        # `len(beats) < 3` guard, which silently reported *zero* syncopation
+        # for any very short clip regardless of content; this fallback is also
+        # exactly what the app's JS port (syncFromOnsets, which takes beatLen
+        # straight from the tempo and has no such guard) already does.
+        tempi = pm.get_tempo_changes()[1]
+        bpm = float(np.median(tempi)) if len(tempi) else 120.0
+        if bpm <= 0:
+            return set()
+        six = (60.0 / bpm) / 4.0
+        t0 = float(beats[0]) if len(beats) else 0.0
+        return {_round_half_up((t - t0) / six) for t in onset_times}
+    downbeats = pm.get_downbeats()
+    # Phase anchor: shift every absolute 16th index so the first downbeat sits
+    # on a multiple of 16, putting weight 4 on real downbeats.
+    if len(downbeats):
+        j = int(np.searchsorted(beats, float(downbeats[0]) + 1e-6,
+                                side="right")) - 1
+        phase = (max(j, 0) * 4) % 16
+    else:
+        phase = 0
+
+    n = len(beats)
+
+    def beat_index(t):
+        """Fractional beat index of time t, linearly interpolating inside the
+        grid and EXTRAPOLATING past either end using the edge interval.
+        Extrapolation matters: get_beats() stops at get_end_time(), so the
+        final onsets of a file routinely sit past beats[-1], and clamping them
+        into the last interval would pile them all onto one position."""
+        if t <= beats[0]:
+            span = beats[1] - beats[0]
+            return (t - beats[0]) / span if span > 0 else 0.0
+        if t >= beats[-1]:
+            span = beats[-1] - beats[-2]
+            return (n - 1) + ((t - beats[-1]) / span if span > 0 else 0.0)
+        i = int(np.searchsorted(beats, t, side="right")) - 1
+        span = beats[i + 1] - beats[i]
+        return i + ((t - beats[i]) / span if span > 0 else 0.0)
+
+    positions = set()
+    for t in onset_times:
+        positions.add(_round_half_up(beat_index(t) * 4) - phase)
+    return positions
+
+
 def _syncopation_from_onsets(pm, onset_times):
     """Normalized LHL-flavored syncopation: metrical weight template per 16th
     position in 4/4; a syncopation event = onset on weak position not followed
     by an onset on the next stronger position. Index = weighted events / onsets.
     Shared core for syncopation_index() (melody) and drum_metrics()'s
-    drum_syncopation_index (kick+snare onsets only)."""
-    beats = pm.get_beats()
-    if len(beats) < 3 or not onset_times:
+    drum_syncopation_index (kick+snare onsets only).
+
+    Grid derivation lives in ``_sixteenth_positions`` (real beat grid + real
+    downbeat phase); this function is only the LHL event count over the
+    resulting absolute 16th positions."""
+    W = _LHL_W16
+    onset_set = _sixteenth_positions(pm, onset_times)
+    if not onset_set:
         return 0.0
-    # metrical weights for 16 sixteenth positions in a bar
-    W = [4,0,1,0, 2,0,1,0, 3,0,1,0, 2,0,1,0]
-    beat_len = np.median(np.diff(beats))
-    six = beat_len / 4.0
-    t0 = beats[0]
     events = 0.0
-    onset_set = set()
-    for t in onset_times:
-        pos = int(round((t - t0) / six))
-        onset_set.add(pos)
     for pos in onset_set:
         w = W[pos % 16]
         # find next position with strictly greater weight
@@ -376,28 +524,45 @@ def drum_metrics(pm):
 
     kicks_per_bar = len(kicks) / n_bars
 
-    # snare_backbeat_score: fraction of snare onsets landing on beat 2 or 4
-    # (within a sixteenth-note tolerance) of their bar.
+    # snare_backbeat_score: velocity-weighted fraction of snare onsets landing
+    # on beat 2 or 4 (within a sixteenth-note tolerance) of their bar. Weighting
+    # by velocity means loud on-the-beat hits count fully while quiet ghost
+    # notes (idiomatic feel-fills between the backbeat) barely move the score,
+    # instead of every onset -- ghost note or not -- counting as a full hit/miss.
     if snares and len(beats) > 1:
         t0 = beats[0]
-        on_backbeat = 0
+        on_backbeat = 0.0
+        total_weight = 0.0
         for n in snares:
             beat_pos = (n.start - t0) / beat_len
             frac_in_bar = beat_pos % 4.0
+            w = max(float(n.velocity), 1.0)
+            total_weight += w
             if min(abs(frac_in_bar - 1.0), abs(frac_in_bar - 3.0)) < 0.25:
-                on_backbeat += 1
-        snare_backbeat_score = on_backbeat / len(snares)
+                on_backbeat += w
+        snare_backbeat_score = on_backbeat / total_weight if total_weight else 0.0
     else:
         snare_backbeat_score = 0.0
 
-    # hihat_regularity: fraction of consecutive hi-hat intervals close to
-    # the modal (median) interval -- a straight, evenly-subdivided pattern
-    # scores near 1.0; an erratic one scores low.
+    # hihat_regularity: consecutive hi-hat intervals scored against their
+    # relative deviation from the median interval, with a smooth (not
+    # binary) falloff. A deviation band of ~15% of the median interval is
+    # used as the falloff scale -- realistic humanization (a few ms of
+    # jitter on a ~150-250ms 8th/16th-note grid) sits well inside that band
+    # and still scores highly without saturating at a perfect 1.0, while a
+    # genuinely sloppy/irregular pattern (deviations on the order of the
+    # interval itself) drops toward 0. This replaces a prior hard threshold
+    # that was ~5 standard deviations wider than real humanization, which
+    # gave a dead, robotic metronome the exact same 1.00 score as a
+    # humanized performance.
     if len(hats) > 2:
         intervals = np.diff(hats)
         med = np.median(intervals)
-        tol = max(med * 0.15, 0.02)
-        hihat_regularity = float(np.mean(np.abs(intervals - med) < tol))
+        if med > 0:
+            rel_dev = np.abs(intervals - med) / med
+            hihat_regularity = float(np.mean(np.clip(1.0 - rel_dev / 0.15, 0.0, 1.0)))
+        else:
+            hihat_regularity = 0.0
     else:
         hihat_regularity = 0.0
 
@@ -698,7 +863,8 @@ def chord_metrics(pm, tonic, mode, prior=None, segments=None):
         return {"mean_chord_surprise": 0, "n_unique_chords": 0,
                 "chromatic_chord_share": 0}, []
     surprises = [-math.log2(prior.get(l, prior["other"])) for l in labels]
-    chromatic = [l for l in labels if l not in DIATONIC_MAJOR]
+    diatonic_set = DIATONIC_MINOR if mode == "minor" else DIATONIC_MAJOR
+    chromatic = [l for l in labels if l not in diatonic_set]
     return {
         "mean_chord_surprise": float(np.mean(surprises)),
         "n_unique_chords": len(set(labels)),

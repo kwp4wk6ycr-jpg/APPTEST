@@ -1,0 +1,26 @@
+diff --git a/scripts/hitmetrics.py b/scripts/hitmetrics.py
+index ada3c88..a6ca3f8 100644
+--- a/scripts/hitmetrics.py
++++ b/scripts/hitmetrics.py
+@@ -316,7 +316,20 @@ def _syncopation_from_onsets(pm, onset_times):
+     events = 0.0
+     onset_set = set()
+     for t in onset_times:
+-        pos = int(round((t - t0) / six))
++        # NOTE: intentionally NOT Python's round() -- round() is round-half-
++        # to-even (banker's rounding: round(0.5)==0, round(1.5)==2), while
++        # the app's JS mirror (syncFromOnsets in hit-lab.template.html) uses
++        # Math.round(), which is round-half-up (Math.round(0.5)===1,
++        # Math.round(1.5)===2). An onset landing exactly halfway between two
++        # sixteenth-grid positions -- e.g. a swung 8th, or one of the
++        # deliberately off-grid ".75-beat" onsets compose_v6/v7.py's history
++        # notes use to tune this very metric -- would floor to a different
++        # metrical position in Python than in the app, silently disagreeing
++        # on which position is "the" onset and therefore on the syncopation
++        # event count. floor(x + 0.5) reproduces JS's Math.round() exactly
++        # (including its round-toward-+Infinity tie behavior for negative
++        # x), so both engines now resolve every tie the same way.
++        pos = int(math.floor((t - t0) / six + 0.5))
+         onset_set.add(pos)
+     for pos in onset_set:
+         w = W[pos % 16]

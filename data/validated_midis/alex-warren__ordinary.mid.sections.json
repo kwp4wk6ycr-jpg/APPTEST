@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Ordinary",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/alex-warren__ordinary__Verse__RzojMM-lAxD.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 51.429,
+    "local_end_beat": 97,
+    "n_melody_notes": 46,
+    "tempo_bpm": 112
+  },
+  {
+    "name": "Ordinary",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/alex-warren__ordinary__Pre-Chorus-and-Chorus__DpgvpplZLoa.json",
+    "start_beat_global_s": 57.857,
+    "end_beat_global_s": 186.429,
+    "local_end_beat": 241,
+    "n_melody_notes": 125,
+    "tempo_bpm": 112
+  },
+  {
+    "name": "Ordinary",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/alex-warren__ordinary__Bridge__nZgWjjzJEmr.json",
+    "start_beat_global_s": 192.857,
+    "end_beat_global_s": 244.286,
+    "local_end_beat": 97,
+    "n_melody_notes": 43,
+    "tempo_bpm": 112
+  }
+]

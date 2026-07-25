@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-compose_v1.py — Step 3: compose an original track to the v2 empirical spec,
+compose_v4.py — Step 3: compose an original track to the v2 empirical spec,
 then score it (hitmetrics core + 3 corpus-derived metrics: offbeat_fraction,
 chord_change_rate, hook_lag_beats).
 
@@ -99,6 +99,22 @@ def build(path):
             cend = min(cend, chord_events[i+1][0] - 0.02)  # never overlap next entry
         for p in chord:
             pno.notes.append(pretty_midi.Note(72, p, cst, cend))
+    # --- Defect-1 fix (audio bug, added retroactively): clamp same-pitch
+    # melody retriggers. The fixed st+0.30 note length exceeds the 0.278s
+    # eighth-note spacing at 108 BPM, so on a SAME-PITCH repeat the first
+    # note's note-off (t+0.30) landed AFTER the next note-on and truncated
+    # the second note to a ~22ms inaudible click (67 of 392 notes in the
+    # old track_v8.mid). Clamp each note's end to just before the next
+    # onset of the SAME pitch, with a small release gap. Different-pitch
+    # legato overlap is left as-is (intended). See reports/audio_fixes.md.
+    _MEL_RELEASE = 0.02
+    _by_pitch = {}
+    for _n in sorted(mel.notes, key=lambda n: n.start):
+        _by_pitch.setdefault(_n.pitch, []).append(_n)
+    for _lst in _by_pitch.values():
+        for _a, _b in zip(_lst, _lst[1:]):
+            if _a.end > _b.start - _MEL_RELEASE:
+                _a.end = _b.start - _MEL_RELEASE
     pm.instruments += [mel, pno, drm]
     pm.write(path)
     return pm

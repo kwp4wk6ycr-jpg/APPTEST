@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Exes",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__exes__Pre-Chorus__QLgnYYO_m-V.json",
+    "start_beat_global_s": 0.0,
+    "end_beat_global_s": 15.766,
+    "local_end_beat": 37,
+    "n_melody_notes": 55,
+    "tempo_bpm": 137
+  },
+  {
+    "name": "Exes",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__exes__Chorus__DpgvOOEaxad.json",
+    "start_beat_global_s": 17.518,
+    "end_beat_global_s": 31.533,
+    "local_end_beat": 33,
+    "n_melody_notes": 61,
+    "tempo_bpm": 137
+  },
+  {
+    "name": "Exes",
+    "file": "/Users/jonathanwright/Desktop/handoff/data/theorytab_raw/tate-mcrae__exes__Chorus-Lead-Out__bWgMaabkglX.json",
+    "start_beat_global_s": 33.285,
+    "end_beat_global_s": 40.292,
+    "local_end_beat": 17,
+    "n_melody_notes": 20,
+    "tempo_bpm": 137
+  }
+]

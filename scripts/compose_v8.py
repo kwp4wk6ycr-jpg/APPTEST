@@ -44,7 +44,7 @@ import pretty_midi
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hitmetrics import analyze, score_metric
 import hitmetrics
-from targets_v8 import TARGETS as T2
+from targets import TARGETS as T2
 import voice_leading
 
 BPM = 108

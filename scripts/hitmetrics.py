@@ -33,76 +33,20 @@ import numpy as np
 import pretty_midi
 
 # ---------------------------------------------------------------------------
-# Target ranges (edit these as you re-derive norms from your own corpus)
+# Target ranges. SINGLE SOURCE OF TRUTH: scripts/targets.py, generated from
+# the QC-validated corpus by scripts/derive_targets.py (CI asserts
+# regenerating it is a no-op). targets.py imports nothing, so this import
+# cannot cycle.
+#
+# This module used to carry its OWN hardcoded TARGETS preset here, which is
+# what made the bare `python hitmetrics.py song.mid` CLI score against a
+# stale dict rather than any real targets file -- its numbers silently
+# disagreed with every documented figure unless you passed --targets. That
+# footgun is now retired: there is one dict, and this is it.
 # ---------------------------------------------------------------------------
-TARGETS = {
-    # melody
-    "pct_stepwise_or_repeat":  (0.75, 0.92),   # share of intervals <= 2 semitones
-    "pct_repeated_notes":      (0.15, 0.45),   # unison intervals (repetition figure)
-    "pitch_range_semitones":   (7, 14),        # ~octave, singable
-    "mean_abs_interval":       (1.2, 2.6),     # semitones
-    "leap_anomaly_count":      (1, 4),         # distinct leaps >= 5 semitones (the "one anomaly")
-    "arch_score":              (0.3, 1.0),     # phrase rise-then-fall tendency, -1..1
-    "pct_articulate_notes":    (0.85, 1.0),    # LITERATURE-DEFAULT/REASONED, NOT
-    # corpus-derived. Verified via targets_v10.py's build_targets() pipeline: every
-    # one of the 30 validated_midis/ corpus songs scores exactly 1.0 (hookpad_to_midi.py
-    # writes clean, fully-sustained note durations, so the corpus has zero examples of
-    # the click/truncation failure mode this metric exists to catch) -- a degenerate,
-    # zero-variance sample that can't yield a real CI band, so build_targets() leaves
-    # this key at its TARGETS default rather than manufacturing a fake band from an
-    # all-1.0 corpus. (0.85, 1.0) is a reasoned placeholder: real melodies should clear
-    # a 60ms click floor on nearly every note, with slack for legitimately fast passages.
-    # rhythm
-    "syncopation_index":       (0.15, 0.45),   # normalized LHL-style, medium = peak of inverted U
-    "tempo_bpm":               (88, 126),      # union of trap and dance-pop chart clusters
-    "onset_density":           (1.5, 5.0),     # melody onsets per second
-    # harmony
-    "mean_chord_surprise":     (2.2, 4.5),     # bits, vs corpus chord distribution
-    "n_unique_chords":         (3, 6),         # loop-based harmony
-    "chromatic_chord_share":   (0.0, 0.3),     # corpus-derived (targets_v10.py,
-    # n=30 full-song, prec=1.47) AFTER fixing chord_metrics() to use the
-    # already-detected `mode` when deciding what counts as diatonic. Previously
-    # chromatic_chord_share was computed against DIATONIC_MAJOR only, so every
-    # minor-key song's OWN tonic-relative diatonic chords (i, iv, v, bIII,
-    # bVI, bVII) were counted as "chromatic" -- this made the metric a near-
-    # binary major/minor detector (holdout: major-key mean 0.055, minor-key
-    # mean 0.907) rather than a measure of chromaticism, which is why its
-    # band had collapsed to the full (0.0, 1.0) unit interval. With the
-    # mode-aware fix the holdout distribution is genuinely concentrated near
-    # 0 (real hit songs are mostly diatonic) with a real, informative tail
-    # out to ~0.9 for songs that do borrow -- see reports/holdout_validation.md.
-    # structure
-    "time_to_first_hook_s":    (0.0, 15.0),
-    "hook_occurrences":        (3, 99),
-    "duration_s":              (150, 200),     # 2:30 - 3:20
-    # drums -- LITERATURE/CONVENTION, NOT corpus-derived. Hooktheory has no
-    # drum data; these come from general pop/EDM production convention, not
-    # a specific study or the validated_midis/ corpus. See drum_metrics()'s
-    # docstring and README.md's "Known issues" for full rationale.
-    "kicks_per_bar":           (2, 4),         # backbeat-simple (2/bar) through four-on-floor (4/bar)
-    "snare_backbeat_score":    (0.90, 1.0),    # near-universal backbeat placement (beats 2 & 4) in pop
-    "hihat_regularity":        (0.85, 1.0),    # consistent straight subdivision
-    "drum_syncopation_index":  (0.0, 0.15),    # rhythm-section backbone is much less syncopated than melody
-    # dynamics (velocity) -- LITERATURE-ONLY, NOT corpus-derived, added
-    # targets_v8. Same structural blocker as the drum block above: the
-    # Hooktheory Theorytab corpus has no velocity field at all, and
-    # hookpad_to_midi.py writes constant per-track velocities for every
-    # corpus MIDI, so there is nothing to recalibrate from. Values here are
-    # copied verbatim from targets_v8.py / targets_v8_dynamics.py (see that
-    # file for full citations); dynamics_metrics() OMITS these keys entirely
-    # for constant/near-constant-velocity MIDI (true of every corpus and
-    # compose_v3-v7.py file as of v8), so in practice these targets are
-    # inert no-ops against every MIDI this project has generated so far --
-    # they only activate once a file carries real, varied velocity data.
-    "downbeat_vs_weakbeat_velocity_delta": (3, 8),     # literature (KTH rules, converted to velocity units)
-    "metrical_accent_consistency":         (0.6, 1.0), # literature/convention
-    "phrase_velocity_arc_range":           (8, 20),    # literature/convention (Todd phrase-arch model + KTH phrase rule)
-    "phrase_arc_prevalence":               (0.5, 0.9), # literature/convention
-    "melody_velocity_range_full_track":    (35, 100),  # literature/convention (production/mixing convention, e.g. Izhaki)
-    "melody_velocity_std_dev":             (8, 18),    # literature/convention
-    "chorus_vs_verse_velocity_delta":      (5, 15),    # literature/convention (chorus-is-louder convention)
-    "final_chorus_velocity_lift":          (5, 12),    # convention (weakest-grounded: no cited number for the magnitude)
-}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from targets import TARGETS, SECTION_TARGETS, TARGET_META, DISPERSION  # noqa: E402,F401
+
 
 # Weights sum to 1.0 (composite == 1.0 iff every metric scores 1.0). Adding
 # the 4 drum metrics (.03 each = .12 total, reflecting their lower

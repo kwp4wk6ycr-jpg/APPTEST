@@ -30,7 +30,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import hitmetrics  # noqa: E402
-import targets_v10  # noqa: E402
+import derive_targets  # noqa: E402
+import targets  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(REPO, "scripts")
@@ -79,7 +80,7 @@ def _on_grid_midi(bpm, bars=8, path=None):
 @pytest.mark.parametrize("bpm", [90.0, 108.0, 143.0])
 def test_slice_preserves_source_tempo(bpm):
     pm = _on_grid_midi(bpm)
-    out = targets_v10.slice_midi_to_tempfile(pm, 0.0, 8 * 4 * 60.0 / bpm)
+    out = derive_targets.slice_midi_to_tempfile(pm, 0.0, 8 * 4 * 60.0 / bpm)
     assert out is not None
     try:
         sliced = pretty_midi.PrettyMIDI(out)
@@ -98,7 +99,7 @@ def test_slice_of_on_grid_music_stays_on_grid():
     beat = 60.0 / bpm
     full = hitmetrics.syncopation_index(pm, hitmetrics.melody_metrics(pm.instruments[0])[1])
 
-    out = targets_v10.slice_midi_to_tempfile(pm, 4 * beat, 20 * beat)
+    out = derive_targets.slice_midi_to_tempfile(pm, 4 * beat, 20 * beat)
     assert out is not None
     try:
         sliced = pretty_midi.PrettyMIDI(out)
@@ -123,7 +124,7 @@ def test_slice_preserves_a_multi_tempo_map():
     pm._tick_scales = [(0, 60.0 / (80.0 * res)), (res * 8, 60.0 / (160.0 * res))]
     pm._update_tick_to_time(res * 64)
 
-    out = targets_v10.slice_midi_to_tempfile(pm, 0.0, 16.0)
+    out = derive_targets.slice_midi_to_tempfile(pm, 0.0, 16.0)
     assert out is not None
     try:
         tempi = list(pretty_midi.PrettyMIDI(out).get_tempo_changes()[1])
@@ -142,7 +143,7 @@ def test_slice_origin_snaps_to_a_bar_line():
     pm = _on_grid_midi(bpm)
     bar = 4 * 60.0 / bpm
     # Ask for a window starting a 16th AFTER the bar line.
-    assert targets_v10._slice_origin(pm, bar * 2 + 0.05) == pytest.approx(bar * 2, abs=1e-6)
+    assert derive_targets.slice_origin(pm, bar * 2 + 0.05) == pytest.approx(bar * 2, abs=1e-6)
 
 
 # ---------------------------------------------------------------------------
@@ -157,8 +158,8 @@ def test_normalised_bands_agree_across_units(metric):
 
     This is the cheapest available detector: it needs no ground truth, only
     internal consistency."""
-    full = targets_v10.TARGETS.get(metric)
-    sec = targets_v10.SECTION_TARGETS.get(metric)
+    full = targets.TARGETS.get(metric)
+    sec = targets.SECTION_TARGETS.get(metric)
     if full is None or sec is None:
         pytest.skip(f"{metric} not derived at both units")
     lo = max(full[0], sec[0])

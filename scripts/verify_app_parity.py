@@ -227,8 +227,8 @@ RETENTION_TOL = 0.05
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("candidate", help="JSON exported from the app")
-    ap.add_argument("--targets", default="targets_v7",
-                    help="target module to score against (default targets_v7)")
+    ap.add_argument("--targets", default="targets",
+                    help="target module to score against (default: the canonical targets.py)")
     ap.add_argument("--tol", type=float, default=0.02, help="relative tolerance")
     args = ap.parse_args()
 

@@ -65,7 +65,7 @@ import hitmetrics
 # hook_occurrences) that the v8 bands hid. No note changed -- this only stops
 # the composer and the docs disagreeing about what it is being measured
 # against. Collapses to a single `targets.py` in Phase 1.
-from targets_v10 import TARGETS as T2
+from targets import TARGETS as T2
 import voice_leading
 
 BPM = 108
@@ -454,7 +454,7 @@ def full_score(path):
         res = analyze(path)
     finally:
         hitmetrics.TARGETS = orig
-    print(f"\n=== {path} ===  key {res['detected_key']}  (scored vs. targets_v10)")
+    print(f"\n=== {path} ===  key {res['detected_key']}  (scored vs. targets.py)")
     print(f"{'metric':32}{'value':>10}{'target':>16}{'score':>7}")
     print("-" * 66)
     for k in T2:
@@ -468,7 +468,7 @@ def full_score(path):
         flag = "" if s >= .999 else ("  <-LOW" if v < lo else "  <-HIGH")
         print(f"{k:32}{vs:>10}{f'{lo}-{hi}':>16}{s:>7.2f}{flag}")
     print("-" * 66)
-    print(f"COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets_v10): {res['composite_score']:.3f}")
+    print(f"COMPOSITE (weighted per hitmetrics.WEIGHTS, vs targets.py): {res['composite_score']:.3f}")
     return res['composite_score'], res
 
 

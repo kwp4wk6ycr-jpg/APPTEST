@@ -58,13 +58,15 @@ jobs:
       - name: Run the full test suite
         run: python -m pytest tests/ -q --durations=10
 
-      # Belt-and-braces: the two shipped parity scripts are also wrapped by
-      # tests/test_parity_harness.py, but run them directly too so their full
-      # human-readable diff output lands in the CI log on failure.
+      # Belt-and-braces: these are also wrapped by tests/, but run directly
+      # too so their full human-readable diff output lands in the CI log.
+      - name: targets.py is not stale (regeneration must be a no-op)
+        run: python scripts/derive_targets.py --check
+
       - name: App scorer parity (JS engine vs hitmetrics.py)
         run: |
           python scripts/verify_app_parity.py \
-            tests/fixtures/app_export_track_v8.json --targets targets_v8
+            tests/fixtures/app_export_track_v8.json --targets targets
 
       - name: Theory-analysis parity (JS engine vs quirk_profile.py)
         run: |

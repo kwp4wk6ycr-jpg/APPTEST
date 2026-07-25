@@ -41,25 +41,23 @@ TEMPLATE = os.path.join(REPO, "app", "hit-lab.template.html")
 OUT_HTML = os.path.join(REPO, "app", "hit-lab.html")
 INSTALL_DIR = os.path.expanduser("~/Library/Application Support/Music Generation Lab")
 
-TARGET_FILES = ["targets_v5.py", "targets_v6.py", "targets_v7.py"]
-DEFAULT_SET = "targets_v7"
-
-# The project's actual source of truth, declared so the gap below is STATED
-# rather than silent. The app shipped pinned to targets_v7 while the project
-# moved to v8, v9 and v10, which is precisely the drift this script was
-# written to prevent -- it just moved from "hand-copied constants" to
-# "hardcoded TARGET_FILES list".
+# ONE target set, the project's canonical one. Phase 1 collapsed ten
+# targets_v*.py modules into a single generated `targets.py`, which is a
+# LITERAL dict -- so load_targets()'s ast path reads it natively and the app
+# can no longer ship a different set of numbers than the rest of the project.
 #
-# It is NOT simply repointed at v10, for two concrete reasons:
-#   1. load_targets() ast.literal_eval's a literal TARGETS dict. targets_v10
-#      computes its bands at import time, so there is no literal to read.
-#   2. The app's JS engine scores 19 metrics; v10 defines 28. Feeding it v10
-#      would render 9 targets the app cannot compute -- more ambiguity, not
-#      less.
-# Both dissolve in Phase 1, when the targets collapse into a single literal
-# `targets.py` that this ast path reads natively. Until then this constant
-# plus the build-time banner keeps the staleness visible.
-CANONICAL_TARGET_SET = "targets_v10"
+# The app used to be pinned to targets_v7 while the project moved on to v8,
+# v9 and v10. That is the drift this script exists to prevent; it had merely
+# relocated from "hand-copied constants" into "hardcoded TARGET_FILES list".
+# Deriving the list from one canonical file removes the place drift can live.
+#
+# Note the app's JS scorer implements a SUBSET of targets.py's 28 metrics
+# (it has no dynamics/velocity port). renderTargets() skips any metric absent
+# from the injected set, and the composite renormalises over what it actually
+# scored, exactly as hitmetrics.analyze() does -- so the subset is safe, it
+# just means the app reports on fewer metrics than the Python CLI.
+TARGET_FILES = ["targets.py"]
+DEFAULT_SET = "targets"
 
 # Per-metric plain-English descriptions for the app's Targets tab. Provenance
 # is parsed from each target file's own trailing comments (below), NOT
@@ -176,19 +174,18 @@ def load_from_hitmetrics():
 
 def load_dispersion():
     """DISPERSION (per-metric corpus [p20, p80] spread). Unlike load_targets()
-    / load_from_hitmetrics(), this one actually IMPORTS targets_v8_dispersion
-    rather than AST-parsing it as a literal: DISPERSION is itself computed
-    (TARGETS[k][1] - TARGETS[k][0]) rather than hardcoded, specifically so it
-    can't drift from targets_v8.TARGETS -- see that file's header. Both
-    targets_v8.py and targets_v8_dispersion.py are pure data/arithmetic (no
-    numpy/pretty_midi), so importing them keeps this script's
-    no-heavy-deps property intact. Feeds the app's riff-centered
-    melody-analysis mode: the width to put around a riff's own measured
-    value, taken from the same corpus statistic that produced TARGETS
-    itself."""
+    / load_from_hitmetrics(), this one IMPORTS rather than AST-parsing:
+    DISPERSION is computed (TARGETS[k][1] - TARGETS[k][0]) rather than
+    hardcoded, specifically so it can't drift from the bands it describes.
+    targets.py is pure data (no numpy/pretty_midi), so importing it keeps
+    this script's no-heavy-deps property intact. Feeds the app's
+    riff-centered melody-analysis mode: the width to put around a riff's own
+    measured value, taken from the same corpus statistic that produced
+    TARGETS itself. Was targets_v8_dispersion.py, a whole module that existed
+    only to compute this one dict comprehension."""
     sys.path.insert(0, SCRIPTS)
-    import targets_v8_dispersion
-    return dict(targets_v8_dispersion.DISPERSION)
+    import targets
+    return dict(targets.DISPERSION)
 
 
 def load_chord_prior():
@@ -309,7 +306,7 @@ def main():
     print(f"  [ok] hitmetrics.py: {len(weights)} weights")
     print(f"  [ok] chord_prior_2020s.json: {len(prior)} chords "
           f"(n={prior_meta.get('n_songs_final', '?')} songs)")
-    print(f"  [ok] targets_v8_dispersion.py: {len(dispersion)} dispersion widths")
+    print(f"  [ok] targets.py DISPERSION: {len(dispersion)} band widths")
 
     norm_model = load_norm_model()
     schema_frames = load_schema_frames()
@@ -345,17 +342,11 @@ def main():
     validated_n = len(glob.glob(os.path.join(REPO, "data", "validated_midis", "*.mid")))
     corpus_desc = (f"{validated_n}-song Hooktheory-Theorytab corpus"
                    if validated_n else "Hooktheory-Theorytab corpus")
-    stale = "" if DEFAULT_SET == CANONICAL_TARGET_SET else \
-        f" · APP TARGETS ARE {DEFAULT_SET}; PROJECT CANONICAL IS {CANONICAL_TARGET_SET}"
     provenance_line = (
         f"{DEFAULT_SET}.py · {corpus_desc} · "
-        f"empirical chord prior ({corpus_n:,} songs){stale}" if corpus_n else
-        f"{DEFAULT_SET}.py · {corpus_desc}{stale}"
+        f"empirical chord prior ({corpus_n:,} songs)" if corpus_n else
+        f"{DEFAULT_SET}.py · {corpus_desc}"
     )
-    if stale:
-        print(f"\n  [STALE] app ships {DEFAULT_SET}, project canonical is "
-              f"{CANONICAL_TARGET_SET}. The app's numbers are NOT the "
-              f"project's numbers. See CANONICAL_TARGET_SET in this file.\n")
 
     payload = {
         "built_at": datetime.date.today().isoformat(),

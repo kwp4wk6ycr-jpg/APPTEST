@@ -33,7 +33,9 @@ def _run(argv):
                           capture_output=True, text=True, timeout=300)
 
 
-@pytest.mark.parametrize("targets", ["targets_v7", "targets_v8"])
+# Phase 1: was parametrized over targets_v7/targets_v8. There is now exactly
+# one target set, so there is exactly one case.
+@pytest.mark.parametrize("targets", ["targets"])
 def test_app_parity_harness(targets):
     """verify_app_parity.py must PASS: the app's JS scorer agrees with
     hitmetrics.py on every shared-definition metric for the canonical export."""

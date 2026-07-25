@@ -100,10 +100,15 @@ def test_v9_section_targets_beat_v8_on_real_holdout():
         return
     with open(persong_path) as fh:
         persong = json.load(fh)
-    import targets_v8
-    import targets_v9
-    r8, _ = V.validate(targets_v8.TARGETS, persong, include_confounded=True)
-    r9, _ = V.validate(targets_v9.SECTION_TARGETS, persong, include_confounded=True)
+    # Phase 1: was targets_v8.TARGETS vs targets_v9.SECTION_TARGETS, two frozen
+    # historical modules. Restated against the CURRENT canonical bands, which
+    # makes it a live regression test rather than a statement about deleted
+    # files -- the finding under test is about the UNIT OF ANALYSIS (sections
+    # match the holdout's unit; full-song concatenations do not), and that
+    # claim should hold for whatever bands are current.
+    import targets
+    r8, _ = V.validate(targets.TARGETS, persong, include_confounded=True)
+    r9, _ = V.validate(targets.SECTION_TARGETS, persong, include_confounded=True)
 
     # Compare coverage excluding the PROVISIONAL syncopation metric (its band
     # is a known-untrustworthy placeholder while the converter/metric rewrite

@@ -334,132 +334,72 @@
 const PROJECT = {
  "built_at": "2026-07-25",
  "built_from": [
-  "targets_v5.py",
-  "targets_v6.py",
-  "targets_v7.py",
+  "targets.py",
   "hitmetrics.py",
   "chord_prior_2020s.json"
  ],
- "default_target_set": "targets_v7",
+ "default_target_set": "targets",
  "target_sets": {
-  "targets_v5": {
+  "targets": {
    "pct_stepwise_or_repeat": [
-    0.57,
-    0.86
+    0.64,
+    0.82
    ],
    "pct_repeated_notes": [
-    0.23,
-    0.5
+    0.19,
+    0.47
    ],
    "pitch_range_semitones": [
-    14,
-    19
+    15,
+    31
    ],
    "mean_abs_interval": [
     1.4,
-    2.41
-   ],
-   "arch_score": [
-    -0.13,
-    0.27
+    2.67
    ],
    "leap_anomaly_count": [
-    21,
-    83
+    3,
+    9
+   ],
+   "arch_score": [
+    -0.2,
+    0.27
+   ],
+   "pct_articulate_notes": [
+    0.85,
+    1
    ],
    "syncopation_index": [
-    0.22,
-    0.48
+    0.1,
+    0.4
    ],
    "tempo_bpm": [
     99,
     122
    ],
    "onset_density": [
-    1.5,
-    5.0
+    0.96,
+    3.09
    ],
    "mean_chord_surprise": [
-    2.42,
-    6.1
+    2.93,
+    4.69
    ],
    "n_unique_chords": [
-    2,
-    6
+    3,
+    8
    ],
    "chromatic_chord_share": [
-    0.0,
-    1.0
+    0,
+    0.3
    ],
    "time_to_first_hook_s": [
-    0.0,
-    15.0
+    0.48,
+    93.04
    ],
    "hook_occurrences": [
     3,
-    99
-   ],
-   "duration_s": [
-    150,
-    220
-   ]
-  },
-  "targets_v6": {
-   "pct_stepwise_or_repeat": [
-    0.67,
-    0.77
-   ],
-   "pct_repeated_notes": [
-    0.24,
-    0.43
-   ],
-   "pitch_range_semitones": [
-    19,
-    28
-   ],
-   "mean_abs_interval": [
-    1.83,
-    2.41
-   ],
-   "arch_score": [
-    -0.12,
-    0.27
-   ],
-   "leap_anomaly_count": [
-    29,
-    67
-   ],
-   "syncopation_index": [
-    0.22,
-    0.35
-   ],
-   "tempo_bpm": [
-    99,
-    122
-   ],
-   "onset_density": [
-    1.5,
-    5.0
-   ],
-   "mean_chord_surprise": [
-    3.14,
-    4.41
-   ],
-   "n_unique_chords": [
-    4,
-    6
-   ],
-   "chromatic_chord_share": [
-    0.0,
-    0.89
-   ],
-   "time_to_first_hook_s": [
-    0.0,
-    15.0
-   ],
-   "hook_occurrences": [
-    3,
-    99
+    8
    ],
    "duration_s": [
     150,
@@ -471,93 +411,47 @@ const PROJECT = {
    ],
    "snare_backbeat_score": [
     0.9,
-    1.0
+    1
    ],
    "hihat_regularity": [
     0.85,
-    1.0
+    1
    ],
    "drum_syncopation_index": [
-    0.0,
+    0,
     0.15
-   ]
-  },
-  "targets_v7": {
-   "pct_stepwise_or_repeat": [
-    0.67,
-    0.77
    ],
-   "pct_repeated_notes": [
-    0.24,
-    0.43
-   ],
-   "pitch_range_semitones": [
-    19,
-    28
-   ],
-   "mean_abs_interval": [
-    1.83,
-    2.41
-   ],
-   "arch_score": [
-    -0.06,
-    0.18
-   ],
-   "leap_anomaly_count": [
-    4,
-    7
-   ],
-   "syncopation_index": [
-    0.22,
-    0.35
-   ],
-   "tempo_bpm": [
-    99,
-    122
-   ],
-   "onset_density": [
-    1.5,
-    5.0
-   ],
-   "mean_chord_surprise": [
-    3.25,
-    4.31
-   ],
-   "n_unique_chords": [
+   "downbeat_vs_weakbeat_velocity_delta": [
     3,
-    6
+    8
    ],
-   "chromatic_chord_share": [
-    0.0,
-    0.79
+   "metrical_accent_consistency": [
+    0.6,
+    1
    ],
-   "time_to_first_hook_s": [
-    0.0,
-    15.0
+   "phrase_velocity_arc_range": [
+    8,
+    20
    ],
-   "hook_occurrences": [
-    3,
-    99
+   "phrase_arc_prevalence": [
+    0.5,
+    0.9
    ],
-   "duration_s": [
-    150,
-    220
+   "melody_velocity_range_full_track": [
+    35,
+    100
    ],
-   "kicks_per_bar": [
-    2,
-    4
+   "melody_velocity_std_dev": [
+    8,
+    18
    ],
-   "snare_backbeat_score": [
-    0.9,
-    1.0
+   "chorus_vs_verse_velocity_delta": [
+    5,
+    15
    ],
-   "hihat_regularity": [
-    0.85,
-    1.0
-   ],
-   "drum_syncopation_index": [
-    0.0,
-    0.15
+   "final_chorus_velocity_lift": [
+    5,
+    12
    ]
   }
  },
@@ -592,16 +486,19 @@ const PROJECT = {
   "final_chorus_velocity_lift": 0.014625
  },
  "dispersion": {
-  "pct_stepwise_or_repeat": 0.1,
-  "pct_repeated_notes": 0.19,
-  "pitch_range_semitones": 9,
-  "mean_abs_interval": 0.58,
-  "leap_anomaly_count": 3,
-  "arch_score": 0.24,
-  "syncopation_index": 0.13,
-  "mean_chord_surprise": 1.06,
-  "n_unique_chords": 3,
-  "chromatic_chord_share": 0.79
+  "pct_stepwise_or_repeat": 0.18,
+  "pct_repeated_notes": 0.28,
+  "pitch_range_semitones": 16,
+  "mean_abs_interval": 1.27,
+  "leap_anomaly_count": 6,
+  "arch_score": 0.47,
+  "syncopation_index": 0.3,
+  "onset_density": 2.13,
+  "mean_chord_surprise": 1.76,
+  "n_unique_chords": 5,
+  "chromatic_chord_share": 0.3,
+  "time_to_first_hook_s": 92.56,
+  "hook_occurrences": 5
  },
  "chord_prior": {
   "I": 0.219185,
@@ -721,8 +618,9 @@ const PROJECT = {
   "pct_repeated_notes",
   "pitch_range_semitones",
   "mean_abs_interval",
-  "arch_score",
   "leap_anomaly_count",
+  "arch_score",
+  "pct_articulate_notes",
   "syncopation_index",
   "tempo_bpm",
   "onset_density",
@@ -735,7 +633,15 @@ const PROJECT = {
   "kicks_per_bar",
   "snare_backbeat_score",
   "hihat_regularity",
-  "drum_syncopation_index"
+  "drum_syncopation_index",
+  "downbeat_vs_weakbeat_velocity_delta",
+  "metrical_accent_consistency",
+  "phrase_velocity_arc_range",
+  "phrase_arc_prevalence",
+  "melody_velocity_range_full_track",
+  "melody_velocity_std_dev",
+  "chorus_vs_verse_velocity_delta",
+  "final_chorus_velocity_lift"
  ],
  "metric_info": {
   "pct_stepwise_or_repeat": {
@@ -754,13 +660,17 @@ const PROJECT = {
    "provenance": "corpus-hooktheory",
    "desc": "Average absolute melodic interval size."
   },
+  "leap_anomaly_count": {
+   "provenance": "corpus-hooktheory",
+   "desc": "Count of DISTINCT leap sizes >= 5 semitones ('the one anomaly')."
+  },
   "arch_score": {
    "provenance": "corpus-hooktheory",
    "desc": "Phrase rise-then-fall tendency, -1..1, from per-half regression slopes."
   },
-  "leap_anomaly_count": {
-   "provenance": "corpus-hooktheory",
-   "desc": "Count of DISTINCT leap sizes >= 5 semitones ('the one anomaly')."
+  "pct_articulate_notes": {
+   "provenance": "literature",
+   "desc": ""
   },
   "syncopation_index": {
    "provenance": "corpus-hooktheory",
@@ -771,7 +681,7 @@ const PROJECT = {
    "desc": "Tempo."
   },
   "onset_density": {
-   "provenance": "literature",
+   "provenance": "corpus-hooktheory",
    "desc": "Melody note onsets per second."
   },
   "mean_chord_surprise": {
@@ -787,11 +697,11 @@ const PROJECT = {
    "desc": "Share of chords outside the diatonic major set."
   },
   "time_to_first_hook_s": {
-   "provenance": "literature",
+   "provenance": "corpus-hooktheory",
    "desc": "When the most-repeated melodic figure first lands."
   },
   "hook_occurrences": {
-   "provenance": "literature",
+   "provenance": "corpus-hooktheory",
    "desc": "How many times that figure recurs."
   },
   "duration_s": {
@@ -813,9 +723,41 @@ const PROJECT = {
   "drum_syncopation_index": {
    "provenance": "literature-convention",
    "desc": "Syncopation of the kick+snare backbone (kept well below the melody's)."
+  },
+  "downbeat_vs_weakbeat_velocity_delta": {
+   "provenance": "literature",
+   "desc": ""
+  },
+  "metrical_accent_consistency": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "phrase_velocity_arc_range": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "phrase_arc_prevalence": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "melody_velocity_range_full_track": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "melody_velocity_std_dev": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "chorus_vs_verse_velocity_delta": {
+   "provenance": "literature-convention",
+   "desc": ""
+  },
+  "final_chorus_velocity_lift": {
+   "provenance": "convention",
+   "desc": ""
   }
  },
- "provenance_line": "targets_v7.py \u00b7 30-song Hooktheory-Theorytab corpus \u00b7 empirical chord prior (38,686 songs) \u00b7 APP TARGETS ARE targets_v7; PROJECT CANONICAL IS targets_v10",
+ "provenance_line": "targets.py \u00b7 30-song Hooktheory-Theorytab corpus \u00b7 empirical chord prior (38,686 songs)",
  "norm_model": {
   "generator": "scripts/norm_model.py",
   "config": {

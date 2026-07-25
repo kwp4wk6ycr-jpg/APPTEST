@@ -230,7 +230,7 @@ def test_harmonic_rhythm_accelerates_at_section_ends(track):
 # ---------------------------------------------------------------------------
 def test_harmony_identity_and_key_survive(track):
     import hitmetrics
-    from targets_v8 import TARGETS
+    from targets import TARGETS
     _pm, path = track
     orig = dict(hitmetrics.TARGETS)
     hitmetrics.TARGETS = TARGETS

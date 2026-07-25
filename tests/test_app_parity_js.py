@@ -99,10 +99,19 @@ def test_melody_metrics_parity(prelude, name):
     js = jsengine.run_js("__emit(melodyMetrics(%s).metrics);" % json.dumps(notes), prelude)
     pm = _pm_from_notes(notes)
     py, _ = H.melody_metrics(pm.instruments[0])
-    for k in ("pct_stepwise_or_repeat", "pct_repeated_notes",
-              "pitch_range_semitones", "mean_abs_interval",
-              "leap_anomaly_count", "arch_score", "n_melody_notes",
-              "pct_articulate_notes"):
+
+    # Compare EVERY key both engines emit, and require the key sets to match.
+    #
+    # This used to iterate a hardcoded list of eight metric names, which meant a
+    # metric added to one engine and not the other passed silently -- the test
+    # simply never looked at it. Phase 2.2 added five melody metrics and this
+    # test stayed green without checking any of them. Deriving the comparison
+    # from the outputs themselves means there is no list to forget to update:
+    # adding a metric to Python and not to the template now fails here.
+    assert set(js) == set(py), (
+        f"{name}: engines emit different melody metrics -- "
+        f"JS-only {sorted(set(js) - set(py))}, PY-only {sorted(set(py) - set(js))}")
+    for k in sorted(py):
         assert float(js[k]) == pytest.approx(float(py[k]), abs=1e-9), \
             f"{name}.{k}: JS={js[k]} PY={py[k]}"
 
@@ -121,6 +130,54 @@ def test_pct_articulate_notes_parity_mixed_durations(prelude):
     assert float(js["pct_articulate_notes"]) == pytest.approx(4 / 6)
     assert float(py["pct_articulate_notes"]) == pytest.approx(4 / 6)
     assert float(js["pct_articulate_notes"]) == pytest.approx(float(py["pct_articulate_notes"]))
+
+
+def test_articulation_metrics_parity_discriminating_durations(prelude):
+    """Parity for the Phase 2.2 duration metrics, on notes chosen so each one
+    lands strictly between its extremes in BOTH engines.
+
+    The parametrized MELODIES fixtures cannot do this job: every note there is
+    0.05s long on a 0.25s grid, so the legato ratio is 0.2 for all of them and
+    pct_staccato reads 1.0 whatever the threshold is. Verified by mutation --
+    changing the JS STACCATO_LEGATO_RATIO from 0.5 to 0.7 left the whole parity
+    suite green. A metric compared only at a saturated value is not tested.
+
+    Durations here give ratios of 0.90/0.20/0.60/0.10 against a 0.5s IOI, so
+    pct_staccato is 2/4 -- it moves if either engine's threshold moves -- and
+    dur_cv is nonzero because the durations genuinely differ.
+    """
+    pitches = [60, 62, 64, 65, 67]
+    durs = [0.45, 0.10, 0.30, 0.05, 0.20]
+    notes = [{"pitch": p, "start": i * 0.5, "end": i * 0.5 + d}
+             for i, (p, d) in enumerate(zip(pitches, durs))]
+    js = jsengine.run_js("__emit(melodyMetrics(%s).metrics);" % json.dumps(notes), prelude)
+    pm = _pm_from_notes(notes)
+    py, _ = H.melody_metrics(pm.instruments[0])
+
+    # Neither saturated nor degenerate -- otherwise this test would pass for the
+    # same bad reason the parametrized fixtures did.
+    assert 0.0 < float(py["pct_staccato"]) < 1.0
+    assert 0.0 < float(py["mean_legato_ratio"]) < 1.0
+    assert float(py["dur_cv"]) > 0.0
+    assert float(py["pct_staccato"]) == pytest.approx(2 / 4)
+
+    for k in ("mean_legato_ratio", "pct_staccato", "dur_cv", "mono_overlap_share"):
+        assert float(js[k]) == pytest.approx(float(py[k]), abs=1e-9), \
+            f"{k}: JS={js[k]} PY={py[k]}"
+
+
+def test_mono_overlap_share_parity_when_violated(prelude):
+    """mono_overlap_share is 0.0 on all 30 corpus songs, so a fixture of clean
+    notes would compare it only at its floor -- the same saturation trap as
+    above. These notes deliberately sustain past the next onset."""
+    # Every note runs 0.6s on a 0.5s grid, so all 4 transitions overlap by 100ms.
+    notes = [{"pitch": p, "start": i * 0.5, "end": i * 0.5 + 0.6}
+             for i, p in enumerate([60, 62, 64, 65, 67])]
+    js = jsengine.run_js("__emit(melodyMetrics(%s).metrics);" % json.dumps(notes), prelude)
+    pm = _pm_from_notes(notes)
+    py, _ = H.melody_metrics(pm.instruments[0])
+    assert float(py["mono_overlap_share"]) == pytest.approx(1.0)
+    assert float(js["mono_overlap_share"]) == pytest.approx(float(py["mono_overlap_share"]))
 
 
 def test_mono_reduction_parity(prelude):

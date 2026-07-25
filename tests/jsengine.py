@@ -199,8 +199,11 @@ def scoring_prelude():
     the PROJECT payload, the module-level consts the functions close over,
     and the functions themselves."""
     consts = extract_consts(["DIATONIC", "ARCH_SLOPE_EPS", "MONO_CLUSTER_S",
-                             "ARTICULATE_DURATION_FLOOR_S", "LHL_W"])
-    fns = extract_functions(["slope", "monoReduce", "melodyMetrics",
+                             "ARTICULATE_DURATION_FLOOR_S", "LHL_W",
+                             # Phase 2.2 articulation metrics
+                             "STACCATO_LEGATO_RATIO", "MONO_OVERLAP_TOLERANCE_S"])
+    fns = extract_functions(["slope", "monoReduce", "articulationMetrics",
+                             "melodyMetrics",
                              "syncFromOnsets", "chordMetrics", "hookMetrics",
                              "drumMetrics", "scoreMetric"])
     return ("const PROJECT = %s;\n" % json.dumps(project_stub())) + consts + "\n" + fns

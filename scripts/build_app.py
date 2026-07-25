@@ -131,6 +131,20 @@ def load_targets(path):
     return {k: list(v) for k, v in targets.items()}, prov
 
 
+def _literal_assign(path, names):
+    """Read top-level literal assignments out of a module by AST, without
+    importing it -- so this script stays runnable without numpy/pretty_midi."""
+    with open(path) as fh:
+        tree = ast.parse(fh.read())
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            name = getattr(node.targets[0], "id", None)
+            if name in names:
+                found[name] = ast.literal_eval(node.value)
+    return found
+
+
 def load_from_hitmetrics():
     """WEIGHTS, DIATONIC_MAJOR, and the chord-template-match constants, read
     as source (not imported) so this script stays runnable without
@@ -140,27 +154,30 @@ def load_from_hitmetrics():
     best-template-match formula -- these constants must come from
     hitmetrics.py itself, not be re-guessed in the template, or the gate
     could silently drift out of sync with what actually scores a rendered
-    MIDI."""
-    with open(os.path.join(SCRIPTS, "hitmetrics.py")) as fh:
-        src = fh.read()
-    tree = ast.parse(src)
-    weights, diatonic = None, None
-    mismatch = missing = presence = None
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            name = getattr(node.targets[0], "id", None)
-            if name == "WEIGHTS":
-                weights = ast.literal_eval(node.value)
-            elif name == "DIATONIC_MAJOR":
-                diatonic = ast.literal_eval(node.value)
-            elif name == "CHORD_TEMPLATE_MISMATCH_PENALTY":
-                mismatch = ast.literal_eval(node.value)
-            elif name == "CHORD_TEMPLATE_MISSING_PENALTY":
-                missing = ast.literal_eval(node.value)
-            elif name == "CHORD_TONE_PRESENCE_FRACTION":
-                presence = ast.literal_eval(node.value)
+    MIDI.
+
+    WEIGHTS now comes from targets.py, not hitmetrics.py: Phase 2.4 made it
+    derived output (1/prec per metric) rather than 28 hand floats, so it is
+    generated alongside the bands. Reading it from hitmetrics.py used to work
+    only because it was hand-written there; after the move that lookup found
+    nothing and this raised. It is the same one-source-of-truth argument as the
+    bands themselves -- and note WEIGHTS is now the app's only signal of which
+    metrics are SCORED, since constraints and reported-only metrics carry no
+    weight by construction."""
+    hm = _literal_assign(
+        os.path.join(SCRIPTS, "hitmetrics.py"),
+        {"DIATONIC_MAJOR", "CHORD_TEMPLATE_MISMATCH_PENALTY",
+         "CHORD_TEMPLATE_MISSING_PENALTY", "CHORD_TONE_PRESENCE_FRACTION"})
+    diatonic = hm.get("DIATONIC_MAJOR")
+    mismatch = hm.get("CHORD_TEMPLATE_MISMATCH_PENALTY")
+    missing = hm.get("CHORD_TEMPLATE_MISSING_PENALTY")
+    presence = hm.get("CHORD_TONE_PRESENCE_FRACTION")
+
+    weights = _literal_assign(os.path.join(SCRIPTS, "targets.py"),
+                              {"WEIGHTS"}).get("WEIGHTS")
     if weights is None:
-        raise SystemExit("No WEIGHTS dict found in hitmetrics.py")
+        raise SystemExit("No WEIGHTS dict found in targets.py -- regenerate it "
+                         "with `python scripts/derive_targets.py`")
     if mismatch is None or missing is None or presence is None:
         raise SystemExit("Missing one of the CHORD_TEMPLATE_* / CHORD_TONE_PRESENCE_FRACTION "
                           "constants in hitmetrics.py")
@@ -303,7 +320,7 @@ def main():
     weights, diatonic, chord_template_constants = load_from_hitmetrics()
     prior, prior_meta = load_chord_prior()
     dispersion = load_dispersion()
-    print(f"  [ok] hitmetrics.py: {len(weights)} weights")
+    print(f"  [ok] targets.py: {len(weights)} scored-metric weights")
     print(f"  [ok] chord_prior_2020s.json: {len(prior)} chords "
           f"(n={prior_meta.get('n_songs_final', '?')} songs)")
     print(f"  [ok] targets.py DISPERSION: {len(dispersion)} band widths")

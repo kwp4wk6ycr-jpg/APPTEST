@@ -52,6 +52,46 @@ import tempfile
 import pretty_midi
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _bootstrap_targets_module():
+    """Let this generator run against a targets.py that predates its own output.
+
+    THE CYCLE. derive_targets imports hitmetrics (for analyze(), to measure the
+    corpus); hitmetrics imports targets; and targets is what derive_targets
+    WRITES. So the moment a new export is added to render(), the generator can
+    no longer start: hitmetrics fails on `from targets import <new name>` before
+    any measuring happens, and the only file that could fix it is the one that
+    cannot be generated. Phase 2 hit this adding METRIC_ROLE/WEIGHTS.
+
+    The tempting fix is a tolerant import in hitmetrics (getattr with a
+    fallback). That would be the project's own worst pattern: a stale targets.py
+    would then load silently and score against defaults, which is precisely the
+    footgun Phase 1.1 retired when the bare CLI scored against a stale built-in
+    preset. hitmetrics must keep failing loudly.
+
+    So the escape hatch lives here, in the generator, where it is inert for
+    scoring. Names absent from targets.py are seeded EMPTY -- not with plausible
+    values -- so anything that actually depended on them during derivation would
+    produce visibly empty output rather than quietly wrong numbers. Nothing on
+    the measurement path does: analyze() needs metric definitions, and only its
+    composite (which derivation ignores) reads WEIGHTS/METRIC_ROLE.
+
+    After one successful run targets.py has the keys and this is a no-op. It
+    stays because the next new export would hit the identical wall.
+    """
+    import targets
+    for name, default in (("METRIC_ROLE", {}), ("CONSTRAINTS", {}),
+                          ("REPORTED", {}), ("CORPUS_MOMENTS", {}),
+                          ("WEIGHTS", {})):
+        if not hasattr(targets, name):
+            print(f"  [bootstrap] targets.py has no {name} yet; seeding empty "
+                  f"for this derivation run only")
+            setattr(targets, name, default)
+
+
+_bootstrap_targets_module()
+
 from hitmetrics import analyze, load_section_labels  # noqa: E402
 from corpus_stats import summarize  # noqa: E402
 
@@ -163,22 +203,109 @@ LITERATURE_BANDS = {
 NON_SECTION_KEYS = {
     "tempo_bpm", "duration_s",
     "kicks_per_bar", "snare_backbeat_score", "hihat_regularity",
-    "drum_syncopation_index",
+    "drum_syncopation_index", "hihat_timing_std_ms",
+}
+
+
+# ---------------------------------------------------------------------------
+# METRIC ROLES -- what each metric is FOR. Phase 2.
+#
+# Every metric used to be scored the same way: band membership, weighted into
+# one composite. That single category is what manufactured "free points". A
+# metric that every valid input satisfies (pct_articulate_notes reads exactly
+# 1.0 on all 30 corpus songs) contributes its full weight unconditionally --
+# it looks like evidence and is arithmetic. And a metric whose CI spans its
+# whole range (chromatic_chord_share, prec=1.47) is scored as confidently as
+# one with prec=0.19.
+#
+# Three roles, one job each:
+#
+#   "scored"     -- has a defensible band AND discriminates. Enters the
+#                   composite; carries a weight.
+#   "constraint" -- a validity check. The correct value is known a priori, not
+#                   calibrated: melody notes must be audible, a monophonic line
+#                   must not overlap itself. Checked and reported pass/fail,
+#                   NEVER in the composite. A constraint cannot be a free point
+#                   because it carries no weight to give away, and it must not
+#                   be traded off against style -- an unsingable melody is not
+#                   redeemed by good syncopation.
+#   "reported"   -- computed and printed, deliberately not scored, because the
+#                   evidence cannot support a band. Kept visible rather than
+#                   deleted: they are informative to a human reading a report
+#                   and they are the honest record of what this corpus cannot
+#                   yet resolve.
+#
+# The invariant, asserted in tests/test_targets_generated.py: role == "scored"
+# iff the metric is in WEIGHTS. Declaration and enforcement cannot drift.
+# ---------------------------------------------------------------------------
+CONSTRAINT_BANDS = {
+    # Audibility. Below ~50ms a pitched note reads as a click, not a tone. Was
+    # a scored band of (0.85, 1.0) and read a constant 1.0 across the entire
+    # corpus -- 100% in-sample coverage, the only metric to hit that, i.e. a
+    # pure free point. It still catches a real failure (the 67/392 sub-50ms
+    # click notes a prior riff-import produced), so it is kept as what it
+    # actually is: a check that the output is playable, not a style target.
+    "pct_articulate_notes": ((1.0, 1.0), "every melody note must be audible"),
+
+    # Monophony. A vocal-topline proxy cannot sound two pitches at once.
+    # Measured: all 30 corpus songs are exactly 0.0; every generated track in
+    # data/ is 0.46-0.52, so roughly half of every melody this project has ever
+    # produced violates it, by 23-162ms. Zero corpus variance means no band can
+    # be cut and none should be -- the correct value is 0, a priori.
+    "mono_overlap_share": ((0.0, 0.0), "a monophonic line must not overlap itself"),
+}
+
+# Not scored: the evidence does not support a band. Each says why.
+REPORTED_ONLY = {
+    # Replaced by hook_onset_fraction, which is the same musical claim with the
+    # length term divided out. The corpus band here came out (0.48, 93.04) -- a
+    # 93-second acceptance window on the metric whose thesis is "fast payoff".
+    "time_to_first_hook_s": "unit failure: absolute seconds over section "
+                            "excerpts of differing length; use hook_onset_fraction",
+
+    # 10% in-sample coverage against its own corpus (band 150-220s, corpus
+    # p50 = 104s) because the corpus MIDIs are section excerpts, not tracks.
+    # The csv band is right for a full track and cannot be validated here, so
+    # it is documented rather than scored.
+    "duration_s": "corpus is section excerpts; the 150-220s csv band is a "
+                  "full-track claim this corpus cannot test (10% coverage)",
+
+    # prec=1.47: the bootstrap CI on the band edges is half again as wide as
+    # the band. At n=30 the CI effectively spans [0,1]. 93% in-sample coverage
+    # on a band of (0, 0.3) whose corpus p50 and p20 are both 0.00 -- the
+    # distribution is a spike at zero with a thin tail, which a percentile band
+    # cannot describe. Unfalsifiable by construction.
+    "chromatic_chord_share": "prec=1.47 -- CI wider than the band; corpus is a "
+                             "spike at 0.0 that no percentile band can describe",
+
+    # The humanization counterpart to hihat_regularity. Theorytab has no drums,
+    # so there is no corpus, and no literature figure for pop hi-hat microtiming
+    # was found. Reported so the question is answerable; not scored, because a
+    # band would be invented.
+    "hihat_timing_std_ms": "no corpus (Theorytab has no drums) and no cited "
+                           "figure for pop hat microtiming",
 }
 
 # Display/emit order. Keeps the generated file readable and stable across runs.
 METRIC_ORDER = [
-    # melody
+    # melody -- pitch/onset
     "pct_stepwise_or_repeat", "pct_repeated_notes", "pitch_range_semitones",
-    "mean_abs_interval", "leap_anomaly_count", "arch_score", "pct_articulate_notes",
+    "mean_abs_interval", "leap_anomaly_count", "arch_score",
+    # melody -- duration (Phase 2.2). Note duration was invisible to the whole
+    # suite before these: every metric above is a function of pitch and onset
+    # only. mean_legato_ratio/pct_staccato/dur_cv are corpus-calibrated;
+    # pct_articulate_notes and mono_overlap_share are constraints.
+    "pct_articulate_notes", "mono_overlap_share",
+    "mean_legato_ratio", "pct_staccato", "dur_cv",
     # rhythm
     "syncopation_index", "tempo_bpm", "onset_density",
     # harmony
     "mean_chord_surprise", "n_unique_chords", "chromatic_chord_share",
     # structure
-    "time_to_first_hook_s", "hook_occurrences", "duration_s",
+    "hook_onset_fraction", "time_to_first_hook_s", "hook_occurrences", "duration_s",
     # drums
-    "kicks_per_bar", "snare_backbeat_score", "hihat_regularity", "drum_syncopation_index",
+    "kicks_per_bar", "snare_backbeat_score", "hihat_regularity",
+    "drum_syncopation_index", "hihat_timing_std_ms",
     # dynamics
     "downbeat_vs_weakbeat_velocity_delta", "metrical_accent_consistency",
     "phrase_velocity_arc_range", "phrase_arc_prevalence",
@@ -323,6 +450,70 @@ def _fmt(band):
     return f"({one(lo)}, {one(hi)})"
 
 
+# ---------------------------------------------------------------------------
+# WEIGHTS -- Phase 2.4. Derived, not hand-assigned.
+#
+# What was here before: 28 hand-tuned floats, each carrying a comment about
+# which rescale-don't-just-append episode produced it. The sum was maintained
+# at 1.0 by multiplying every existing weight by (1 - new) each time a metric
+# was added, so the numbers had drifted into things like 0.0525096. Nobody
+# could say why pct_stepwise_or_repeat deserved 1.6x pct_repeated_notes. With
+# n=30 and 28 weights the ratio is about 1:1 -- hand floats plus a search is
+# the standard recipe for invisible overfitting.
+#
+# The rule: weight in proportion to how much the evidence can resolve the band.
+#
+#   raw[k] = 1 / prec[k]     for corpus-derived metrics
+#   raw[k] = 1.0             for literature/convention metrics
+#   WEIGHTS[k] = raw[k] / sum(raw)
+#
+# `prec` is mean(edge-CI width) / band width -- already the project's honesty
+# rubric, and already carried per metric in TARGET_META. Inverting it means a
+# metric whose band this corpus resolves tightly (mean_chord_surprise,
+# prec=0.49) counts about twice a metric whose CI is as wide as its own band
+# (n_unique_chords, prec=1.00). That is the same judgement a reader already
+# makes by hand when told to "read prec before trusting any band"; this makes
+# the composite make it too.
+#
+# ON THE ROADMAP'S SUGGESTION. Phase 2.4 proposed inverse-VARIANCE weighting
+# from corpus dispersion. That is the right tool for pooling several estimates
+# OF THE SAME QUANTITY, where the variances share a unit and comparing them is
+# meaningful. These 28 metrics measure different quantities in different units
+# -- semitones, seconds, dimensionless fractions, integer counts -- so their
+# raw sigmas are not comparable and 1/sigma^2 would mostly rank metrics by how
+# small their unit happens to be, handing pct_repeated_notes (sigma~0.1) roughly
+# 10000x the weight of pitch_range_semitones (sigma~5) for no musical reason.
+# `prec` is the unit-free version of the same idea: a ratio of two widths in
+# the metric's own units, so it cancels. CORPUS_MOMENTS still carries the raw
+# mu/sigma, because the search objective genuinely needs them (z-scores are
+# per-metric, so units cancel there too).
+#
+# Constraints and reported-only metrics get NO weight, by construction -- that
+# is what those roles mean, and the absent key is the enforcement.
+# ---------------------------------------------------------------------------
+LITERATURE_RAW_WEIGHT = 1.0  # a convention-grounded metric is worth the same as
+# a corpus metric sitting exactly at the decorative threshold (prec = 1.00).
+# Deliberately not higher: convention is weaker evidence than measurement, and
+# this is the least generous defensible reading of it.
+
+PREC_FLOOR = 0.25  # cap on 1/prec, so a single very tight band cannot come to
+# dominate the composite if the corpus later grows enough to shrink one CI far
+# faster than the rest. At n=30 nothing is near this (best prec is 0.19).
+
+
+def derive_weights(scored, meta):
+    """scored: metric names in composite order. meta: {metric: {tier, prec}}."""
+    raw = {}
+    for k in scored:
+        m = meta[k]
+        if m["tier"] == "corpus-hooktheory" and m.get("prec"):
+            raw[k] = 1.0 / max(float(m["prec"]), PREC_FLOOR)
+        else:
+            raw[k] = LITERATURE_RAW_WEIGHT
+    total = sum(raw.values())
+    return {k: round(raw[k] / total, 6) for k in scored}
+
+
 def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     """Emit targets.py. Trailing provenance comments are formatted so
     build_app.py's existing regex parses them unchanged."""
@@ -345,12 +536,60 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     A("  0.50-1.0 weak")
     A("  >= 1.00  decorative -- this n cannot resolve a band that narrow.")
     A("Read it before trusting any band.")
+    A("")
+    A("METRIC_ROLE[metric] says what the metric is FOR, and it is the first")
+    A("thing to read:")
+    A("  'scored'     in the composite, carries a WEIGHTS entry")
+    A("  'constraint' validity check, pass/fail, NEVER in the composite")
+    A("  'reported'   computed and printed, deliberately not scored")
+    A("TARGETS holds bands for the first two; REPORTED explains the third.")
     A('"""')
     A("")
+    A("# What each metric is for. See derive_targets.py's METRIC ROLES block.")
+    A("METRIC_ROLE = {")
+    for k in METRIC_ORDER:
+        if k in REPORTED_ONLY:
+            role = "reported"
+        elif k in CONSTRAINT_BANDS:
+            role = "constraint"
+        elif k in LITERATURE_BANDS or k in full_ci:
+            role = "scored"
+        else:
+            continue
+        A(f'    "{k}": "{role}",')
+    A("}")
+    A("")
+    A("# Validity checks. The correct value is known a priori, not calibrated.")
+    A("# Reported pass/fail and excluded from the composite by construction: a")
+    A("# constraint carries no weight, so it cannot become a free point, and it")
+    A("# must not be traded off against style.")
+    A("CONSTRAINTS = {")
+    for k in METRIC_ORDER:
+        if k in CONSTRAINT_BANDS:
+            band, why = CONSTRAINT_BANDS[k]
+            A(f'    "{k}": {_fmt(band)},  # {why}')
+    A("}")
+    A("")
+    A("# Computed and printed, deliberately not scored -- the value is the")
+    A("# reason. This is the honest record of what this corpus cannot resolve.")
+    A("REPORTED = {")
+    for k in METRIC_ORDER:
+        if k in REPORTED_ONLY:
+            A(f'    "{k}": "{REPORTED_ONLY[k]}",')
+    A("}")
+    A("")
     A("# Full-song unit. Use for scoring a complete multi-section generation.")
+    A("# Holds scored bands AND constraint bands; METRIC_ROLE distinguishes them")
+    A("# and WEIGHTS enforces it (a constraint has no weight, so it cannot enter")
+    A("# the composite even if something iterates this dict naively).")
     A("TARGETS = {")
     for k in METRIC_ORDER:
-        if k in LITERATURE_BANDS:
+        if k in REPORTED_ONLY:
+            continue
+        if k in CONSTRAINT_BANDS:
+            band, why = CONSTRAINT_BANDS[k]
+            A(f'    "{k}": {_fmt(band)},  # constraint ({why})')
+        elif k in LITERATURE_BANDS:
             band, tier, note = LITERATURE_BANDS[k]
             A(f'    "{k}": {_fmt(band)},  # {tier} ({note})')
         elif k in full_ci:
@@ -363,7 +602,8 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     A("# and is the band set that was actually out-of-sample validated.")
     A("SECTION_TARGETS = {")
     for k in METRIC_ORDER:
-        if k in NON_SECTION_KEYS or k in LITERATURE_BANDS:
+        if (k in NON_SECTION_KEYS or k in LITERATURE_BANDS
+                or k in CONSTRAINT_BANDS or k in REPORTED_ONLY):
             continue
         if k in sec_ci:
             r = sec_rows.get(k, {})
@@ -373,14 +613,55 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     A("")
     A("# Evidence tier and precision per metric, at the full-song unit.")
     A("TARGET_META = {")
+    meta = {}
     for k in METRIC_ORDER:
-        if k in LITERATURE_BANDS:
+        if k in REPORTED_ONLY:
+            continue
+        if k in CONSTRAINT_BANDS:
+            _band, why = CONSTRAINT_BANDS[k]
+            meta[k] = {"tier": "constraint", "n": None, "prec": None, "note": why}
+            A(f'    "{k}": {{"tier": "constraint", "n": None, "prec": None, "note": "{why}"}},')
+        elif k in LITERATURE_BANDS:
             _band, tier, note = LITERATURE_BANDS[k]
+            meta[k] = {"tier": tier, "n": None, "prec": None, "note": note}
             A(f'    "{k}": {{"tier": "{tier}", "n": None, "prec": None, "note": "{note}"}},')
         elif k in full_ci:
             r = full_rows.get(k, {})
+            meta[k] = {"tier": "corpus-hooktheory", "n": r.get("n"),
+                       "prec": r.get("precision"), "note": ""}
             A(f'    "{k}": {{"tier": "corpus-hooktheory", "n": {r.get("n")}, '
               f'"prec": {r.get("precision")}, "note": ""}},')
+    A("}")
+    A("")
+    A("# Corpus mean/sd per corpus-derived metric, at the full-song unit. NOT used")
+    A("# for any band -- every band here is a percentile band, deliberately, since")
+    A("# these distributions are not assumed normal. Carried because the search")
+    A("# objective needs a centroid to descend toward (scripts/search_objective.py);")
+    A("# z-scores are per-metric so the differing units cancel there.")
+    A("CORPUS_MOMENTS = {")
+    for k in METRIC_ORDER:
+        if k in REPORTED_ONLY or k in CONSTRAINT_BANDS or k in LITERATURE_BANDS:
+            continue
+        r = full_rows.get(k)
+        if r and k in full_ci:
+            A(f'    "{k}": {{"mu": {r["mean"]}, "sigma": {r["std"]}, "n": {r["n"]}}},')
+    A("}")
+    A("")
+    A("# Contribution of each SCORED metric to the composite. DERIVED, not")
+    A("# hand-assigned: weight goes as 1/prec for corpus metrics and a flat")
+    A("# literature discount otherwise, renormalised to sum to 1.0. See the")
+    A("# WEIGHTS block in derive_targets.py for the rule and why it is not")
+    A("# inverse-variance. Constraints and reported metrics are absent by")
+    A("# construction -- role == 'scored' iff the key is here.")
+    A("WEIGHTS = {")
+    scored = [k for k in METRIC_ORDER
+              if k not in REPORTED_ONLY and k not in CONSTRAINT_BANDS
+              and (k in LITERATURE_BANDS or k in full_ci)]
+    weights = derive_weights(scored, meta)
+    for k in scored:
+        m = meta[k]
+        src = f"prec={m['prec']}" if m["tier"] == "corpus-hooktheory" else m["tier"]
+        A(f'    "{k}": {weights[k]},  # {src}')
     A("}")
     A("")
     A("# Band width per corpus-derived metric. Was targets_v8_dispersion.py,")

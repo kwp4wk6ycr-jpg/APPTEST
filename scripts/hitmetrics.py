@@ -45,57 +45,24 @@ import pretty_midi
 # footgun is now retired: there is one dict, and this is it.
 # ---------------------------------------------------------------------------
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from targets import TARGETS, SECTION_TARGETS, TARGET_META, DISPERSION  # noqa: E402,F401
+from targets import (  # noqa: E402,F401
+    TARGETS, SECTION_TARGETS, TARGET_META, DISPERSION,
+    METRIC_ROLE, CONSTRAINTS, REPORTED, CORPUS_MOMENTS, WEIGHTS,
+)
 
 
-# Weights sum to 1.0 (composite == 1.0 iff every metric scores 1.0). Adding
-# the 4 drum metrics (.03 each = .12 total, reflecting their lower
-# literature/convention confidence vs. the corpus-hooktheory metrics above)
-# scaled every pre-existing weight by 0.88 to keep the sum exact, rather
-# than just appending and letting the total drift past 1.0.
-
-# 2026-07: added pct_articulate_notes (the duration-audibility metric --
-# see ARTICULATE_DURATION_FLOOR_S -- fixing melody_metrics()'s blindness to
-# note duration, where 67/392 sub-50ms click notes in a prior v8 export
-# moved the composite by exactly 0.0). Weighted at .025 (modest -- one
-# metric among 28 shouldn't dominate), and rather than just appending it
-# and letting the sum drift past 1.0, every pre-existing weight below was
-# rescaled by (1 - .025) = .975 -- the same rescale-don't-just-append
-# technique the drum and dynamics blocks' own comments document using when
-# THEY were added.
-WEIGHTS = {  # contribution of each metric to composite (sums to 1.0)
-    "pct_stepwise_or_repeat": 0.0525096, "pct_repeated_notes": 0.0328185,
-    "pitch_range_semitones": 0.0328185, "mean_abs_interval": 0.0328185,
-    "leap_anomaly_count": 0.0393822, "arch_score": 0.0393822,
-    "pct_articulate_notes": 0.025,
-    "syncopation_index": 0.0918918, "tempo_bpm": 0.0328185, "onset_density": 0.0262548,
-    "mean_chord_surprise": 0.065637, "n_unique_chords": 0.0328185,
-    "chromatic_chord_share": 0.0328185,
-    "time_to_first_hook_s": 0.065637, "hook_occurrences": 0.0525096, "duration_s": 0.0262548,
-    "kicks_per_bar": 0.02237625, "snare_backbeat_score": 0.02237625,
-    "hihat_regularity": 0.02237625, "drum_syncopation_index": 0.02237625,
-    # dynamics (velocity) -- added targets_v8, all literature-only (no
-    # corpus, same as drums above). Weighted using the SAME per-metric
-    # scale drums already established for literature/convention metrics
-    # (.03 pre-rescale each), with two departures: the one target tagged
-    # plain "literature" (a specific cited % figure, not just a documented
-    # convention) gets a modest bump, and final_chorus_velocity_lift --
-    # explicitly flagged in targets_v8_dynamics.py as the WEAKEST-grounded
-    # target in the whole file (no source quantifies the magnitude at all,
-    # not even as a convention) -- gets weighted lowest of all 27 metrics.
-    # Adding these 8 (.235 pre-rescale total) and rescaling the pre-existing
-    # 19 by 0.765 to keep the sum at exactly 1.0 is the same
-    # rescale-don't-just-append technique the drum block's own comment
-    # documents using when IT was added.
-    "downbeat_vs_weakbeat_velocity_delta": 0.039,   # literature (KTH rules) -- bumped above the .03 convention baseline
-    "metrical_accent_consistency": 0.02925,
-    "phrase_velocity_arc_range": 0.02925,
-    "phrase_arc_prevalence": 0.02925,
-    "melody_velocity_range_full_track": 0.02925,
-    "melody_velocity_std_dev": 0.02925,
-    "chorus_vs_verse_velocity_delta": 0.02925,
-    "final_chorus_velocity_lift": 0.014625,           # weakest-grounded target in the file -- lowest weight of all 28
-}
+# WEIGHTS is imported above, from the generated targets.py. It used to be 28
+# hand-assigned floats right here, each with a comment recording which
+# rescale-don't-just-append episode produced values like 0.0525096. It is now
+# derived from each metric's own precision ratio -- see the WEIGHTS block in
+# derive_targets.py for the rule, and for why 1/prec rather than the
+# inverse-variance the roadmap proposed (these 28 metrics do not share a unit,
+# so raw sigmas are not comparable).
+#
+# Only SCORED metrics appear in it. That absence is the enforcement mechanism
+# for METRIC_ROLE: a constraint or reported-only metric has no weight, so it
+# cannot enter the composite even if some caller iterates TARGETS naively.
+# tests/test_targets_generated.py asserts role == "scored" iff key in WEIGHTS.
 
 # Corpus chord prior (major-key, roman-numeral triads). Hand-guessed
 # fallback, approximating Hooktheory-style frequency rankings: I and V
@@ -226,6 +193,91 @@ ARTICULATE_DURATION_FLOOR_S = 0.06  # 60ms. The monophonic reduction above
 # reducing to monophony by ONSET ONLY discards duration entirely, so
 # staccato clicks and notes that never sustain were invisible to every
 # other metric in this function.
+#
+# pct_articulate_notes is a CONSTRAINT, not a style target (see METRIC_ROLE
+# in targets.py). It reads 1.0 on all 30 corpus songs, so as a scored band it
+# was a free point: constant weight awarded unconditionally. The audibility
+# floor is still worth checking -- it just answers "is this output valid?",
+# not "does this sound like a hit?". The metrics below are the ones that
+# carry duration into the SCORED set.
+
+STACCATO_LEGATO_RATIO = 0.5  # a note sounding for under half the time until
+# the next onset reads as detached rather than connected. Conventional
+# articulation boundary; nothing in the corpus grounds the exact cut, but the
+# metric built on it (pct_staccato) is corpus-calibrated end to end, so a
+# different cut shifts the band rather than invalidating it.
+
+MONO_OVERLAP_TOLERANCE_S = 0.01  # 10ms. Past this, note i is still sounding
+# when note i+1 starts, which for a monophonic vocal-topline proxy is a
+# physical impossibility -- a singer cannot hold two pitches. Set at 10ms to
+# absorb rounding in tick<->second conversion without absorbing real overlap
+# (measured violations in this project's own output run 23-162ms).
+
+
+def _articulation_metrics(mono):
+    """Duration-aware melody metrics, computed on the monophonic reduction.
+
+    WHY THIS EXISTS. Every other metric in melody_metrics() is a function of
+    pitch and ONSET only -- the reduction keeps one note per onset cluster and
+    then never looks at `end` again. Note duration was therefore invisible to
+    the entire 28-metric suite, proven when fixing 17% of v8's melody durations
+    moved exactly zero metrics. A search would have exploited that immediately:
+    durations are free parameters no term in the objective can see.
+
+    `pct_articulate_notes` was the first attempt and is not enough on its own.
+    It thresholds at 60ms, and all 30 corpus songs clear it on every note, so
+    it reads a constant 1.0 -- it detects the pathological case (truncated
+    clicks) and is blind to everything between that and fully sustained.
+
+    Measured on the 30-song corpus, the underlying durations are NOT flat --
+    30 distinct values each for mean_legato_ratio (0.84-0.98) and dur_cv
+    (0.16-1.20). The corpus can ground continuous articulation metrics; only
+    the thresholded indicator was degenerate. So these are scored bands:
+
+      mean_legato_ratio -- mean(duration / time-to-next-onset). How connected
+        the line is. 1.0 = each note sustains exactly into the next.
+      pct_staccato      -- fraction of notes below STACCATO_LEGATO_RATIO.
+        Separates "uniformly slightly-detached" from "mostly legato with a few
+        deliberately short notes", which the mean alone conflates.
+      dur_cv            -- std/mean of note duration. Rhythmic variety in the
+        duration domain, the counterpart to onset_density in the onset domain.
+
+    and one CONSTRAINT:
+
+      mono_overlap_share -- fraction of transitions where note i is still
+        sounding MONO_OVERLAP_TOLERANCE_S past note i+1's onset. All 30 corpus
+        songs measure exactly 0.0; every generated track in data/ measures
+        0.46-0.52, i.e. half of every melody violates monophony by 23-162ms.
+        For a line that is explicitly a vocal-topline proxy that is unsingable.
+        Zero corpus variance means no band can be cut here, and none should be
+        -- the correct value is 0, which is a constraint, not a style choice.
+
+    The final ratio is dropped rather than divided by an IOI that does not
+    exist: the last note has no following onset, so there is nothing to
+    normalise against. All three ratio metrics therefore describe len(mono)-1
+    transitions while dur_cv describes all len(mono) durations.
+    """
+    if len(mono) < 2:
+        # A single note has no transition to measure and no duration spread.
+        # Omit rather than emit a fake 0.0 -- same "skip, don't fake a value"
+        # convention drum_metrics() and dynamics_metrics() follow.
+        return {}
+    durs = np.array([n.end - n.start for n in mono], dtype=float)
+    iois = np.array([mono[i + 1].start - mono[i].start for i in range(len(mono) - 1)],
+                    dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratios = durs[:-1] / np.where(iois > 0, iois, np.nan)
+    ratios = ratios[np.isfinite(ratios)]
+    overlaps = np.array([mono[i].end - mono[i + 1].start for i in range(len(mono) - 1)],
+                        dtype=float)
+    out = {
+        "mono_overlap_share": float(np.mean(overlaps > MONO_OVERLAP_TOLERANCE_S)),
+        "dur_cv": float(durs.std() / durs.mean()) if durs.mean() > 0 else 0.0,
+    }
+    if len(ratios):
+        out["mean_legato_ratio"] = float(ratios.mean())
+        out["pct_staccato"] = float(np.mean(ratios < STACCATO_LEGATO_RATIO))
+    return out
 
 
 def melody_metrics(inst):
@@ -265,6 +317,7 @@ def melody_metrics(inst):
         # -- see ARTICULATE_DURATION_FLOOR_S above for the threshold rationale.
         "pct_articulate_notes": float(np.mean([(n.end - n.start) >= ARTICULATE_DURATION_FLOOR_S for n in mono])) if mono else 0.0,
     }
+    out.update(_articulation_metrics(mono))
     # arch score: split melody into phrases at gaps > 1s; for each phrase,
     # +1 if first half net-rises and second half net-falls (arch), -1 if
     # inverse (valley), 0 otherwise. Each half's trend is a least-squares
@@ -444,6 +497,22 @@ KICK_PITCHES = {35, 36}    # GM: Acoustic/Bass Drum
 SNARE_PITCHES = {38, 40}   # GM: Acoustic/Electric Snare
 HIHAT_PITCHES = {42, 44, 46}  # GM: Closed/Pedal/Open Hi-Hat
 
+GHOST_VELOCITY_FRACTION = 0.55  # a snare hit under 55% of the track's loudest
+# snare velocity is an ornament (ghost note), not a statement of the backbeat,
+# and is excluded from snare_backbeat_score's ratio entirely. Set from the
+# conventional ghost-note dynamic of roughly half the accented hit, with a
+# little headroom so a merely-unaccented backbeat still counts as a statement.
+
+HIHAT_HUMANIZE_TOLERANCE = 0.06  # intervals within +/-6% of the median count as
+# fully regular. On a 270ms 8th note at 110bpm that is ~16ms, which comfortably
+# contains normal performance microtiming and typical DAW humanize settings.
+# This is the plateau that stops hihat_regularity from ranking a dead metronome
+# above a human player -- see the long note in drum_metrics().
+
+HIHAT_FALLOFF_SCALE = 0.20  # past the plateau, deviation this large (20% of the
+# median interval, ~54ms on that same 8th note) takes an interval to 0. Sloppy
+# at that point by any standard: a third of a sixteenth off the grid.
+
 
 def drum_metrics(pm):
     """Find the drum track (prefer one literally named "drums", else the
@@ -485,16 +554,30 @@ def drum_metrics(pm):
 
     kicks_per_bar = len(kicks) / n_bars
 
-    # snare_backbeat_score: velocity-weighted fraction of snare onsets landing
-    # on beat 2 or 4 (within a sixteenth-note tolerance) of their bar. Weighting
-    # by velocity means loud on-the-beat hits count fully while quiet ghost
-    # notes (idiomatic feel-fills between the backbeat) barely move the score,
-    # instead of every onset -- ghost note or not -- counting as a full hit/miss.
+    # snare_backbeat_score: velocity-weighted fraction of NON-GHOST snare onsets
+    # landing on beat 2 or 4 (within a sixteenth-note tolerance) of their bar.
+    #
+    # Velocity weighting alone did not fix the ghost-note defect this metric was
+    # flagged for. Measured on a synthetic 8-bar pattern with a clean backbeat
+    # plus one ghost note per bar on the "and" of 3: a vel=25 ghost -- about as
+    # quiet as an audible ghost gets -- still dragged the score to 0.8889,
+    # BELOW the 0.90 band floor. Linear velocity weighting shrinks a ghost's
+    # numerator contribution but keeps its full weight in the denominator, so
+    # an ornament still reads as a missed backbeat statement.
+    #
+    # Ghost notes are an articulation of the backbeat, not competing statements
+    # of it, so they are excluded from the ratio entirely. "Ghost" is defined
+    # RELATIVE to the track's own loudest snare rather than as an absolute
+    # velocity, because absolute MIDI velocity is arbitrary across producers and
+    # a track mixed quiet would otherwise have all its snares read as ghosts.
     if snares and len(beats) > 1:
         t0 = beats[0]
+        loudest = max(float(n.velocity) for n in snares)
+        floor = GHOST_VELOCITY_FRACTION * loudest
+        statements = [n for n in snares if float(n.velocity) >= floor]
         on_backbeat = 0.0
         total_weight = 0.0
-        for n in snares:
+        for n in statements:
             beat_pos = (n.start - t0) / beat_len
             frac_in_bar = beat_pos % 4.0
             w = max(float(n.velocity), 1.0)
@@ -505,35 +588,62 @@ def drum_metrics(pm):
     else:
         snare_backbeat_score = 0.0
 
-    # hihat_regularity: consecutive hi-hat intervals scored against their
-    # relative deviation from the median interval, with a smooth (not
-    # binary) falloff. A deviation band of ~15% of the median interval is
-    # used as the falloff scale -- realistic humanization (a few ms of
-    # jitter on a ~150-250ms 8th/16th-note grid) sits well inside that band
-    # and still scores highly without saturating at a perfect 1.0, while a
-    # genuinely sloppy/irregular pattern (deviations on the order of the
-    # interval itself) drops toward 0. This replaces a prior hard threshold
-    # that was ~5 standard deviations wider than real humanization, which
-    # gave a dead, robotic metronome the exact same 1.00 score as a
-    # humanized performance.
+    # hihat_regularity: does the hat pattern hold a straight subdivision?
+    #
+    # Consecutive intervals are scored on relative deviation from the median,
+    # with a TOLERANCE PLATEAU before the falloff begins. The plateau is the
+    # fix. The previous version had a bare linear falloff from zero deviation,
+    # which measured as follows on synthetic 8-bar patterns at 110bpm:
+    #
+    #     0ms jitter (dead metronome) -> 1.0000   <- best score in the range
+    #     2ms                         -> 0.9458
+    #     6ms                         -> 0.8725   <- already at the band floor
+    #    12ms                         -> 0.6589
+    #
+    # Monotonically decreasing from an exact machine grid, so the metric ranked
+    # dead-quantized ABOVE every humanized performance and crossed below its own
+    # 0.85 band edge at roughly 7ms of jitter -- well inside normal performance
+    # microtiming. The in-code comment claimed it "still scores highly without
+    # saturating at a perfect 1.0"; measurement says it saturates at exactly 1.0
+    # and nothing else can reach it.
+    #
+    # The right behaviour is INDIFFERENCE, not inversion. Programmed hats in pop
+    # and EDM genuinely are machine-exact and that is idiomatic, so penalizing
+    # exactness would be as wrong as rewarding it. This metric answers one
+    # question -- is the subdivision straight? -- and both a dead grid and a
+    # humanized grid answer it identically: yes. They now tie at 1.0, and only
+    # genuinely sloppy playing (deviations approaching the interval itself)
+    # falls off.
+    #
+    # "Is it humanized?" is a different question, so it gets a different number:
+    # hihat_timing_std_ms below. That one is REPORTED, not scored -- there is no
+    # corpus (Theorytab has no drums) and no literature figure for pop hat
+    # microtiming, so a band would be invented. See METRIC_ROLE in targets.py.
+    hihat_regularity = 0.0
+    hihat_timing_std_ms = None
     if len(hats) > 2:
         intervals = np.diff(hats)
         med = np.median(intervals)
         if med > 0:
             rel_dev = np.abs(intervals - med) / med
-            hihat_regularity = float(np.mean(np.clip(1.0 - rel_dev / 0.15, 0.0, 1.0)))
-        else:
-            hihat_regularity = 0.0
-    else:
-        hihat_regularity = 0.0
+            slack = np.clip(rel_dev - HIHAT_HUMANIZE_TOLERANCE, 0.0, None)
+            hihat_regularity = float(np.mean(
+                np.clip(1.0 - slack / HIHAT_FALLOFF_SCALE, 0.0, 1.0)))
+            # Deviation of each interval from the median, in ms. Std (not mean
+            # abs) so it is directly comparable to the jitter figures quoted in
+            # the comment above, which were generated as Gaussian sigma.
+            hihat_timing_std_ms = float(np.std(intervals - med) * 1000.0)
 
     drum_syncopation_index = _syncopation_from_onsets(
         pm, [n.start for n in kicks] + [n.start for n in snares])
 
-    return {"kicks_per_bar": float(kicks_per_bar),
-            "snare_backbeat_score": float(snare_backbeat_score),
-            "hihat_regularity": float(hihat_regularity),
-            "drum_syncopation_index": float(drum_syncopation_index)}
+    out = {"kicks_per_bar": float(kicks_per_bar),
+           "snare_backbeat_score": float(snare_backbeat_score),
+           "hihat_regularity": float(hihat_regularity),
+           "drum_syncopation_index": float(drum_syncopation_index)}
+    if hihat_timing_std_ms is not None:
+        out["hihat_timing_std_ms"] = hihat_timing_std_ms
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -835,9 +945,27 @@ def chord_metrics(pm, tonic, mode, prior=None, segments=None):
 
 def hook_metrics(mono, duration):
     """Hook proxy: most frequent melodic n-gram (interval+quantized-rhythm
-    shape, n=5). Returns first-occurrence time and occurrence count."""
+    shape, n=5). Returns first-occurrence time, occurrence count, and the
+    length-invariant onset fraction.
+
+    `time_to_first_hook_s` is REPORTED, not scored (see METRIC_ROLE in
+    targets.py). Its corpus band came out at (0.48, 93.04) -- a 93-second
+    acceptance window on the one metric whose entire thesis is "the payoff
+    arrives fast". That is not a calibration failure, it is a unit failure: the
+    corpus MIDIs are section excerpts of wildly differing length, so an absolute
+    seconds-from-start figure measures excerpt length as much as hook placement.
+
+    `hook_onset_fraction` is the scored replacement -- first hook onset as a
+    fraction of the material's own duration. Dividing by duration removes the
+    length term, so the same band is meaningful for a 20-second section and a
+    3-minute full track, and it stops being length-confounded (it is the one
+    hook metric excluded from neither the calibration summary nor the composite).
+    "Hook by 0:15 of a 3:00 track" and "hook by bar 2 of an 8-bar section" are
+    the same musical claim, and this is the number that says it.
+    """
     if len(mono) < 8:
-        return {"time_to_first_hook_s": duration, "hook_occurrences": 0}
+        return {"time_to_first_hook_s": duration, "hook_occurrences": 0,
+                "hook_onset_fraction": 1.0}
     ivs = [mono[i + 1].pitch - mono[i].pitch for i in range(len(mono) - 1)]
     iois = [round((mono[i + 1].start - mono[i].start) * 4) / 4
             for i in range(len(mono) - 1)]
@@ -847,7 +975,8 @@ def hook_metrics(mono, duration):
         key = tuple(zip(ivs[i:i + n], iois[i:i + n]))
         grams[key].append(mono[i].start)
     if not grams:
-        return {"time_to_first_hook_s": duration, "hook_occurrences": 0}
+        return {"time_to_first_hook_s": duration, "hook_occurrences": 0,
+                "hook_onset_fraction": 1.0}
     # best gram: most occurrences, ties broken by earliest appearance;
     # de-overlap occurrences spaced < 2s apart
     def dedup(times):
@@ -858,7 +987,9 @@ def hook_metrics(mono, duration):
         return out
     best = max(grams.items(), key=lambda kv: (len(dedup(kv[1])), -min(kv[1])))
     occ = dedup(best[1])
-    return {"time_to_first_hook_s": float(occ[0]), "hook_occurrences": len(occ)}
+    return {"time_to_first_hook_s": float(occ[0]),
+            "hook_occurrences": len(occ),
+            "hook_onset_fraction": float(occ[0] / duration) if duration > 0 else 1.0}
 
 
 def score_metric(name, value):
@@ -911,16 +1042,30 @@ def analyze(path, melody_track=None, prior=None):
     scores = {k: score_metric(k, metrics[k]) for k in TARGETS if k in metrics}
     # Weighted mean over whichever WEIGHTS keys the active TARGETS dict
     # actually scored -- NOT a flat sum(WEIGHTS[k]*scores[k] for k in WEIGHTS).
-    # TARGETS gets swapped at call time by compose_v4/v5/v6.py's full_score()
-    # (e.g. hitmetrics.TARGETS = targets_v5.TARGETS), and older target files
-    # like targets_v5.py predate the 4 drum metrics added here -- a flat sum
-    # over the module's own WEIGHTS would KeyError on those missing keys.
-    # Renormalizing by the weight actually used keeps composite meaningfully
-    # on a 0-1 scale (1.0 = every metric THAT DICT DEFINES scored 1.0)
-    # regardless of which target file's metric subset is active.
+    # TARGETS gets swapped at call time by compose_vN.py's full_score()
+    # (e.g. hitmetrics.TARGETS = targets.TARGETS), and an older target file may
+    # predate metrics added here -- a flat sum over the module's own WEIGHTS
+    # would KeyError on those missing keys. Renormalizing by the weight actually
+    # used keeps composite meaningfully on a 0-1 scale (1.0 = every metric THAT
+    # DICT DEFINES scored 1.0) regardless of which target subset is active.
+    #
+    # `k in WEIGHTS` is also what keeps CONSTRAINTS out of the composite. They
+    # carry a band (so they are in TARGETS and do get a score, which is worth
+    # seeing) but no weight, so they cannot contribute -- see METRIC_ROLE.
     used_weight = sum(WEIGHTS[k] for k in scores if k in WEIGHTS)
     composite = (sum(WEIGHTS[k] * scores[k] for k in scores if k in WEIGHTS) / used_weight
                  if used_weight else 0.0)
+
+    # Constraint violations are reported SEPARATELY and never averaged into the
+    # composite. A composite is a trade-off; a constraint is not tradeable. An
+    # unsingable melody is not redeemed by good syncopation, so a violation has
+    # to be visible as a violation rather than as a slightly lower number.
+    violations = {
+        k: {"value": metrics[k], "allowed": CONSTRAINTS[k],
+            "why": TARGET_META.get(k, {}).get("note", "")}
+        for k in CONSTRAINTS
+        if k in metrics and not (CONSTRAINTS[k][0] <= metrics[k] <= CONSTRAINTS[k][1])
+    }
 
     return {
         "file": path,
@@ -930,6 +1075,8 @@ def analyze(path, melody_track=None, prior=None):
         "metrics": metrics,
         "scores": scores,
         "composite_score": round(composite, 3),
+        "constraint_violations": violations,
+        "constraints_ok": not violations,
     }
 
 
@@ -938,24 +1085,52 @@ def report(res):
     print(f"Key: {res['detected_key']}   Melody track: {res['melody_track']}")
     print(f"Chords (per bar): {' '.join(res['chord_sequence'][:16])}"
           + (" ..." if len(res['chord_sequence']) > 16 else ""))
-    print(f"\n{'metric':26} {'value':>10} {'target':>14} {'score':>6}")
-    print("-" * 60)
+    # Printed in three blocks, one per METRIC_ROLE, because they mean different
+    # things and a single undifferentiated table is what let a free point hide
+    # among real measurements for as long as it did.
+    print(f"\n{'metric':30} {'value':>10} {'target':>14} {'score':>6}")
+    print("-" * 64)
     for k in TARGETS:
+        if METRIC_ROLE.get(k) != "scored":
+            continue
         if k not in res["metrics"]:
             # Legitimately omitted, not an error -- e.g. dynamics_metrics()
-            # (targets_v8) skips its keys entirely for constant/near-constant
-            # velocity MIDI (true of every file this project has generated
-            # so far). Matches analyze()'s own `for k in TARGETS if k in
-            # metrics` scoring guard.
-            print(f"{k:26} {'(n/a)':>10} {f'{TARGETS[k][0]}-{TARGETS[k][1]}':>14} {'--':>6}  <- not computed for this file")
+            # skips its keys entirely for constant-velocity MIDI (true of every
+            # file this project has generated so far). Matches analyze()'s own
+            # `for k in TARGETS if k in metrics` scoring guard.
+            print(f"{k:30} {'(n/a)':>10} {f'{TARGETS[k][0]}-{TARGETS[k][1]}':>14} "
+                  f"{'--':>6}  <- not computed for this file")
             continue
         v = res["metrics"][k]
         lo, hi = TARGETS[k]
         vs = f"{v:.2f}" if isinstance(v, float) else str(v)
         flag = "" if res["scores"][k] >= 0.999 else ("  <- LOW" if v < lo else "  <- HIGH")
-        print(f"{k:26} {vs:>10} {f'{lo}-{hi}':>14} {res['scores'][k]:>6.2f}{flag}")
-    print("-" * 60)
-    print(f"COMPOSITE SCORE: {res['composite_score']}  (1.0 = all metrics in target range)")
+        print(f"{k:30} {vs:>10} {f'{lo}-{hi}':>14} {res['scores'][k]:>6.2f}{flag}")
+    print("-" * 64)
+    print(f"COMPOSITE SCORE: {res['composite_score']}  "
+          f"(1.0 = all scored metrics in target range)")
+
+    present = [k for k in CONSTRAINTS if k in res["metrics"]]
+    if present:
+        print(f"\nCONSTRAINTS (validity, not style -- never in the composite)")
+        for k in present:
+            v = res["metrics"][k]
+            bad = k in res.get("constraint_violations", {})
+            lo, hi = CONSTRAINTS[k]
+            req = f"{lo}" if lo == hi else f"{lo}-{hi}"
+            print(f"  {'FAIL' if bad else 'ok  '}  {k:28} {v:>8.3f}  (must be {req})"
+                  + (f"  <- {TARGET_META.get(k, {}).get('note', '')}" if bad else ""))
+        if not res.get("constraints_ok", True):
+            print("  A constraint failure is not a lower score -- the output is "
+                  "invalid regardless of composite.")
+
+    rep = [k for k in REPORTED if k in res["metrics"]]
+    if rep:
+        print(f"\nREPORTED (not scored -- the evidence cannot support a band)")
+        for k in rep:
+            v = res["metrics"][k]
+            vs = f"{v:.2f}" if isinstance(v, float) else str(v)
+            print(f"  {k:30} {vs:>10}   {REPORTED[k]}")
 
 
 if __name__ == "__main__":

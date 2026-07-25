@@ -332,7 +332,7 @@
    Never hand-edit here; edit the project and rebuild.
    ============================================================ */
 const PROJECT = {
- "built_digest": "71e42e507c78",
+ "built_digest": "e00ca2274fba",
  "built_from": [
   "targets.py",
   "hitmetrics.py",
@@ -366,8 +366,24 @@ const PROJECT = {
     0.27
    ],
    "pct_articulate_notes": [
-    0.85,
+    1,
     1
+   ],
+   "mono_overlap_share": [
+    0,
+    0
+   ],
+   "mean_legato_ratio": [
+    0.89,
+    0.96
+   ],
+   "pct_staccato": [
+    0.03,
+    0.12
+   ],
+   "dur_cv": [
+    0.41,
+    0.82
    ],
    "syncopation_index": [
     0.1,
@@ -389,21 +405,13 @@ const PROJECT = {
     3,
     8
    ],
-   "chromatic_chord_share": [
-    0,
-    0.3
-   ],
-   "time_to_first_hook_s": [
-    0.48,
-    93.04
+   "hook_onset_fraction": [
+    0.01,
+    0.81
    ],
    "hook_occurrences": [
     3,
     8
-   ],
-   "duration_s": [
-    150,
-    220
    ],
    "kicks_per_bar": [
     2,
@@ -456,34 +464,34 @@ const PROJECT = {
   }
  },
  "weights": {
-  "pct_stepwise_or_repeat": 0.0525096,
-  "pct_repeated_notes": 0.0328185,
-  "pitch_range_semitones": 0.0328185,
-  "mean_abs_interval": 0.0328185,
-  "leap_anomaly_count": 0.0393822,
-  "arch_score": 0.0393822,
-  "pct_articulate_notes": 0.025,
-  "syncopation_index": 0.0918918,
-  "tempo_bpm": 0.0328185,
-  "onset_density": 0.0262548,
-  "mean_chord_surprise": 0.065637,
-  "n_unique_chords": 0.0328185,
-  "chromatic_chord_share": 0.0328185,
-  "time_to_first_hook_s": 0.065637,
-  "hook_occurrences": 0.0525096,
-  "duration_s": 0.0262548,
-  "kicks_per_bar": 0.02237625,
-  "snare_backbeat_score": 0.02237625,
-  "hihat_regularity": 0.02237625,
-  "drum_syncopation_index": 0.02237625,
-  "downbeat_vs_weakbeat_velocity_delta": 0.039,
-  "metrical_accent_consistency": 0.02925,
-  "phrase_velocity_arc_range": 0.02925,
-  "phrase_arc_prevalence": 0.02925,
-  "melody_velocity_range_full_track": 0.02925,
-  "melody_velocity_std_dev": 0.02925,
-  "chorus_vs_verse_velocity_delta": 0.02925,
-  "final_chorus_velocity_lift": 0.014625
+  "pct_stepwise_or_repeat": 0.053138,
+  "pct_repeated_notes": 0.053138,
+  "pitch_range_semitones": 0.03477,
+  "mean_abs_interval": 0.034346,
+  "leap_anomaly_count": 0.037551,
+  "arch_score": 0.031644,
+  "mean_legato_ratio": 0.034346,
+  "pct_staccato": 0.047735,
+  "dur_cv": 0.055222,
+  "syncopation_index": 0.034346,
+  "tempo_bpm": 0.028163,
+  "onset_density": 0.031293,
+  "mean_chord_surprise": 0.057476,
+  "n_unique_chords": 0.028163,
+  "hook_onset_fraction": 0.058674,
+  "hook_occurrences": 0.042035,
+  "kicks_per_bar": 0.028163,
+  "snare_backbeat_score": 0.028163,
+  "hihat_regularity": 0.028163,
+  "drum_syncopation_index": 0.028163,
+  "downbeat_vs_weakbeat_velocity_delta": 0.028163,
+  "metrical_accent_consistency": 0.028163,
+  "phrase_velocity_arc_range": 0.028163,
+  "phrase_arc_prevalence": 0.028163,
+  "melody_velocity_range_full_track": 0.028163,
+  "melody_velocity_std_dev": 0.028163,
+  "chorus_vs_verse_velocity_delta": 0.028163,
+  "final_chorus_velocity_lift": 0.028163
  },
  "dispersion": {
   "pct_stepwise_or_repeat": 0.18,
@@ -492,12 +500,14 @@ const PROJECT = {
   "mean_abs_interval": 1.27,
   "leap_anomaly_count": 6,
   "arch_score": 0.47,
+  "mean_legato_ratio": 0.07,
+  "pct_staccato": 0.09,
+  "dur_cv": 0.41,
   "syncopation_index": 0.3,
   "onset_density": 2.13,
   "mean_chord_surprise": 1.76,
   "n_unique_chords": 5,
-  "chromatic_chord_share": 0.3,
-  "time_to_first_hook_s": 92.56,
+  "hook_onset_fraction": 0.8,
   "hook_occurrences": 5
  },
  "chord_prior": {
@@ -621,15 +631,17 @@ const PROJECT = {
   "leap_anomaly_count",
   "arch_score",
   "pct_articulate_notes",
+  "mono_overlap_share",
+  "mean_legato_ratio",
+  "pct_staccato",
+  "dur_cv",
   "syncopation_index",
   "tempo_bpm",
   "onset_density",
   "mean_chord_surprise",
   "n_unique_chords",
-  "chromatic_chord_share",
-  "time_to_first_hook_s",
+  "hook_onset_fraction",
   "hook_occurrences",
-  "duration_s",
   "kicks_per_bar",
   "snare_backbeat_score",
   "hihat_regularity",
@@ -669,7 +681,23 @@ const PROJECT = {
    "desc": "Phrase rise-then-fall tendency, -1..1, from per-half regression slopes."
   },
   "pct_articulate_notes": {
-   "provenance": "literature",
+   "provenance": "constraint",
+   "desc": ""
+  },
+  "mono_overlap_share": {
+   "provenance": "constraint",
+   "desc": ""
+  },
+  "mean_legato_ratio": {
+   "provenance": "corpus-hooktheory",
+   "desc": ""
+  },
+  "pct_staccato": {
+   "provenance": "corpus-hooktheory",
+   "desc": ""
+  },
+  "dur_cv": {
+   "provenance": "corpus-hooktheory",
    "desc": ""
   },
   "syncopation_index": {
@@ -692,21 +720,13 @@ const PROJECT = {
    "provenance": "corpus-hooktheory",
    "desc": "Number of distinct chords used."
   },
-  "chromatic_chord_share": {
+  "hook_onset_fraction": {
    "provenance": "corpus-hooktheory",
-   "desc": "Share of chords outside the diatonic major set."
-  },
-  "time_to_first_hook_s": {
-   "provenance": "corpus-hooktheory",
-   "desc": "When the most-repeated melodic figure first lands."
+   "desc": ""
   },
   "hook_occurrences": {
    "provenance": "corpus-hooktheory",
    "desc": "How many times that figure recurs."
-  },
-  "duration_s": {
-   "provenance": "csv",
-   "desc": "Total length."
   },
   "kicks_per_bar": {
    "provenance": "literature-convention",
@@ -8721,6 +8741,41 @@ function monoReduce(notes){
   return out;
 }
 
+// Port of hitmetrics.py's _articulation_metrics(). Duration was invisible to
+// every other metric here for the same reason it was in Python: monoReduce()
+// keeps one note per onset cluster and nothing downstream reads `end` again.
+// Three scored bands (mean_legato_ratio, pct_staccato, dur_cv) plus one
+// constraint (mono_overlap_share, which is 0 on all 30 corpus songs and
+// 0.46-0.52 on every track this project has generated). Constants must stay in
+// step with hitmetrics.py; tests/test_app_parity_js.py is the gate.
+// One per line: tests/jsengine.py's extract_consts() slices by `^const NAME =`,
+// so a combined declaration is unextractable for all but its first name.
+const STACCATO_LEGATO_RATIO=0.5;
+const MONO_OVERLAP_TOLERANCE_S=0.01;
+
+function articulationMetrics(mono){
+  if(mono.length<2) return {};  // no transition to measure; omit, don't fake 0
+  const durs=mono.map(n=>n.end-n.start);
+  const ratios=[],overlaps=[];
+  for(let i=0;i<mono.length-1;i++){
+    const ioi=mono[i+1].start-mono[i].start;
+    if(ioi>0) ratios.push(durs[i]/ioi);
+    overlaps.push(mono[i].end-mono[i+1].start);
+  }
+  const mu=durs.reduce((a,b)=>a+b,0)/durs.length;
+  // Population std (ddof=0), matching numpy's np.std default.
+  const sd=Math.sqrt(durs.reduce((a,d)=>a+(d-mu)*(d-mu),0)/durs.length);
+  const out={
+    mono_overlap_share:overlaps.filter(o=>o>MONO_OVERLAP_TOLERANCE_S).length/overlaps.length,
+    dur_cv:mu>0?sd/mu:0,
+  };
+  if(ratios.length){
+    out.mean_legato_ratio=ratios.reduce((a,b)=>a+b,0)/ratios.length;
+    out.pct_staccato=ratios.filter(r=>r<STACCATO_LEGATO_RATIO).length/ratios.length;
+  }
+  return out;
+}
+
 function melodyMetrics(notes){
   const mono=monoReduce(notes);
   const pitches=mono.map(n=>n.pitch), onsets=mono.map(n=>n.start);
@@ -8738,6 +8793,7 @@ function melodyMetrics(notes){
     // the click-audibility floor (ARTICULATE_DURATION_FLOOR_S).
     pct_articulate_notes:mono.length?mono.filter(n=>(n.end-n.start)>=ARTICULATE_DURATION_FLOOR_S).length/mono.length:0,
   };
+  Object.assign(out,articulationMetrics(mono));
   // v7 arch: regression slope over every note in each half of a phrase
   const bounds=[];
   for(let i=0;i<onsets.length-1;i++) if(onsets[i+1]-onsets[i]>1.0) bounds.push(i+1);
@@ -8783,7 +8839,13 @@ function chordMetrics(chords,prior){
 }
 
 function hookMetrics(mono,duration){
-  if(mono.length<8) return {time_to_first_hook_s:duration,hook_occurrences:0};
+  // hook_onset_fraction is the SCORED structure metric; time_to_first_hook_s is
+  // reported-only now (its corpus band came out 0.48-93.04s -- a 93-second
+  // window on the "fast payoff" metric, because the corpus is section excerpts
+  // of differing length). Dividing by duration removes the length term. 1.0 on
+  // the no-hook paths, not 0: "no hook found" must read as the latest possible
+  // placement, never as a hook at t=0.
+  if(mono.length<8) return {time_to_first_hook_s:duration,hook_occurrences:0,hook_onset_fraction:1};
   const ivs=[],iois=[];
   for(let i=0;i<mono.length-1;i++){
     ivs.push(mono[i+1].pitch-mono[i].pitch);
@@ -8795,7 +8857,7 @@ function hookMetrics(mono,duration){
     if(!grams.has(key)) grams.set(key,[]);
     grams.get(key).push(mono[i].start);
   }
-  if(!grams.size) return {time_to_first_hook_s:duration,hook_occurrences:0};
+  if(!grams.size) return {time_to_first_hook_s:duration,hook_occurrences:0,hook_onset_fraction:1};
   const dedup=ts=>{const o=[];for(const t of [...ts].sort((a,b)=>a-b)) if(!o.length||t-o[o.length-1]>=2.0) o.push(t);return o;};
   let best=null,bestKey=null;
   for(const [k,ts] of grams){
@@ -8804,25 +8866,45 @@ function hookMetrics(mono,duration){
       best=d;bestKey=k;
     }
   }
-  return {time_to_first_hook_s:best[0],hook_occurrences:best.length};
+  return {time_to_first_hook_s:best[0],hook_occurrences:best.length,
+          hook_onset_fraction:duration>0?best[0]/duration:1};
 }
 
 function drumMetrics(drums,beatLen,nBars){
   if(!drums||!drums.length) return {kicks_per_bar:0,snare_backbeat_score:0,hihat_regularity:0,drum_syncopation_index:0};
   const kicks=drums.filter(d=>d.kind==="kick"), snares=drums.filter(d=>d.kind==="snare");
   const hats=drums.filter(d=>d.kind==="hat").map(d=>d.start).sort((a,b)=>a-b);
-  // Velocity-weighted backbeat placement: loud on-the-beat hits count fully,
-  // quiet ghost notes barely move the score. Mirrors hitmetrics.py's
-  // snare_backbeat_score (default vel=100 when a note carries none, matching
-  // pretty_midi test/fixture notes so unweighted callers see identical scores).
+  // Velocity-weighted backbeat placement over NON-GHOST snares only. Ghost
+  // notes -- under GHOST_VELOCITY_FRACTION of this track's loudest snare -- are
+  // excluded from the ratio entirely rather than merely down-weighted: velocity
+  // weighting shrinks a ghost's numerator share but keeps its full denominator
+  // share, so a single vel=25 ghost per bar still measured 0.889, below the 0.90
+  // band floor. Mirrors hitmetrics.py's snare_backbeat_score (default vel=100
+  // when a note carries none, matching pretty_midi test/fixture notes so
+  // unweighted callers see identical scores).
+  const GHOST_VELOCITY_FRACTION=0.55;
   let back=0,totalW=0;
-  for(const s of snares){
-    const f=((s.start/beatLen)%4+4)%4;
-    const w=Math.max(s.vel!=null?s.vel:100,1);
-    totalW+=w;
-    if(Math.min(Math.abs(f-1),Math.abs(f-3))<0.25) back+=w;
+  if(snares.length){
+    const loudest=Math.max(...snares.map(s=>s.vel!=null?s.vel:100));
+    const vfloor=GHOST_VELOCITY_FRACTION*loudest;
+    for(const s of snares){
+      const vel=s.vel!=null?s.vel:100;
+      if(vel<vfloor) continue;
+      const f=((s.start/beatLen)%4+4)%4;
+      const w=Math.max(vel,1);
+      totalW+=w;
+      if(Math.min(Math.abs(f-1),Math.abs(f-3))<0.25) back+=w;
+    }
   }
-  let reg=0;
+  // hihat_regularity with a TOLERANCE PLATEAU before the falloff. Without the
+  // plateau (the prior bare falloff from zero deviation) a dead metronome scored
+  // exactly 1.0 and every humanized performance scored strictly less -- 6ms of
+  // jitter already measured 0.8725, at the band floor. Both a machine grid and a
+  // human one answer this metric's actual question ("is the subdivision
+  // straight?") with yes, so they now tie. See the long note in hitmetrics.py's
+  // drum_metrics(); these two constants must stay in step with it.
+  const HIHAT_HUMANIZE_TOLERANCE=0.06, HIHAT_FALLOFF_SCALE=0.20;
+  let reg=0,hatStd=null;
   if(hats.length>2){
     const iv=[];for(let i=1;i<hats.length;i++) iv.push(hats[i]-hats[i-1]);
     const sorted=[...iv].sort((a,b)=>a-b), n=sorted.length;
@@ -8832,15 +8914,25 @@ function drumMetrics(drums,beatLen,nBars){
     const med=n%2===0?(sorted[n/2-1]+sorted[n/2])/2:sorted[(n-1)/2];
     if(med>0){
       const relDevs=iv.map(v=>Math.abs(v-med)/med);
-      reg=relDevs.reduce((a,d)=>a+Math.max(0,Math.min(1,1-d/0.15)),0)/relDevs.length;
+      reg=relDevs.reduce((a,d)=>{
+        const slack=Math.max(0,d-HIHAT_HUMANIZE_TOLERANCE);
+        return a+Math.max(0,Math.min(1,1-slack/HIHAT_FALLOFF_SCALE));
+      },0)/relDevs.length;
+      // Population std (ddof=0), matching numpy's np.std default.
+      const dev=iv.map(v=>v-med), mu=dev.reduce((a,b)=>a+b,0)/dev.length;
+      hatStd=Math.sqrt(dev.reduce((a,d)=>a+(d-mu)*(d-mu),0)/dev.length)*1000;
     }
   }
-  return {
+  const out={
     kicks_per_bar:kicks.length/Math.max(nBars,1),
     snare_backbeat_score:totalW?back/totalW:0,
     hihat_regularity:reg,
     drum_syncopation_index:syncFromOnsets(kicks.concat(snares).map(d=>d.start),beatLen),
   };
+  // Omitted (not zero) when there are too few hats to measure, mirroring
+  // hitmetrics.py's "skip, don't fake a value" convention.
+  if(hatStd!==null) out.hihat_timing_std_ms=hatStd;
+  return out;
 }
 
 function scoreMetric(v,lo,hi){

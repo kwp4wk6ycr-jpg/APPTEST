@@ -326,10 +326,14 @@ def test_hook_metrics_repeated_motif():
 def test_hook_metrics_early_out_below_8_notes():
     # Documented early-out: len(mono) < 8 -> hook_occurrences == 0 and
     # time_to_first_hook_s == duration (not the first onset, not 0).
+    # hook_onset_fraction is 1.0 for the same reason: "no hook found" has to
+    # read as the LATEST possible placement, not the earliest, or a melody too
+    # short to contain a hook would score as though its hook landed at t=0.
     mono = [pretty_midi.Note(velocity=100, pitch=60, start=i * 0.2, end=i * 0.2 + 0.1) for i in range(3)]
     assert len(mono) < 8
     h = hitmetrics.hook_metrics(mono, duration=12.34)
-    assert h == {"time_to_first_hook_s": 12.34, "hook_occurrences": 0}
+    assert h == {"time_to_first_hook_s": 12.34, "hook_occurrences": 0,
+                 "hook_onset_fraction": 1.0}
 
 
 # ---------------------------------------------------------------------------

@@ -256,6 +256,16 @@ def summarize(values_by_metric, min_n=MIN_N, bootstrap=True,
         p = {q: float(np.percentile(vals, q)) for q in PCTS}
         lo, hi = p[BAND_LO_PCT], p[BAND_HI_PCT]
         row = {"n": n, **{f"p{q}": round(p[q], 2) for q in PCTS},
+               # mean/std are NOT used for any band -- every band here is a
+               # percentile band, deliberately, because these distributions are
+               # not assumed normal. They are carried so derive_targets.py can
+               # emit CORPUS_MOMENTS, which the search objective needs (a
+               # gradient toward the corpus centroid) and which 2.4's
+               # inverse-variance weights are computed from. Keeping them out of
+               # band derivation is the point: a moment leaking into a band edge
+               # would quietly impose normality on a lumpy integer metric.
+               "mean": round(float(vals.mean()), 4),
+               "std": round(float(vals.std(ddof=1)), 4) if n > 1 else 0.0,
                "in_sample_coverage": float(np.mean((vals >= lo) & (vals <= hi)))}
         if tier_seq is not None:
             tiers_present = sorted({t for _, t in kept if t is not None})

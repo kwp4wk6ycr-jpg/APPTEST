@@ -264,6 +264,23 @@ figures have not been re-run against the new metric set.)
     regression check that only ever sees a saturated value is not testing
     anything; verify by mutation that it fails when the thing it guards
     changes (§8.5).
+11. **Satisfy by construction whatever can be satisfied by construction.** If a
+    metric depends on nothing a later stage can change, generate it in band and
+    remove it from the search entirely. Five of the 28 scored metrics turned out
+    to be like this (§10.1). What cannot be gamed is what has no gradient left.
+12. **A generator that checks a constraint is possible has not met it.** The NCT
+    rule verified that *some* resolution existed and then sampled freely; 45% of
+    its own dissonances came back unresolved. Commit to the resolution, then ask
+    the analyser whether the promise was kept (§10.2).
+13. **Selecting for a likelihood is not selecting for a corpus.** Minimising mean
+    surprisal picks the mode of the distribution the bands describe the *spread*
+    of, so it walks a metric out of its own band. Measured in both directions
+    (§10.4). Target a shape, not a quantity.
+14. **Combining several models sharpens; sampling one of them does not.** Fusing
+    three viewpoints by geometric mean made T=1.0 behave like a low temperature
+    and the output measurably more predictable than the corpus. Calibrate the
+    temperature against a measured quantity rather than leaving it at its
+    nominal value (§10.5).
 
 ---
 
@@ -528,3 +545,153 @@ which is precisely why minor-key v does not function as a dominant.
 an Adler low-interval-limit table to the semitone and no leading-tone rule at
 all. Check for absence explicitly; a sophisticated cost model is not evidence
 that the obvious terms are present.
+
+
+---
+
+## 10. Phase 3.2/3.4 — building the generator, and four more contradictions
+
+Phase 3 is where the project stops scoring music and starts writing it. Every
+sub-section below is something measurement said that the plan did not.
+
+### 10.1 Five metrics never needed to be searched at all
+
+`onset_density` and `syncopation_index` are functions of onset *times*. No pitch
+decision downstream can move either. The same is true of `dur_cv`,
+`mean_legato_ratio` and `pct_staccato` once durations are chosen. So they do not
+belong in a search: sample a rhythm, measure it exactly as `hitmetrics.py`
+measures it, and discard anything not already in band. Measured: **8/8 seeds in
+band on all five, on the first draw**, with no melody-level rejection.
+
+This is the strongest anti-Goodhart result in the project so far, and it is
+structural rather than adversarial. A search cannot exploit a metric it never
+optimises.
+
+It only holds because the two implementations agree, which is why the tests
+render generated rhythms to MIDI and diff the generator's arithmetic against the
+shipped metrics to 1e-9. That caught a real definitional gap on the first run:
+`hitmetrics` divides note count by `pretty_midi.get_end_time()` — the end of the
+**last note**, not the end of the last bar. The final note hangs over the barline,
+and the generator was reading 0.019 notes/s high. A plausible-looking denominator
+would have quietly invalidated the whole "in band by construction" claim.
+
+### 10.2 Checking that a constraint *can* be met is not meeting it
+
+`nct_classify.resolution_options()` (Phase 3.2a) answers "which continuations
+would give this dissonance a named resolution?". The obvious way to use it is to
+require that the set be non-empty. That is what the first version did, and
+**45% of the non-chord tones it generated came back `unresolved`** when the
+analyser was run over its own output — because the sampler was free to decline
+the resolution it had just been shown.
+
+The fix is to commit: when a strong-beat dissonance is written, the next onset is
+masked to the resolving pitches. After that, **85 of 85** strong-beat dissonances
+across 8 seeds resolve.
+
+A second correction followed from the same test. A dissonance cannot resolve
+across a rest, so a phrase-final strong beat must be a chord tone; committing to a
+resolution that landed in the *next* phrase left exactly one note unresolved,
+because `classify()` does not look across the gap. Generation and analysis have to
+share the phrase definition, not just the interval rules.
+
+### 10.3 Two-thirds of the specified deviation profile is not what the corpus does
+
+The founding thesis — `reward = predictability x one calibrated deviation` — was
+specified as "low mean IC, with exactly one spike per phrase-group placed at the
+phrase climax". Measured over 40 held-out corpus phrases under a model that never
+saw them:
+
+| claim | verdict | measurement |
+|---|---|---|
+| low baseline, pronounced peak | **confirmed** | baseline 2.11 / 2.40 / 3.20 bits (p25/50/75); peak a median 2.98× the baseline |
+| the peak is interior | **confirmed, and never asked for** | 38 of 40 phrases (95%), median position 0.64 |
+| "exactly one spike" | **rejected** | median 2 spikes/phrase; exactly one in 20%, *zero* in 25%; peak dominance over the runner-up 0.288 — it leads a cluster |
+| "at the phrase climax" | **rejected** | IC peak = highest pitch in 15% of phrases, against ~8% by chance |
+
+So the shipped profile scores three measured bands (baseline level,
+peak-over-baseline, peak position) plus one hard requirement — that the peak be
+interior — and *reports* the spike count and climax coincidence without scoring
+them. The thesis survives in a corrected form: predictability, then one pronounced
+late-and-interior deviation, **not** one isolated spike at the high note.
+
+A confound worth stating: the PPM has no phrase-boundary viewpoint, so a
+phrase-initial note is unpredictable partly because the model does not know a
+phrase began. That is ignorance, not surprise, and it is a second reason to
+require an interior peak — refusing to reward the model's own blind spot. Fixing
+it properly means a phrase-position viewpoint, which needs Phase 4's form grammar
+to define the phrase first.
+
+The profile bands are measured **at run time** from whatever model is loaded, not
+pinned in source. The same corpus phrases baseline at 0.35 bits under a model
+trained on them and 2.40 bits under one that was not — a 7× difference from the
+training split alone. A hardcoded band would have become a band around the model's
+own memorisation the moment 3.1's retrain shipped.
+
+### 10.4 Selecting by the objective made band compliance *worse*
+
+Sampled freely, `pct_stepwise_or_repeat` came out 0.733–0.809 across 8 seeds —
+8/8 inside its (0.59, 0.87) band. Adding "pick the lowest-cost of 24 candidates"
+pushed it to 0.875–0.882, i.e. **out**, on 2 of 3 seeds.
+
+Not a bug. The objective contains a mean-IC term, and the most predictable melody
+a corpus model can produce is smoother than the corpus average is. **Minimising
+surprisal selects the mode of the distribution; the bands describe its spread.**
+Any objective mixing a likelihood with a calibrated band will pull apart exactly
+here.
+
+Two things follow. `generate_best()` treats bands as a gate and the scalar cost
+only as a tiebreaker — the same shape Phase 2 already uses for
+constraints-vs-bands, one level down. And the tiebreaker itself is now the §10.3
+profile cost, which is two-sided: over 6 seeds × 8 attempts, ranking on objective
+total leaves phrase baseline IC below the corpus band on **9/13** phrases (median
+1.946) while the profile leaves it below on **4/12** (median 2.233) at a third of
+the profile cost. Both land every seed in band, because the gate does that; the
+difference is entirely *where the surprise ends up*.
+
+### 10.5 Fusing viewpoints sharpens, and nobody had accounted for it
+
+`combine_sd_distributions()` fuses the three scale-degree viewpoints by an
+entropy-weighted **geometric mean**. A geometric mean of several distributions is
+sharper than any of them — agreement compounds. So sampling from it at nominal
+temperature 1.0 is not neutral sampling; measured phrase baseline IC was 1.66 bits
+against a corpus band of [2.11, 3.25]. Every generated melody was more predictable
+than the corpus, and nothing in the design said so.
+
+The temperature is now **calibrated** against the measured baseline band rather
+than left at its nominal value:
+
+| T | median baseline IC | baselines in band | median profile cost |
+|---|---|---|---|
+| 1.00 | 1.661 | 3/25 | 0.578 |
+| 1.30 | 1.888 | 10/25 | 0.632 |
+| **1.50** | **2.300** | **28/49** | **0.369** |
+| 1.75 | 2.373 | 36/49 | 0.643 |
+| 1.90 | 2.433 | 31/49 | 0.814 |
+
+1.50 is the argmin. Note the cost is *non-monotonic*: past 1.5 more baselines fall
+inside the band but the other profile terms overshoot, and melodic-band compliance
+(`mean_abs_interval`, the leap budget) degrades. That trade-off is the thing this
+project exists to manage, so the temperature is set by the IC target and the
+melodic bands are left to the gate.
+
+An earlier version of the same mistake, found the same way: multiplying
+`sd_x_chordfn` in per candidate **on top of** the fused distribution made three
+experts that each mildly prefer stepwise motion compound into a near-deterministic
+preference for it — `pct_stepwise_or_repeat` 0.96 against a band topping out at
+0.87. Folding it into the fusion as a properly conditioned distribution, and
+normalising the interval term *per outcome* so it chooses only the register, moved
+it to 0.73–0.81.
+
+### 10.6 A mod-12 pitch class is not a pitch
+
+Record octaves were derived as `(pitch - pitch_class) // 12`, but `note_pitch()`
+sums the **raw** degree semitones, which are 12 for `#7` and −1 for `b1`. For
+those two outcomes the emitted record was an octave away from the pitch the hard
+filters had just approved — a generator that says one thing to its constraints and
+another to its output.
+
+It survived until the calibrated temperature started sampling `#7`/`b1` at all,
+and then the pitch-window test found it immediately. Two lessons: a filter is only
+as trustworthy as the identity between what it inspects and what gets written, and
+raising sampling entropy is a cheap way to reach code paths a low-temperature
+sampler never visits.

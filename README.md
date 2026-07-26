@@ -78,6 +78,12 @@ python scripts/hitmetrics.py data/track_v9.mid
 
 # What a search would optimize (NOT a quality score -- see search_objective.py)
 python scripts/search_objective.py data/track_v9.mid
+
+# Generate a melody from the corpus models (rhythm first, then pitch)
+python scripts/melody_gen.py --bars 8 --seed 3 --out-midi /tmp/mel.mid
+
+# What shape does the corpus give its surprise? (the Phase 3.4 target)
+python scripts/ic_profile.py --measure
 # -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
 
 # Regenerate the composition (hand-authored, not generated — see above)
@@ -111,7 +117,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `targets.py` | **Generated, do not hand-edit.** Single source of truth for target bands. Literal dict; imports nothing. |
 | `derive_targets.py` | Regenerates `targets.py` from `data/validated_midis/`. All rationale/citations live here. |
 | `hitmetrics.py` | Core scorer. 34 metrics in 3 roles, imports `targets.py` directly. |
-| `compose_v9.py` | Current canonical composer — hand-authored note tables (see "Current state"). |
+| `compose_v9.py` | Legacy composer — hand-authored note tables. Superseded for melody by `melody_gen.py`; still the only thing that writes drums, bass and a full arrangement. |
 | `compose_v8.py` | `compose_v9`'s predecessor; kept for its historical scoring record. |
 | `voice_leading.py` | DP chord-voicing engine (register-aware, low-interval-limit table). Used by `compose_v8/v9`. |
 | `corpus_stats.py` | Batch MIDI analysis + percentile/CI summarization; used by `derive_targets.py`. |
@@ -121,7 +127,9 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `search_objective.py` | **What a search optimizes** — band hinge + PPM plausibility, constraints as a hard gate. Deliberately separate from the reporting scorer. |
 | `validate_holdout.py` | Scores a holdout split against `targets.py`; reports coverage/calibration error. Role-aware: constraints are excluded from calibration, since 100% is correct for them. |
 | `corpus_align.py` / `riff_lift.py` | Build the pinned aligned-record contract (scale-degree/chord/metrical-position) from corpus data or a raw MIDI riff. |
-| `nct_classify.py` | Classifies notes as chord tones or named non-chord-tones (passing, neighbor, suspension, appoggiatura, escape, anticipation, pedal). Analyzer only — never a generation constraint. |
+| `nct_classify.py` | Classifies notes as chord tones or named non-chord-tones (passing, neighbor, suspension, appoggiatura, incomplete_neighbor, escape, anticipation, pedal) — **and reads backwards**: `resolution_options()` answers "which continuations would resolve this dissonance?", which is what makes it a generation constraint. |
+| `melody_gen.py` | **The generator.** Rhythm first (five metrics in band by construction), then pitch from the PPM's scale-degree viewpoints behind hard filters. No hand-authored note tables — a test asserts it. |
+| `ic_profile.py` | **The deviation engine.** Measures the corpus's own per-phrase information-content shape and scores a candidate against it. Constrains *where* surprise lives, not how much. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |
 | `rhythm_analysis.py` | Typed rhythm battery: metrical histograms, LHL/WNBD syncopation, grouping templates, swing. Supports 6/8, 12/8, compound meters — more than the generator does. |
 | `schema_mine.py` | Mines recurring scale-degree/chord/metrical-position frames (Gjerdingen-style) from the corpus. |

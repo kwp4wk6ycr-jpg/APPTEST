@@ -418,8 +418,17 @@ gate; no metric is 100%-in-band on the corpus; duration is observable.
 
 Size: L — **this is where the composer actually arrives**
 
-> **PARTIALLY EXECUTED 2026-07-26.** 3.1 is measured and 3.3 is done; 3.2 and
-> 3.4 are not started. Details below, then the original plan unedited.
+> **EXECUTED 2026-07-26.** All four sub-phases are done and measured. The exit
+> criteria are met: a melody is generated end-to-end from corpus models with no
+> hardcoded note tables (`scripts/melody_gen.py`, and a test asserts the source
+> holds no literal pitch table), out-of-sample PPM IC improved (3.1: 3.235 →
+> 2.478 bits), and the NCT constraint is active AND kept (85 of 85 strong-beat
+> dissonances resolve, verified by re-running the analyser on the generator's
+> output). One piece of 3.3 remains: the chord-LOOP sampling from
+> `chord_prior_2020s.json`. The voice-leading half of 3.3 is done.
+>
+> Measurement contradicted the plan four more times here; see DECISIONS.md §10.
+> Details below, then the original plan unedited.
 
 ### ✅ 3.1 — measured, and the corpus is 500x bigger than the plan assumed
 
@@ -500,19 +509,68 @@ outer > inner. It also gained a direction test: the old version flagged
 13 new tests, **both verified by mutation** (restoring the outer-only check, and
 removing the resolution rules, each make them fail).
 
-### ⏳ 3.2 and 3.4 — not started
+### ✅ 3.2 — the generator, and five metrics that are now structural
 
-Prerequisite reading is done: `subagents/workflows/wf_8cb5d2e2-315` mapped the
-integration contracts of `ppm_surprisal`, `nct_classify`, `voice_leading`,
-`corpus_align`/`riff_lift` and `rhythm_analysis`. **Those contracts are
-UNVERIFIED** — the adversarial verify pass hit the session limit before running,
-so treat the mapped signatures and line numbers as leads to confirm, not facts.
+`scripts/melody_gen.py`. Rhythm first, because `onset_density` and
+`syncopation_index` are functions of onset *times* alone — no later pitch
+decision can move them, so they are satisfied by **construction**: sample,
+measure exactly as `hitmetrics` measures, keep only what is already in band.
+`dur_cv`, `mean_legato_ratio` and `pct_staccato` come free the same way. **Five
+of the 28 scored metrics are structural rather than searched** — 8/8 seeds in
+band on the first draw, no melody-level rejection involved. A metric satisfied by
+construction has no gradient left to game.
 
-One finding from it is worth acting on early: `full_distribution()` and
-`marginal_sd_distribution()` **do not sum to 1** (measured 0.9948 and 0.7373),
-so any sampler must renormalise. `combine_sd_distributions()` does normalise and
-iterates in a fixed order, making it the right entry point for inverse-CDF
-sampling.
+That claim is only worth something if the two implementations agree, so the tests
+render generated rhythms to MIDI and diff the generator's arithmetic against
+`hitmetrics` to 1e-9. It immediately caught a real one: `hitmetrics` divides by
+`get_end_time()` — the end of the **last note**, not of the last bar — and the
+generator was reading 0.019 notes/s high.
+
+**The NCT inversion, and the part the plan did not say.** On a strong beat a note
+must be a chord tone unless `resolution_options()` offers it a legal resolution —
+and then the generator *commits*: the next onset is masked to the resolving
+pitches. Checking only that a resolution *exists* is not enough. Measured: 45% of
+generated non-chord tones came back `unresolved` before the commitment, 0% of
+strong-beat ones after.
+
+### ✅ 3.4 — the deviation engine, half-confirmed and half-refuted
+
+`scripts/ic_profile.py`. Measured over 40 held-out phrases:
+
+| the plan said | the corpus says |
+|---|---|
+| low mean IC with a pronounced peak | **confirmed** — baseline 2.11/2.40/3.20 bits (p25/50/75), peak a median 2.98× that |
+| — | **the peak is INTERIOR in 95% of phrases**, median position 0.64. Unasked for, and the most reliable fact in the measurement |
+| "exactly one spike per phrase" | **rejected** — median 2 spikes, exactly one in 20%, *zero* in 25%; peak dominance over the runner-up 0.288, so it leads a cluster |
+| "placed at the phrase climax" | **rejected** — IC peak and highest pitch coincide 15% of the time against ~8% by chance |
+
+The bands are measured at run time from whatever model is loaded, never pinned in
+source: the same phrases baseline at 0.35 bits under a model trained on them and
+2.40 under one that was not.
+
+This also resolved 3.2's tension. Ranking candidates by objective *total* drives
+phrase baseline IC below the corpus band on 9/13 phrases; ranking by profile cost
+leaves it below on 4/12, at a third of the cost. Minimising surprisal chases the
+**mode** of the corpus distribution; the bands describe its **spread**. A
+two-sided target on a shape does not have that failure mode.
+
+### ⚠️ Still open in Phase 3
+
+* **The better model is measured but not shipped.** 3.1 showed the full-corpus
+  model beats the shipped 22-song one by 0.76 bits, and that pruning to
+  `min_count=10` both shrinks it 5× *and* improves held-out IC by 0.030. But
+  pruned it is still 26.8 MB against the current 3.1 MB, so shipping it needs a
+  size/IC sweep at higher thresholds first. Everything in 3.2/3.4 runs against
+  `data/ppm_model.json` and will simply get better when it does.
+* **Chord-loop sampling** (the other half of 3.3). `melody_gen.generate()` takes
+  `chord_at` as a parameter precisely so this can land without touching it; the
+  standalone default is a documented placeholder loop, not a claim about harmony.
+* `subagents/workflows/wf_8cb5d2e2-315`'s integration contracts were never
+  adversarially verified. Two of its findings turned out to be **wrong in
+  practice**: `combine_sd_distributions()` is the right entry point, but for
+  generation the correct move is to *condition* the linked viewpoints on the
+  known chord and metrical tag, not to marginalise over them as
+  `marginal_sd_distribution()` does.
 
 The original plan follows, unedited.
 

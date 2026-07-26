@@ -427,3 +427,104 @@ Same family as the zero-test `test_voice_leading.py` in §7.7.
 
 **Lesson:** comparing a metric at a saturated value is not testing it. A parity
 test needs fixtures chosen so each quantity can actually move.
+
+---
+
+## 9. Phase 3.1 — corpus size is the whole story, and the plan's two ideas both fell
+
+All figures **(measured)** on a single fixed holdout.
+
+### 9.1 The two IC numbers in the repo were never comparable
+
+The shipped model reports `baselineMeanIC` 3.0174, held out from the QC corpus.
+A first pass at the full corpus scored 2.5500, held out from itself. Different
+test distributions, so that gap could have been entirely "Hooktheory melodies are
+easier to predict" rather than "more data helps". Four models on two fixed
+holdouts settles it:
+
+| model | songs | notes | HT_TEST IC | QC_HOLD IC |
+|---|---|---|---|---|
+| A — shipped QC corpus | 18 | 3,994 | 3.2352 | 3.0174 *(in-sample)* |
+| B — 18 Hooktheory songs (size control) | 18 | 1,107 | 3.1946 | 3.1336 |
+| **C — all Hooktheory TRAIN** | **11,298** | **984,148** | **2.4778** | **2.6511** |
+| D — C + QC corpus ×20 | 11,316 | 1,064,028 | 2.4948 | 2.6542 |
+
+**A vs B is the control that makes the result mean something.** Eighteen songs
+score essentially the same whichever corpus they are drawn from (3.235 vs 3.195),
+so the improvement is corpus SIZE and not corpus source. And C beats the shipped
+model on `QC_HOLD` — the contemporary target domain — while never having seen
+those songs, against a number that is in-sample for A.
+
+### 9.2 Domain adaptation by upweighting made it worse
+
+ROADMAP 3.1 proposed adapting the big model with upweighted contemporary songs
+"for currency". For a count-based PPM, repeating a section IS upweighting it, so
+this was cheap to test properly. Model D repeats the QC corpus 20×: held-out IC
+got *worse* on both holdouts (2.4778 → 2.4948, 2.6511 → 2.6542).
+
+Adding ~80k notes of a narrow distribution to ~984k perturbs the grammar without
+supplying information the large corpus lacks. Not adopted. The clean division of
+labour the plan wanted is already in place by other means: the big corpus trains
+PPM, the 30-song QC corpus sets the target bands.
+
+**Lesson:** "upweight the in-domain data" is a reflex worth measuring rather than
+assuming. It helps when the big corpus is genuinely off-distribution; here it is
+the same publisher, the same genre space, and merely older.
+
+### 9.3 Pruning made the model 5x smaller AND more accurate
+
+Dropping high-order contexts seen fewer than N times, evaluated on the
+2,518-section TEST split:
+
+| min count | size | held-out mean IC | delta |
+|---|---|---|---|
+| 1 (none) | 136.7 MB | 2.4778 | — |
+| 2 | 78.4 MB | 2.4731 | −0.005 |
+| 3 | 56.6 MB | 2.4686 | −0.009 |
+| 5 | 40.5 MB | 2.4587 | −0.019 |
+| **10** | **26.8 MB** | **2.4480** | **−0.030** |
+
+Monotone improvement as singletons go, which is the signature of overfitting
+being removed rather than information lost. A once-seen order-4 context predicts
+its single observed continuation with near-certainty on no evidence; PPM-C's
+escape mechanism gives a better answer than that spurious near-determinism.
+
+Exposed as `--prune-min-count`, and deliberately **not** the default: at the
+22-song corpus's scale a once-seen order-4 context is a meaningful fraction of
+the total evidence, so the right threshold is a function of corpus size.
+
+### 9.4 The degree derivation is provably lossless
+
+`hooktheory_align.py` has to DERIVE scale degrees that `corpus_align.py` reads
+straight out of Hookpad's JSON — the research release ships pitch classes only.
+That derivation is where a real bug would live, and it needs no ground truth to
+check: reconstructing the pitch class from the derived (degree, inflection) must
+return the input exactly. **174,823 / 174,823 exact.** Pinned as a test.
+
+Same family as the unit-agreement invariant in §7.6 — a detector that only asks
+whether the system contradicts itself.
+
+### 9.5 Two absent voice-leading rules, and 5 of 6 voice pairs unpoliced
+
+A grep over `voice_leading.py` for "leading tone", "seventh" and "resolve"
+returned **zero hits**. The two most basic tendency-tone rules in tonal
+part-writing were entirely absent from a module that policed low-interval limits
+to the semitone against a published orchestration table.
+
+The parallel-5th/8ve check read `prev_s[-1] - prev_s[0]` against
+`curr_s[-1] - curr_s[0]` — outer voices only. In four-part writing that leaves
+**5 of the 6 voice pairs unchecked**, so the DP could select parallel-fifth-ridden
+inner parts at zero cost. It also had no direction test, so it flagged *contrary*
+fifths, which are not an error.
+
+Both rules are now defined from the **local chord relationship**, not a global
+key. That is not a shortcut — it is more correct: a leading tone is the major
+third of a chord functioning as a dominant, which is as true of V/vi as of V, so
+secondary dominants are handled for free and no key argument has to be threaded
+through the public API. A minor third is not a leading tone and gets no rule,
+which is precisely why minor-key v does not function as a dominant.
+
+**Lesson:** the module's depth in one area was mistaken for depth overall. It had
+an Adler low-interval-limit table to the semitone and no leading-tone rule at
+all. Check for absence explicitly; a sophisticated cost model is not evidence
+that the obvious terms are present.

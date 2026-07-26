@@ -44,6 +44,9 @@ from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hitmetrics  # reused (not modified) for the identity-preservation gate
+from hitmetrics import QUALITY_BASE  # maps maj7/dom7 -> "maj", min7 -> "min";
+# imported rather than re-listed here so a quality added to hitmetrics cannot
+# leave this module's tendency-tone rules silently blind to it.
 
 # ---------------------------------------------------------------------------
 # Register bounds -- keep voicings in a sane keyboard/ensemble range.
@@ -139,7 +142,38 @@ W_CROSSING = 4.0        # voice-crossing penalty
 W_SPACING = 2.0         # penalty per semitone of gap beyond MAX_ADJACENT_GAP
 W_LOW_INTERVAL = 3.0    # penalty for a 3rd/narrower interval sounding below
                         # LOW_INTERVAL_LIMIT_MIDI
-W_PARALLEL = 5.0        # penalty per outer-voice parallel perfect 5th/8ve
+W_PARALLEL = 5.0        # penalty per OUTER-voice parallel perfect 5th/8ve
+W_PARALLEL_INNER = 2.5  # ...and per parallel between any other voice pair.
+# Half the outer weight, which is the classical ordering rather than an
+# arbitrary discount: parallels between the outermost voices are the most
+# audible and the most objected to, but inner-voice parallels are still errors.
+# Before Phase 3.3 the check inspected ONLY prev_s[-1]-prev_s[0] against
+# curr_s[-1]-curr_s[0], so in four-part writing 5 of the 6 voice pairs were
+# entirely unpoliced and the DP could freely pick parallel-fifth-riddled inner
+# parts at zero cost.
+
+# --- resolution rules (Phase 3.3). Neither existed in any form before: a grep
+# for "leading tone" or "seventh" over this module returned zero hits, so the
+# two most basic tendency-tone rules in tonal part-writing were absent while
+# the module policed low-interval limits to the semitone.
+#
+# Both are defined from the LOCAL chord relationship, never from a global key,
+# and deliberately so. A leading tone is not "scale degree 7 of the song" -- it
+# is the major third of a chord functioning as a dominant, which is exactly as
+# true of a secondary dominant (V/ii, V/vi) as of the home V. Deriving it from
+# the prev->curr root motion therefore handles applied dominants for free and
+# needs no key argument threaded through the whole public API.
+W_LEADING_TONE = 3.5    # penalty for a leading tone that neither rises a
+# semitone to the new root nor takes the accepted inner-voice escape below.
+W_LEADING_TONE_FRUSTRATED = 1.0  # the "frustrated leading tone": in an INNER
+# voice, falling to the fifth of the new chord instead of rising is standard
+# practice (it avoids a doubled third / incomplete triad), so it is discouraged
+# rather than treated as an error. In the top voice it is not excused.
+W_CHORDAL_SEVENTH = 3.0  # penalty for a chordal 7th that does not fall by step.
+
+DOMINANT_ROOT_MOTION = 7  # semitones: prev root a perfect 5th above curr root
+# (i.e. down a fifth / up a fourth) is the motion that makes prev's major third
+# function as a leading tone into curr's root.
 W_REGISTER = 2.0        # penalty per semitone outside register bounds
 W_MELODY_GAP = 1.5      # penalty for the top voice being too close to / above melody
 W_MELODY_CLASH = 6.0    # penalty for a semitone clash against the sounding melody note
@@ -304,11 +338,89 @@ def _candidate_voicings(slot, orig_root, orig_qual, melody_pitch, max_candidates
 # ---------------------------------------------------------------------------
 # Named transition cost terms.
 # ---------------------------------------------------------------------------
-def _transition_cost(prev, curr, melody_pitch):
+def _third_pc(root_pc, qual):
+    """Pitch class of the chord's third, or None if the quality has no
+    identifiable third. Only a MAJOR third can function as a leading tone."""
+    base = QUALITY_BASE.get(qual, qual)
+    if base == "maj":
+        return (root_pc + 4) % 12
+    return None  # minor third is not a leading tone; it has no upward tendency
+
+
+def _seventh_pc(root_pc, qual):
+    """Pitch class of the chordal 7th, or None if the chord has no 7th.
+
+    dom7 and min7 both take the minor seventh (10 semitones); maj7 takes the
+    major seventh (11). The distinction matters because the 7th's identity is
+    what we then require to fall by step -- getting it wrong would police the
+    wrong voice entirely.
+    """
+    if qual == "maj7":
+        return (root_pc + 11) % 12
+    if qual in ("dom7", "min7"):
+        return (root_pc + 10) % 12
+    return None
+
+
+def _resolution_cost(prev_s, curr_s, prev_ident, curr_ident):
+    """Tendency-tone resolution: the leading tone and the chordal 7th.
+
+    Returns the added cost. Both rules are no-ops when the chord identities are
+    unknown (prev_ident/curr_ident None), so callers that have no chord context
+    -- including every pre-Phase-3.3 caller and the module's own unit tests --
+    get exactly the previous behaviour rather than a silent scoring change.
+    """
+    if prev_ident is None or curr_ident is None:
+        return 0.0
+    cost = 0.0
+    prev_root, prev_qual = prev_ident
+    curr_root, _curr_qual = curr_ident
+
+    # --- leading tone ---------------------------------------------------------
+    # prev functions as a dominant of curr iff its root sits a perfect 5th above
+    # curr's. Its major third is then the leading tone and wants to rise one
+    # semitone to curr's root.
+    if (prev_root - curr_root) % 12 == DOMINANT_ROOT_MOTION:
+        lt_pc = _third_pc(prev_root, prev_qual)
+        if lt_pc is not None:
+            fifth_pc = (curr_root + 7) % 12
+            for i in range(min(len(prev_s), len(curr_s))):
+                if prev_s[i] % 12 != lt_pc:
+                    continue
+                moved = curr_s[i] - prev_s[i]
+                if moved == 1:
+                    continue  # resolved correctly, no cost
+                is_top = (i == len(curr_s) - 1)
+                if not is_top and curr_s[i] % 12 == fifth_pc:
+                    # Frustrated leading tone: acceptable in an inner voice.
+                    cost += W_LEADING_TONE_FRUSTRATED
+                else:
+                    cost += W_LEADING_TONE
+
+    # --- chordal 7th ---------------------------------------------------------
+    # A 7th is a dissonance and falls by step (1 or 2 semitones). Held as a
+    # common tone into a chord that still contains it is NOT a failure to
+    # resolve -- the resolution is merely deferred -- so that case is exempt.
+    sev_pc = _seventh_pc(prev_root, prev_qual)
+    if sev_pc is not None:
+        curr_pcs = set(p % 12 for p in curr_s)
+        for i in range(min(len(prev_s), len(curr_s))):
+            if prev_s[i] % 12 != sev_pc:
+                continue
+            moved = curr_s[i] - prev_s[i]
+            if moved in (-1, -2):
+                continue  # fell by step: correct
+            if moved == 0 and sev_pc in curr_pcs:
+                continue  # sustained into a chord that still spells it
+            cost += W_CHORDAL_SEVENTH
+    return cost
+
+
+def _transition_cost(prev, curr, melody_pitch, prev_ident=None, curr_ident=None):
     prev_s = sorted(prev)
     curr_s = sorted(curr)
     n = min(len(prev_s), len(curr_s))
-    cost = 0.0
+    cost = _resolution_cost(prev_s, curr_s, prev_ident, curr_ident)
 
     # 1. total voice movement -- sum of |semitone distance| per aligned
     # voice between consecutive chords; smoother part-writing = lower cost.
@@ -354,16 +466,25 @@ def _transition_cost(prev, curr, melody_pitch):
         if limit is not None and curr_s[0] < limit:
             cost += W_LOW_INTERVAL * (limit - curr_s[0])
 
-    # 6. parallel fifths/octaves between the outer voices (bass and top) --
-    # classical part-writing avoids two voices moving in parallel perfect
-    # 5ths (7 semitones) or 8ves/unisons (0 mod 12) from one chord to the next.
-    if len(prev_s) >= 2 and len(curr_s) >= 2:
-        prev_outer = (prev_s[-1] - prev_s[0]) % 12
-        curr_outer = (curr_s[-1] - curr_s[0]) % 12
-        bass_moved = curr_s[0] != prev_s[0]
-        top_moved = curr_s[-1] != prev_s[-1]
-        if bass_moved and top_moved and prev_outer == curr_outer and prev_outer in (0, 7):
-            cost += W_PARALLEL
+    # 6. parallel fifths/octaves between EVERY pair of voices, weighted so the
+    # outer pair (bass against top) costs most. Classical part-writing avoids
+    # two voices moving in parallel perfect 5ths (7 semitones) or 8ves/unisons
+    # (0 mod 12) from one chord to the next.
+    #
+    # Both voices must move, and -- new in Phase 3.3 -- must move in the SAME
+    # DIRECTION. The previous check omitted the direction test, so it flagged
+    # contrary fifths (the two voices approaching or departing a fifth from
+    # opposite sides), which are not a part-writing error. Requiring same-sign
+    # motion is what "parallel" actually means.
+    for i in range(n):
+        for j in range(i + 1, n):
+            di, dj = curr_s[i] - prev_s[i], curr_s[j] - prev_s[j]
+            if di == 0 or dj == 0 or (di > 0) != (dj > 0):
+                continue
+            before, after = (prev_s[j] - prev_s[i]) % 12, (curr_s[j] - curr_s[i]) % 12
+            if before == after and before in (0, 7):
+                is_outer = (i == 0 and j == n - 1)
+                cost += W_PARALLEL if is_outer else W_PARALLEL_INNER
 
     # 7. register bounds -- keep voicings in a sane keyboard/ensemble range.
     for p in curr_s:
@@ -480,7 +601,8 @@ def voice_progression(chord_events, melody_notes, max_candidates=250):
         for curr in curr_cands:
             best_cost, best_prev = float("inf"), 0
             for j, prev in enumerate(prev_cands):
-                c = dp[i - 1][j] + _transition_cost(prev, curr, mp)
+                c = dp[i - 1][j] + _transition_cost(
+                    prev, curr, mp, idents[i - 1], idents[i])
                 if c < best_cost:
                     best_cost, best_prev = c, j
             row_dp.append(best_cost)

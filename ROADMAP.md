@@ -418,6 +418,104 @@ gate; no metric is 100%-in-band on the corpus; duration is observable.
 
 Size: L — **this is where the composer actually arrives**
 
+> **PARTIALLY EXECUTED 2026-07-26.** 3.1 is measured and 3.3 is done; 3.2 and
+> 3.4 are not started. Details below, then the original plan unedited.
+
+### ✅ 3.1 — measured, and the corpus is 500x bigger than the plan assumed
+
+The plan said "the 1,144-song historical corpus". `data/sheetsage/Hooktheory.json`
+actually holds **26,175 entries / 23,833 alignable sections / 13,994 songs /
+1.21M notes**, in beat-space with the publisher's own TRAIN/TEST/VALID splits —
+so no tempo-map bug is even possible here.
+
+`scripts/hooktheory_align.py` (new) converts it to the existing aligned-record
+contract, so `train_ppm()` runs on it **unchanged**. The derivation is provably
+lossless: reconstructing each pitch class from the derived (degree, inflection)
+is exact on **174,823 / 174,823** notes.
+
+**The gate, on a single fixed holdout** (the stored 3.0174 and the naive 2.5500
+are on *different* holdouts and are not comparable):
+
+| model | songs | notes | HT_TEST IC | QC_HOLD IC |
+|---|---|---|---|---|
+| A — the shipped QC corpus | 18 | 3,994 | 3.2352 | 3.0174 *(in-sample)* |
+| B — 18 songs from Hooktheory (size control) | 18 | 1,107 | 3.1946 | 3.1336 |
+| **C — all of Hooktheory TRAIN** | **11,298** | **984,148** | **2.4778** | **2.6511** |
+| D — C + QC corpus upweighted ×20 | 11,316 | 1,064,028 | 2.4948 | 2.6542 |
+
+A vs B is the control that matters: 18 songs score the same whichever corpus
+they come from, so **the gain is corpus size, not corpus source**. And C beats
+the shipped model on `QC_HOLD` — the contemporary target domain — *despite never
+having seen those songs*, while A's number there is in-sample. Gate met on the
+strongest available reading.
+
+**Domain adaptation did not work.** Model D is ROADMAP 3.1's proposal
+(upweight contemporary songs for "currency"). Repeating the QC corpus 20× made
+held-out IC *slightly worse* on both holdouts. Adding ~80k notes of a narrow
+distribution to ~984k perturbs the grammar without adding information the big
+corpus lacks. Not adopted; the plan's clean division of labour ("big corpus
+teaches syntax, small corpus sets contemporary style") is already achieved by
+using the big corpus for PPM and the 30-song corpus for target bands.
+
+**Pruning is better than free.** Dropping contexts seen fewer than 10 times
+takes the model from **136.7 MB → 26.8 MB** *and improves* held-out IC by 0.030
+bits (2.4778 → 2.4480), monotonically across thresholds 2/3/5/10 — the signature
+of removing overfitting, not information. Once-seen order-4 contexts predict
+their single continuation with near-certainty on no evidence, and PPM-C's escape
+mechanism answers better. Available as `--prune-min-count`; **not** the default,
+because at the 22-song corpus's scale a once-seen order-4 context is a
+meaningful fraction of the evidence.
+
+The 27 MB model is **not committed** — it is a build artifact, regenerable in
+~26 s:
+
+```bash
+python scripts/hooktheory_align.py --out data/corpus_aligned_full.json
+python scripts/ppm_surprisal.py --build --corpus data/corpus_aligned_full.json \
+    --out data/ppm_model_full.json --prune-min-count 10
+```
+
+### ✅ 3.3 — the two missing rules, and 5 of 6 voice pairs were unpoliced
+
+Both roadmap claims verified against the source before fixing. A grep for
+"leading tone" / "seventh" / "resolve" over `voice_leading.py` returned **zero
+hits**: the two most basic tendency-tone rules in tonal part-writing were absent
+from a module that policed low-interval limits to the semitone.
+
+Both are now defined from the **local prev→curr root relationship**, never a
+global key — deliberately, because a leading tone is not "degree 7 of the song",
+it is the major third of a chord functioning as a dominant. That makes secondary
+dominants (V/vi → vi) work for free and adds no key argument to the public API.
+The frustrated leading tone (falling to the fifth) is discouraged rather than
+penalised in inner voices, since it avoids an incomplete triad; a sustained 7th
+into a chord that still spells it is exempt, because resolution is deferred, not
+failed.
+
+The parallel-5th/8ve check read only `prev_s[-1] - prev_s[0]`, so in four-part
+writing **5 of the 6 voice pairs were unpoliced** and the DP could pick
+parallel-riddled inner parts at zero cost. Now checks every pair, weighted
+outer > inner. It also gained a direction test: the old version flagged
+*contrary* fifths, which are not an error — "parallel" requires same-sign motion.
+
+13 new tests, **both verified by mutation** (restoring the outer-only check, and
+removing the resolution rules, each make them fail).
+
+### ⏳ 3.2 and 3.4 — not started
+
+Prerequisite reading is done: `subagents/workflows/wf_8cb5d2e2-315` mapped the
+integration contracts of `ppm_surprisal`, `nct_classify`, `voice_leading`,
+`corpus_align`/`riff_lift` and `rhythm_analysis`. **Those contracts are
+UNVERIFIED** — the adversarial verify pass hit the session limit before running,
+so treat the mapped signatures and line numbers as leads to confirm, not facts.
+
+One finding from it is worth acting on early: `full_distribution()` and
+`marginal_sd_distribution()` **do not sum to 1** (measured 0.9948 and 0.7373),
+so any sampler must renormalise. `combine_sd_distributions()` does normalise and
+iterates in a fixed order, making it the right entry point for inverse-CDF
+sampling.
+
+The original plan follows, unedited.
+
 ### 3.1 Retrain PPM on the full corpus
 
 Train on the 1,144-song historical corpus for **grammar** (how melodies move);

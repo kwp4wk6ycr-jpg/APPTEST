@@ -107,11 +107,12 @@ ACCENT_OFFBEAT = 0    # everything else
 
 # nctType values whose tension is discharged (used by treatment_profile's
 # resolutionRate).  Everything except 'unresolved': passing/neighbor/
-# appoggiatura/suspension/retardation resolve by step, an escape resolves by
-# its characteristic leap, an anticipation resolves by becoming the next
-# chord's tone, and a pedal is consonant again when the harmony returns.
+# appoggiatura/incomplete_neighbor/suspension/retardation resolve by step, an
+# escape resolves by its characteristic leap, an anticipation resolves by
+# becoming the next chord's tone, and a pedal is consonant again when the
+# harmony returns.
 RESOLVED_NCT_TYPES = {
-    "passing", "neighbor", "appoggiatura", "escape",
+    "passing", "neighbor", "appoggiatura", "incomplete_neighbor", "escape",
     "anticipation", "suspension", "retardation", "pedal",
 }
 
@@ -238,6 +239,30 @@ def _member_factor(pitch, pc_factors):
     return None
 
 
+def _linear_type(p, rv, accented):
+    """Rules 3-6 of classify()'s decision order: the purely interval-based
+    part of the taxonomy, as a pure function of the approach interval `p`,
+    the resolution interval `rv` (both signed semitones) and whether the note
+    is metrically accented relative to its resolution.  None = no linear rule
+    claims this figure.
+
+    This exists as ONE function with TWO callers on purpose.  classify()
+    reads it forwards (given a resolution, name the figure) and
+    resolution_options() reads it backwards (given a figure, which
+    resolutions name it).  Generation and analysis therefore cannot drift
+    apart by editing one and forgetting the other -- the failure mode a
+    second, "equivalent" copy of these four conditions would invite."""
+    if p is None or rv is None:
+        return None
+    if _is_step(p) and _is_step(rv):
+        return "passing" if p * rv > 0 else "neighbor"
+    if _is_leap(p) and _is_step(rv):
+        return "appoggiatura" if accented else "incomplete_neighbor"
+    if _is_step(p) and _is_leap(rv) and p * rv < 0:
+        return "escape"
+    return None
+
+
 def classify(records, meter=(4, 4), scale="major",
              phrase_gap_beats=PHRASE_GAP_BEATS):
     """Fill isChordTone / chordFactor / nctType on a sequence of aligned
@@ -264,11 +289,17 @@ def classify(records, meter=(4, 4), scale="major",
          Checked first because preparation-by-tie is the strongest, most
          specific signal in the classical taxonomy; a prepared accented
          dissonance is never called an appoggiatura.
-      2. pedal        -- p == 0 and r == 0 (same pitch before and after),
-         the pitch was a chord tone of the previous note's chord and of the
-         next note's chord, but not of the current one.  Disjoint from
-         suspension (which needs a step resolution) but kept after it so the
-         precedence is total, not case-by-case.
+      2. pedal        -- an INTERIOR note of a maximal same-pitch run whose
+         first and last notes are chord tones of their own chords, while this
+         one is not.  A pedal is a property of the whole repeated-pitch SPAN
+         ("consonant, then held through a harmonic change, then consonant
+         again"), not of one note's two immediate neighbours: the earlier
+         `p == 0 and r == 0` form recognised only the exactly-3-note figure
+         and dropped every interior note of a longer pedal into
+         'unresolved', which is the one label that is definitely wrong for a
+         pitch the harmony returns to.  Disjoint from suspension (which needs
+         a step resolution) but kept after it so the precedence is total, not
+         case-by-case.
       3. passing      -- step approach, step departure in the SAME direction.
       4. neighbor     -- step approach, step departure in the OPPOSITE
          direction.  Steps 3-4 come before appoggiatura: approach interval
@@ -277,15 +308,19 @@ def classify(records, meter=(4, 4), scale="major",
          the classic neighbor-vs-appoggiatura ambiguity (some textbooks call
          any accented step-approached dissonance an appoggiatura; we don't,
          deterministically).
-      5. appoggiatura -- leap approach (> STEP_MAX_SEMITONES), step
-         resolution, and metrically ACCENTED relative to its resolution
-         (accent_rank(note) > accent_rank(next), project accent convention).
-         A leap-approached step-resolved note that is NOT accented (the
-         "incomplete neighbor" figure) is also labeled 'appoggiatura': the
-         pinned taxonomy is closed and appoggiatura is its nearest named
-         class.  The fold is safe: escape requires a step APPROACH, so a
-         leap-approached figure can never be an escape, and nothing else
-         downstream matches leap-in/step-out.
+      5. appoggiatura / incomplete_neighbor -- leap approach
+         (> STEP_MAX_SEMITONES) and step resolution.  Which of the two it is
+         is decided by metrical accent relative to the resolution
+         (accent_rank(note) > accent_rank(next), project accent convention):
+         accented = 'appoggiatura', unaccented = 'incomplete_neighbor'.
+         The accent test is not decoration -- an appoggiatura IS an accented
+         dissonance by definition (it leans on the beat; that is what the
+         name means), so folding the unaccented leap-in/step-out figure into
+         it, as this module used to, mislabels a genuinely different gesture.
+         Both resolve by step, so both are in RESOLVED_NCT_TYPES; they are
+         separated because generation cares about the difference (an accented
+         dissonance needs a strong beat to lean on and 3.2 places it
+         deliberately).
       6. escape (echappee) -- step approach, LEAP departure in the opposite
          direction.
       7. anticipation -- the note's pitch is a chord tone of the chord
@@ -355,6 +390,25 @@ def classify(records, meter=(4, 4), scale="major",
     if cur:
         phrases.append(cur)
 
+    # Maximal same-pitch runs within each phrase, for rule 2 (pedal): index ->
+    # (first, last) sounded index of the run it belongs to.  Runs never cross a
+    # phrase boundary, for the same reason approach/resolution intervals don't.
+    runs = {}
+    for phrase in phrases:
+        s = 0
+        while s < len(phrase):
+            e = s
+            while (e + 1 < len(phrase)
+                   and info[phrase[e + 1]]["pitch"] == info[phrase[s]]["pitch"]):
+                e += 1
+            for k in range(s, e + 1):
+                runs[phrase[k]] = (phrase[s], phrase[e])
+            s = e + 1
+
+    def _is_consonant(j):
+        return (info[j]["pcf"] is not None
+                and _member_factor(info[j]["pitch"], info[j]["pcf"]) is not None)
+
     for phrase in phrases:
         for k, i in enumerate(phrase):
             r = out[i]
@@ -402,34 +456,23 @@ def classify(records, meter=(4, 4), scale="major",
                 r["nctType"] = "suspension" if rv < 0 else "retardation"
                 continue
 
-            # Rule 2: pedal.
-            if (p == 0 and rv == 0 and prev_was_ct_of_other_chord
-                    and next_i is not None
-                    and info[next_i]["pcf"] is not None
-                    and _member_factor(info[next_i]["pitch"],
-                                       info[next_i]["pcf"]) is not None):
+            # Rule 2: pedal -- an interior note of a same-pitch run that is
+            # consonant at both ends of the run (see docstring).
+            run_first, run_last = runs[i]
+            if (i != run_first and i != run_last
+                    and _is_consonant(run_first) and _is_consonant(run_last)):
                 r["nctType"] = "pedal"
                 continue
 
-            if p is not None and rv is not None:
-                # Rule 3: passing.
-                if _is_step(p) and _is_step(rv) and (p * rv > 0):
-                    r["nctType"] = "passing"
-                    continue
-                # Rule 4: neighbor.
-                if _is_step(p) and _is_step(rv) and (p * rv < 0):
-                    r["nctType"] = "neighbor"
-                    continue
-                # Rule 5: appoggiatura (accent test decides the accented
-                # variant; unaccented leap-in/step-out folds in too -- see
-                # docstring).
-                if _is_leap(p) and _is_step(rv):
-                    r["nctType"] = "appoggiatura"
-                    continue
-                # Rule 6: escape.
-                if _is_step(p) and _is_leap(rv) and (p * rv < 0):
-                    r["nctType"] = "escape"
-                    continue
+            # Rules 3-6: the interval-based taxonomy, shared with
+            # resolution_options() so generation and analysis cannot drift.
+            accented = (next_i is not None
+                        and accent_rank(r["beatInBar"])
+                        > accent_rank(out[next_i]["beatInBar"]))
+            linear = _linear_type(p, rv, accented)
+            if linear is not None:
+                r["nctType"] = linear
+                continue
 
             # Phrase-initial step resolution (no approach): incomplete
             # appoggiatura when accented relative to its resolution.
@@ -451,6 +494,89 @@ def classify(records, meter=(4, 4), scale="major",
             r["nctType"] = "unresolved"
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# Generate mode -- classify() read backwards
+# ---------------------------------------------------------------------------
+# classify() answers "this note resolved like THIS, so it is a passing tone".
+# A generator needs the same taxonomy asked the other way round: "I want to
+# put a dissonance here -- is there any continuation that would make it a
+# named figure rather than a hanging wrong note?"  Same rule table
+# (_linear_type), read backwards.  ROADMAP Phase 3.2 calls this the
+# highest-leverage single change in the plan, because it turns the module from
+# a post-hoc scorer into the thing that decides what may be written.
+#
+# What this deliberately does NOT offer as an admissibility route:
+#   * pedal    -- decidable only over a whole same-pitch run, whose end is in
+#                 the generator's future.  Offering it here would mean
+#                 promising a resolution the generator cannot yet guarantee.
+#   * unresolved -- by construction: it is the absence of a resolution.  The
+#                 band-level target (nct resolution rate) is what permits
+#                 unresolved notes at all; admissibility is about the notes
+#                 the generator claims ARE resolved.
+def resolution_options(pitch, prev_pitch, pcf, next_pcf, beat_in_bar,
+                       next_beat_in_bar, continuations,
+                       prev_was_prepared=False):
+    """{continuation_pitch: nctType} for every continuation in
+    `continuations` that gives `pitch` a legal named resolution.
+
+    pitch / prev_pitch  : tonic-relative semitones (note_pitch's space);
+                          prev_pitch None = phrase-initial.
+    pcf / next_pcf      : chord_pc_factors() of this note's chord and the next
+                          note's chord (None = no chord sounding).
+    beat_in_bar / next_beat_in_bar : for the accent test rule 5 needs.
+    prev_was_prepared   : the previous note was a chord tone of a DIFFERENT
+                          chord (classify()'s prev_was_ct_of_other_chord) --
+                          the precondition for suspension/retardation.
+
+    An empty dict means: writing `pitch` here leaves a dissonance that this
+    taxonomy has no name for, whatever comes next."""
+    if pcf is not None and _member_factor(pitch, pcf) is not None:
+        raise ValueError("resolution_options is for non-chord tones; "
+                         f"pitch {pitch} is a chord tone of this chord")
+    accented = (next_beat_in_bar is not None
+                and accent_rank(beat_in_bar) > accent_rank(next_beat_in_bar))
+    p = None if prev_pitch is None else pitch - prev_pitch
+    anticipates = (next_pcf is not None
+                   and _member_factor(pitch, next_pcf) is not None)
+
+    out = {}
+    for cand in continuations:
+        rv = cand - pitch
+        # Rule 1 (suspension/retardation) outranks the linear rules, exactly
+        # as in classify().
+        if p == 0 and prev_was_prepared and _is_step(rv):
+            out[cand] = "suspension" if rv < 0 else "retardation"
+            continue
+        linear = _linear_type(p, rv, accented)
+        if linear is not None:
+            out[cand] = linear
+            continue
+        # Phrase-initial step resolution: classify()'s no-approach branch.
+        if p is None and _is_step(rv) and accented:
+            out[cand] = "appoggiatura"
+            continue
+        # Rule 7 (anticipation) is a property of pitch and harmony alone, so
+        # it licenses EVERY continuation -- but only after the linear rules
+        # have had their say, which is classify()'s order.
+        if anticipates:
+            out[cand] = "anticipation"
+    return out
+
+
+def nct_admissible(pitch, prev_pitch, pcf, next_pcf, beat_in_bar,
+                   next_beat_in_bar, continuations, prev_was_prepared=False):
+    """True if `pitch` may be written here: it is a chord tone, or there is no
+    chord sounding, or it is an NCT with at least one legal resolution
+    available in `continuations`."""
+    if pcf is None:
+        return True
+    if _member_factor(pitch, pcf) is not None:
+        return True
+    return bool(resolution_options(pitch, prev_pitch, pcf, next_pcf,
+                                   beat_in_bar, next_beat_in_bar,
+                                   continuations, prev_was_prepared))
 
 
 # ---------------------------------------------------------------------------

@@ -2765,7 +2765,8 @@
    "anticipation": 113,
    "escape": 100,
    "passing": 236,
-   "appoggiatura": 193,
+   "incomplete_neighbor": 106,
+   "appoggiatura": 87,
    "neighbor": 254,
    "suspension": 10,
    "retardation": 12

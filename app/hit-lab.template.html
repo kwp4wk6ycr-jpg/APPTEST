@@ -4298,7 +4298,17 @@ const CHORD_TONE_COUNT={5:3,7:4,9:5,11:6,13:7}; // nct_classify.CHORD_TONE_COUNT
 const FACTOR_NAMES=["root","3rd","5th","7th","9th","11th","13th"];
 const STEP_MAX_SEMITONES=2, PHRASE_GAP_BEATS=1.0, BEAT_EPS=1e-6;
 const ACCENT_DOWNBEAT=2, ACCENT_STRONG=1, ACCENT_OFFBEAT=0;
-const RESOLVED_NCT_TYPES=new Set(["passing","neighbor","appoggiatura","escape","anticipation","suspension","retardation","pedal"]);
+const RESOLVED_NCT_TYPES=new Set(["passing","neighbor","appoggiatura","incomplete_neighbor","escape","anticipation","suspension","retardation","pedal"]);
+// Port of nct_classify._linear_type -- rules 3-6 as a pure function, so the
+// accent test that separates appoggiatura from incomplete_neighbor lives in
+// exactly one place on this side too.
+function _linearType(p,rv,accented){
+  if(p==null||rv==null) return null;
+  if(_isStep(p)&&_isStep(rv)) return (p*rv>0)?"passing":"neighbor";
+  if(_isLeap(p)&&_isStep(rv)) return accented?"appoggiatura":"incomplete_neighbor";
+  if(_isStep(p)&&_isLeap(rv)&&(p*rv<0)) return "escape";
+  return null;
+}
 function _scaleOffsetsFor(name){
   const key=(name||"major").trim().replace(/ /g,"").replace(/_/g,"").toLowerCase();
   return SCALE_OFFSETS[key]||SCALE_OFFSETS.major;
@@ -4379,6 +4389,20 @@ function classify(records,meter,scale,phraseGapBeats){ // nct_classify.classify
     cur.push(i);
   }
   if(cur.length) phrases.push(cur);
+  // Maximal same-pitch runs per phrase, for the pedal rule (see the Python
+  // docstring: a pedal is a property of the whole span, not of one note's
+  // two neighbours).
+  const runs={};
+  for(const phrase of phrases){
+    let s=0;
+    while(s<phrase.length){
+      let e=s;
+      while(e+1<phrase.length && info[phrase[e+1]].pitch===info[phrase[s]].pitch) e++;
+      for(let k=s;k<=e;k++) runs[phrase[k]]=[phrase[s],phrase[e]];
+      s=e+1;
+    }
+  }
+  const _isConsonant=j=>info[j].pcf!=null && _memberFactor(info[j].pitch,info[j].pcf)!=null;
   for(const phrase of phrases){
     for(let k=0;k<phrase.length;k++){
       const i=phrase[k], r=out[i], d=info[i], pcf=d.pcf;
@@ -4394,14 +4418,11 @@ function classify(records,meter,scale,phraseGapBeats){ // nct_classify.classify
         && info[prevI].pcf!=null && _memberFactor(info[prevI].pitch,info[prevI].pcf)!=null);
       const nextChordDiffers=(nextI!=null && _chordId(out[nextI])!==_chordId(r) && info[nextI].pcf!=null);
       if(p===0 && prevWasCtOther && rv!=null && _isStep(rv)){ r.nctType=rv<0?"suspension":"retardation"; continue; }
-      if(p===0 && rv===0 && prevWasCtOther && nextI!=null && info[nextI].pcf!=null
-         && _memberFactor(info[nextI].pitch,info[nextI].pcf)!=null){ r.nctType="pedal"; continue; }
-      if(p!=null && rv!=null){
-        if(_isStep(p)&&_isStep(rv)&&(p*rv>0)){ r.nctType="passing"; continue; }
-        if(_isStep(p)&&_isStep(rv)&&(p*rv<0)){ r.nctType="neighbor"; continue; }
-        if(_isLeap(p)&&_isStep(rv)){ r.nctType="appoggiatura"; continue; }
-        if(_isStep(p)&&_isLeap(rv)&&(p*rv<0)){ r.nctType="escape"; continue; }
-      }
+      const [runFirst,runLast]=runs[i];
+      if(i!==runFirst && i!==runLast && _isConsonant(runFirst) && _isConsonant(runLast)){ r.nctType="pedal"; continue; }
+      const accented=(nextI!=null && accentRank(r.beatInBar)>accentRank(out[nextI].beatInBar));
+      const linear=_linearType(p,rv,accented);
+      if(linear!=null){ r.nctType=linear; continue; }
       if(p===null && rv!=null && _isStep(rv) && nextI!=null
          && accentRank(r.beatInBar)>accentRank(out[nextI].beatInBar)){ r.nctType="appoggiatura"; continue; }
       if(nextChordDiffers && _memberFactor(d.pitch,info[nextI].pcf)!=null){ r.nctType="anticipation"; continue; }

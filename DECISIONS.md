@@ -199,28 +199,30 @@ drums already excluded via `validate_holdout.py`'s `NON_CORPUS` set.
 
 ---
 
-## 6. Known metric-design defects
+## 6. Known metric-design defects — RESOLVED IN PHASE 2
 
-Unfixed as of Phase 1. These are design problems, not sample-size problems —
-more data does not fix any of them. ROADMAP Phase 2 addresses them.
+All were design problems, not sample-size problems. Status after Phase 2:
 
-| Metric | Defect |
-|---|---|
-| `chromatic_chord_share` | **Unfalsifiable by construction.** CI spans [0,1] even at n=918; `prec` = 1.47 at n=30, i.e. decorative by the project's own rubric **(measured)**. |
-| `melody_metrics()` (all of it) | **Structurally blind to note duration** — reduces to monophony by onset. Proven: fixing 17% of v8's melody notes moved *zero* metrics **(report)**. Any duration defect is invisible to the whole suite. |
-| `snare_backbeat_score` | Counts every snare onset unweighted, so it **penalises idiomatic ghost notes**. Should be velocity-weighted. |
-| `hihat_regularity` | A dead metronome scores a perfect 1.00; it cannot detect humanisation at all (±6 ms is ~5σ inside its tolerance). |
-| `score_metric()` | **Flat plateau.** Any value inside the band scores exactly 1.0, so dead-centre and band-edge are indistinguishable. There is no gradient for a search to climb — this is the single biggest blocker to building a composer on top of it. |
-| `time_to_first_hook_s` | Full-song band is (0.48, 93.04) — a 93-second window on a metric whose entire thesis is "fast payoff" **(measured)**. |
-| `pct_articulate_notes`, `drum_syncopation_index` | 100% in-band across the corpus — free points **(measured)**. |
-| Composite | Compensatory weighted mean, no gating: one catastrophic metric is washed out by the rest. |
+| Metric | Defect | Resolution |
+|---|---|---|
+| `chromatic_chord_share` | **Unfalsifiable by construction.** CI spans [0,1] even at n=918; `prec` = 1.47 at n=30 **(measured)**. | Demoted to `reported`. The corpus is a spike at 0.0 with a thin tail, which no percentile band can describe — this is not fixable with more data of the same kind. |
+| `melody_metrics()` (all of it) | **Structurally blind to note duration** — reduces to monophony by onset. Fixing 17% of v8's melody notes moved *zero* metrics **(report)**. | 5 new metrics. See §8 — the premise that the corpus could not ground them turned out to be false. |
+| `snare_backbeat_score` | Counts snare onsets unweighted, **penalising idiomatic ghost notes**. Should be velocity-weighted. | Velocity weighting was already added before Phase 2 **and did not fix it** — see §8. Ghosts are now excluded from the ratio. |
+| `hihat_regularity` | A dead metronome scores a perfect 1.00; cannot detect humanisation. | Fixed with a tolerance plateau, but **not as previously believed to be already fixed** — see §8. |
+| `score_metric()` | **Flat plateau.** No gradient for a search to climb — the single biggest blocker to building a composer on top of it. | **Deliberately left flat.** The plateau is the honest reading of an interval band. A separate `search_objective.py` supplies the gradient. Two jobs, two functions; a test asserts the search path cannot mutate the reporting path. |
+| `time_to_first_hook_s` | Full-song band is (0.48, 93.04) — a 93-second window on a "fast payoff" metric **(measured)**. | Demoted to `reported`; replaced by `hook_onset_fraction` (the same claim with the length term divided out). prec 0.48 full-song, band (0.02, 0.26) at the section unit. |
+| `pct_articulate_notes`, `drum_syncopation_index` | 100% in-band across the corpus — free points **(measured)**. | `pct_articulate_notes` → `constraint`. The `drum_syncopation_index` half of this claim was **already stale**: Phase 0's drum fix means drumless corpus files no longer score it at all, so it is not a free point on this corpus — it is simply unvalidatable, which is a different problem. |
+| `duration_s` | 10% coverage against its own corpus (band 150–220s, corpus p50 104s) **(measured)**. | Demoted to `reported`. The csv band is a correct full-track claim that a corpus of section excerpts cannot test. |
+| Composite | Compensatory weighted mean, no gating: one catastrophic metric is washed out by the rest. | Partly resolved. Constraints are now **outside** the mean entirely and reported pass/fail, so validity failures can no longer be averaged away. Scored metrics remain compensatory by design — that is what a style band should be. |
 
 ### The scorer does discriminate, though
 
-Adversarial check against `targets.py` **(measured)**: uniform random noise
-0.525, endless chromatic run 0.601, one note repeated 360× 0.468, two-note
-octave siren 0.517 — versus 0.922 for the real composition. So the floor is
-~0.5, not 0. **Read every composite on a 0.5–1.0 scale**, not 0–1.
+Adversarial check against the pre-Phase-2 `targets.py` **(measured)**: uniform
+random noise 0.525, endless chromatic run 0.601, one note repeated 360× 0.468,
+two-note octave siren 0.517 — versus 0.922 for the real composition. So the
+floor is ~0.5, not 0. **Read every composite on a 0.5–1.0 scale**, not 0–1.
+(Post-Phase-2 the demo reads 0.88 and *fails a constraint*; the adversarial
+figures have not been re-run against the new metric set.)
 
 ---
 
@@ -248,3 +250,180 @@ octave siren 0.517 — versus 0.922 for the real composition. So the floor is
    the code and confirm it goes red. The Phase 0 detectors were verified this
    way; `tests/test_voice_leading.py` had been collecting **zero** tests for
    its entire existence without anyone noticing.
+8. **A metric reading a constant does not mean its quantity is constant.**
+   Check the distribution underneath before concluding "no signal here" — the
+   corpus was declared duration-degenerate for a year on the strength of a
+   saturated 60 ms threshold, while the underlying durations carried 30
+   distinct values across 30 songs (§8.1).
+9. **A comment describing a fix is not evidence of a fix.** Two drum defects
+   carried comments asserting they were resolved; measurement showed one had
+   its ranking exactly inverted and the other still failed its own band floor
+   (§8.2). Assert the *ordering* a metric claims to produce, not just its
+   arithmetic.
+10. **Compare metrics at values where they can actually move.** A parity or
+    regression check that only ever sees a saturated value is not testing
+    anything; verify by mutation that it fails when the thing it guards
+    changes (§8.5).
+
+---
+
+## 8. Phase 2 — five things measurement contradicted
+
+Every item here was believed settled, by a document or by a code comment, and
+was wrong. All figures **(measured)**.
+
+### 8.1 The corpus was never duration-degenerate
+
+`derive_targets.py` carried this, as justification for `pct_articulate_notes`
+being a literature placeholder rather than a corpus band:
+
+> Every one of the 30 corpus songs scores exactly 1.0 here: hookpad_to_midi
+> writes clean fully-sustained durations, so the corpus contains zero examples
+> of the click/truncation failure mode this metric exists to catch.
+
+The first clause is true and the inference from it is false. Probing the raw
+durations rather than the thresholded indicator:
+
+| Candidate metric | min | p50 | max | distinct values (n=30) |
+|---|---|---|---|---|
+| `mean_legato_ratio` | 0.839 | 0.937 | 0.979 | 30 |
+| `dur_cv` | 0.158 | 0.532 | 1.203 | 30 |
+| `pct_staccato` | 0.022 | 0.054 | 0.186 | 30 |
+
+Thirty distinct values out of thirty songs. The corpus carries plenty of
+duration variation; what was degenerate was **the 60 ms threshold**, which every
+real song clears on every note. A saturated indicator reads as "no signal here"
+and is indistinguishable from "no data here" unless you look underneath it.
+
+All three now carry corpus bands, and the derived precisions are among the
+better ones in the file (`dur_cv` 0.51, `pct_staccato` 0.59 full-song; 0.30 and
+0.16 at the section unit).
+
+**Lesson:** a metric reading a constant does not license the conclusion that its
+underlying quantity is constant. Check the distribution, not the score.
+
+### 8.2 Two "already fixed" drum defects were not fixed
+
+Both `hihat_regularity` and `snare_backbeat_score` carried in-code comments
+asserting the §6 defects had been addressed. Neither had been, and both comments
+described the intended behaviour rather than the achieved behaviour.
+
+`hihat_regularity`, on synthetic 8-bar patterns at 110 bpm with Gaussian onset
+jitter:
+
+| Jitter | Score (before) | Score (after) |
+|---|---|---|
+| 0 ms — dead metronome | **1.0000** | 1.0000 |
+| 2 ms | 0.9458 | 1.0000 |
+| 6 ms | 0.8725 | 0.9995 |
+| 12 ms | 0.6589 | 0.9418 |
+| 50 ms — sloppy | 0.2672 | 0.5286 |
+
+The comment claimed humanization "still scores highly without saturating at a
+perfect 1.0". In fact only the dead metronome reached 1.0, the ranking was
+strictly monotone away from it, and the metric crossed below its own 0.85 band
+floor at about **7 ms** of jitter — inside normal performance microtiming. The
+falloff had fixed the sloppy end and left the machine end inverted.
+
+The fix is a tolerance plateau, and the reasoning matters: the right behaviour is
+**indifference**, not inversion. Programmed pop/EDM hats genuinely are
+machine-exact and that is idiomatic, so penalising exactness would be as wrong as
+rewarding it. This metric asks one question — is the subdivision straight? — and a
+dead grid and a human grid both answer yes. They now tie. "Is it humanized?" is a
+different question and got a different number, `hihat_timing_std_ms`, which is
+`reported` because Theorytab has no drums and no source quantifies pop hat
+microtiming.
+
+`snare_backbeat_score` had already been velocity-weighted, with a comment saying
+ghost notes therefore "barely move the score". Measured, on a clean backbeat plus
+one ghost per bar on the "and" of 3:
+
+| Ghost velocity | Score (before) | Score (after) |
+|---|---|---|
+| none | 1.0000 | 1.0000 |
+| 25 — about as quiet as audible gets | **0.8889** | 1.0000 |
+| 45 | 0.8163 | 1.0000 |
+| 100 — a full competing hit | 0.6667 | 0.6667 |
+
+Still below the 0.90 band floor for a single quiet ghost. Linear velocity
+weighting shrinks a ghost's share of the numerator but keeps its **full share of
+the denominator**, so an ornament still reads as a missed backbeat statement.
+Ghosts are now excluded from the ratio outright, defined relative to the track's
+own loudest snare rather than as an absolute velocity — absolute MIDI velocity is
+arbitrary across producers, and a quietly-mixed track would otherwise have all
+its snares read as ghosts. A full-velocity off-backbeat hit is still penalised,
+because that one *is* a competing statement.
+
+**Lesson:** a comment describing a fix is not evidence of a fix. Both of these
+would have been caught by a test that asserted the *ordering* the metric claims
+to produce, which is what now exists.
+
+### 8.3 Half of every melody this project generated was unsingable
+
+`mono_overlap_share` — the fraction of melody transitions where note *i* is still
+sounding more than 10 ms after note *i+1* begins:
+
+| Material | Value |
+|---|---|
+| All 30 corpus songs | **0.0000** (single distinct value) |
+| `test_song.mid` | 0.485 |
+| `track_v3.mid` | 0.460 |
+| `track_v7.mid` | 0.524 |
+| `track_v8.mid` | 0.524 |
+| `track_v9.mid` | 0.514 |
+
+Overlaps run 23–162 ms. For a line that the project explicitly treats as a
+vocal-topline proxy this is physically unperformable — a singer cannot hold two
+pitches. It was invisible to all 28 metrics because every one of them was a
+function of pitch and onset only.
+
+This is a **constraint**, not a band: zero corpus variance means no percentile
+band can be cut, and none should be, because the correct value is known a priori.
+Consequently `data/track_v9.mid` — the demo whose composite 1.000 was the
+project's headline result for several handoffs — is rejected outright by
+`search_objective.py` as infeasible. That is now pinned as a test.
+
+Note the interaction with §4: the circularity finding said the demo's perfect
+score was an artifact of bands hand-tuned toward it. This is worse and simpler.
+The track is not merely over-fitted to the scorer; it is invalid, and the scorer
+had no vocabulary to say so.
+
+### 8.4 Why weights are `1/prec` and not inverse-variance
+
+ROADMAP 2.4 proposed deriving the 28 weights by inverse-variance from corpus
+dispersion. Inverse-variance weighting is correct for pooling several estimates
+**of the same quantity**, where the variances share a unit. These metrics measure
+different quantities in different units — semitones, seconds, dimensionless
+fractions, integer counts — so their raw sigmas are not comparable, and `1/sigma^2`
+would rank metrics chiefly by how small their unit happens to be. It would hand
+`pct_repeated_notes` (sigma ≈ 0.10) roughly 10,000× the weight of
+`pitch_range_semitones` (sigma ≈ 5) for no musical reason whatsoever.
+
+`prec` is the unit-free version of the same idea — a ratio of two widths in the
+metric's own units, so the unit cancels — and it is already the project's honesty
+rubric. Weighting by `1/prec` makes the composite perform the judgement a reader
+is already instructed to make by hand ("read prec before trusting any band").
+
+Resulting spread is 0.028–0.059, a factor of 2.1, against the hand floats'
+0.0146–0.0919, a factor of 6.3. Flatter *and* justified. `CORPUS_MOMENTS` still
+carries the raw mu/sigma, because the search objective's z-scores are per-metric
+and units cancel there too.
+
+### 8.5 Two test defects of the "looks like coverage" kind
+
+Same family as the zero-test `test_voice_leading.py` in §7.7.
+
+1. The JS-vs-Python parity test iterated a **hardcoded list of eight metric
+   names**. Five new melody metrics were added to both engines and the test
+   stayed green without examining any of them. It now compares every key both
+   engines emit and requires the key sets to be equal, so there is no list to
+   forget to update.
+2. That was still not sufficient. Every note in the parametrized fixtures is
+   0.05 s long on a 0.25 s grid, so the legato ratio is 0.2 for all of them and
+   `pct_staccato` reads 1.0 regardless of the threshold. Confirmed by mutation:
+   changing the JS threshold from 0.5 to 0.7 left the entire parity suite green.
+   Fixtures now place each duration metric strictly between its extremes, and
+   both mutations were verified to fail.
+
+**Lesson:** comparing a metric at a saturated value is not testing it. A parity
+test needs fixtures chosen so each quantity can actually move.

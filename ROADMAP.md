@@ -305,7 +305,59 @@ no `sys.path` hacks, docs ≤ 3 files, suite green.
 
 # Phase 2 — Make the scorer generation-grade
 
-Size: M
+Size: M — **✅ EXECUTED 2026-07-25** (commits `89c1856`, `66e08a5`)
+
+**Exit criteria, all measured:**
+
+| Criterion | Result |
+|---|---|
+| Search objective exists, separate from the band gate | `scripts/search_objective.py`; a test asserts `evaluate()` leaves `TARGETS`/`WEIGHTS`/`score_metric` unchanged |
+| No metric 100%-in-band on the corpus | Worst **scored** metric is now 90% (`pct_articulate_notes` was the only 100%) |
+| Duration is observable | 5 new metrics; `dur_cv` prec 0.51, `pct_staccato` 0.59 |
+| — bonus | mean coverage 79% → 82%, calibration error 25 → 22 pts; 413 → 427 tests |
+
+**The organising change was not in the plan below.** Every metric now declares
+exactly one role — `scored` / `constraint` / `reported` — because one
+undifferentiated "scored band" category is what *manufactured* the free points
+2.3 lists. A metric every valid input satisfies contributes full weight
+unconditionally. Enforcement is weight membership (which `analyze()` already
+keyed on), and the invariant *role == "scored" iff key in WEIGHTS* is asserted,
+so declaration and behaviour cannot drift.
+
+**Five things measurement contradicted** — full write-ups with tables in
+[`DECISIONS.md`](DECISIONS.md) §8:
+
+1. The corpus was **never duration-degenerate**. `derive_targets.py` said it
+   was; only the thresholded indicator was. The raw durations carry 30 distinct
+   values across 30 songs, so all three new articulation metrics carry real
+   corpus bands.
+2. `snare_backbeat_score` and `hihat_regularity` were listed in 2.3 as needing
+   fixes that in-code comments claimed were **already made**. Neither was. A
+   dead metronome scored exactly 1.0000 and ranked above every humanized
+   performance; one *vel=25* ghost note still measured 0.8889, under its own
+   0.90 floor.
+3. **Half of every melody this project ever generated is unsingable.**
+   `mono_overlap_share` is 0.0000 on all 30 corpus songs and 0.46–0.52 on every
+   generated track — 23–162 ms of two-pitch overlap. `data/track_v9.mid`, the
+   composite-1.000 demo, is now rejected outright as infeasible.
+4. Weights are `1/prec`, **not** the inverse-variance 2.4 proposed: these
+   metrics do not share a unit, so `1/sigma^2` would rank them by how small
+   their unit happens to be.
+5. Two test defects of the "looks like coverage" kind — a parity test iterating
+   a hardcoded name list, and fixtures too saturated to exercise the metrics
+   they compared. Both verified by mutation.
+
+**Deviations from the plan, and why:** constraints **gate** rather than
+contribute a `- gamma * violations` penalty term (a finite gamma is tradeable —
+enough syncopation would buy an unsingable melody); and the target term is a
+**hinge**, zero inside the band, rather than a distance to the corpus centroid
+(a centroid pull has a gradient inside the band too, so optimising it produces
+the most average possible song — contradicting the founding thesis and
+Goodharting a number nobody claimed was a peak). Inside the bands the gradient
+comes from PPM information content instead, measured at 0.70–3.36 bits/note
+across corpus songs.
+
+The original plan follows, unedited.
 
 ### 2.1 Add a search objective; do not corrupt the reporting scorer
 

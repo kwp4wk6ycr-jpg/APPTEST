@@ -21,9 +21,27 @@ every number below.
 Two frameworks work. Nothing composes yet.
 
 - **Measurement works.** [`scripts/hitmetrics.py`](scripts/hitmetrics.py)
-  scores any MIDI on 28 metrics (melody/rhythm/harmony/structure/drums/
-  dynamics) against [`scripts/targets.py`](scripts/targets.py), generated from
-  a 30-song validated corpus.
+  computes 34 metrics (melody/rhythm/harmony/structure/drums/dynamics) on any
+  MIDI against [`scripts/targets.py`](scripts/targets.py), generated from a
+  30-song validated corpus. Each metric has exactly one declared role:
+
+  | Role | n | What it means |
+  |---|---|---|
+  | `scored` | 28 | Has a defensible band and discriminates. Enters the composite; carries a derived weight. |
+  | `constraint` | 2 | Validity check whose correct value is known a priori (a melody note must be audible; a monophonic line must not overlap itself). Pass/fail, **never** in the composite. |
+  | `reported` | 4 | Computed and printed, deliberately not scored, because the evidence cannot support a band. Each carries the reason. |
+
+  The split exists because one undifferentiated "scored band" category
+  manufactured **free points**: a metric every valid input satisfies
+  contributes its full weight unconditionally, which looks like evidence and
+  is arithmetic. Enforcement is weight membership, and the invariant
+  *role == "scored" iff the metric carries a weight* is asserted in CI.
+- **There is a search objective, separate from the score.**
+  [`scripts/search_objective.py`](scripts/search_objective.py) is what a
+  generator optimizes. The reporting scorer is a flat plateau on purpose —
+  the bands are intervals, so it correctly refuses to rank two candidates
+  inside one — and a search needs a gradient. Two jobs, two functions, and a
+  test asserts evaluating a candidate leaves the reporting scorer untouched.
 - **Theory analysis works.** [`scripts/quirk_profile.py`](scripts/quirk_profile.py)
   gives a ranked, evidence-scored profile of how a MIDI riff deviates from
   corpus norms (melody-over-harmony, non-chord-tone treatment, rhythm,
@@ -53,7 +71,14 @@ an older doc.
 # No --targets flag needed: targets.py is the only targets file and hitmetrics.py
 # imports it directly.
 python scripts/hitmetrics.py data/track_v9.mid
-# -> COMPOSITE SCORE: 0.922  (arch_score and hook_occurrences out of band)
+# -> COMPOSITE SCORE: 0.88
+# -> CONSTRAINTS: FAIL mono_overlap_share 0.514 (must be 0)
+# The composite is not the headline here. 51% of this track's melody transitions
+# sound two pitches at once, which no amount of composite is allowed to redeem.
+
+# What a search would optimize (NOT a quality score -- see search_objective.py)
+python scripts/search_objective.py data/track_v9.mid
+# -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
 
 # Regenerate the composition (hand-authored, not generated — see above)
 python scripts/compose_v9.py data/track_v9.mid
@@ -67,7 +92,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 375 passed, 1 skipped
+pytest tests/ -q                              # 427 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -85,7 +110,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 |---|---|
 | `targets.py` | **Generated, do not hand-edit.** Single source of truth for target bands. Literal dict; imports nothing. |
 | `derive_targets.py` | Regenerates `targets.py` from `data/validated_midis/`. All rationale/citations live here. |
-| `hitmetrics.py` | Core scorer. 28 metrics, imports `targets.py` directly. |
+| `hitmetrics.py` | Core scorer. 34 metrics in 3 roles, imports `targets.py` directly. |
 | `compose_v9.py` | Current canonical composer — hand-authored note tables (see "Current state"). |
 | `compose_v8.py` | `compose_v9`'s predecessor; kept for its historical scoring record. |
 | `voice_leading.py` | DP chord-voicing engine (register-aware, low-interval-limit table). Used by `compose_v8/v9`. |
@@ -93,7 +118,8 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `fetch_theorytab.py` → `hookpad_to_midi.py` → `qc_theorytab.py` | Corpus acquisition: pull Hooktheory Theorytab JSON, convert to MIDI, QC-gate. Output: `data/validated_midis/`. |
 | `build_chord_prior.py` | Builds `data/chord_prior_2020s.json`, an empirical chord-transition prior from the validated corpus. |
 | `sheetsage_to_midi.py` / `expand_corpus.py` | Build the 1,144-song 1958–2022 historical corpus from a local SheetSage dataset (fit/holdout split, no fetching). |
-| `validate_holdout.py` | Scores a holdout split against `targets.py`; reports coverage/calibration error. |
+| `search_objective.py` | **What a search optimizes** — band hinge + PPM plausibility, constraints as a hard gate. Deliberately separate from the reporting scorer. |
+| `validate_holdout.py` | Scores a holdout split against `targets.py`; reports coverage/calibration error. Role-aware: constraints are excluded from calibration, since 100% is correct for them. |
 | `corpus_align.py` / `riff_lift.py` | Build the pinned aligned-record contract (scale-degree/chord/metrical-position) from corpus data or a raw MIDI riff. |
 | `nct_classify.py` | Classifies notes as chord tones or named non-chord-tones (passing, neighbor, suspension, appoggiatura, escape, anticipation, pedal). Analyzer only — never a generation constraint. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |
@@ -102,7 +128,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `ppm_surprisal.py` | Multi-viewpoint variable-order PPM model; per-note information content in bits. Python-CLI-only; never injected into the app. |
 | `reduction.py` | GTTM/Schenkerian-lite structural-weight reduction; tags quirks structural vs. surface. |
 | `quirk_profile.py` | Unified entry point over the six modules above; one comparable signed-z effect size per quirk. |
-| `build_app.py` | Generates the standalone Mac app from `targets.py` + `hitmetrics.py`'s weights + the chord prior. |
+| `build_app.py` | Generates the standalone Mac app from `targets.py` (bands **and** derived weights) + `hitmetrics.py`'s chord-template constants + the chord prior. |
 | `verify_app_parity.py` | Proves the app's JS scorer and `hitmetrics.py` agree on a real export. |
 | `verify_theory_parity.py` | Proves the app's JS theory port and `quirk_profile.py` agree. |
 
@@ -123,13 +149,19 @@ width — read it before trusting any band:
 | 0.50 – 1.00 | weak |
 | ≥ 1.00 | decorative — this sample size cannot resolve a band this narrow |
 
-At the full-song unit (n=30), only **`mean_chord_surprise` (prec 0.49)**
-clears "usable." Everything else is weak (most melody-shape metrics, 0.53–0.90)
-or decorative (`n_unique_chords` 1.00, `chromatic_chord_share` 1.47 — the
-latter is unfalsifiable by construction, not just under-sampled; see
-[`DECISIONS.md`](DECISIONS.md)). **Section-unit precisions are markedly
-better** (0.10–0.36 at n=109 sections) — that is the unit to prefer, and it is
-the one the Phase 0 tempo-map fix repaired.
+At the full-song unit (n=30), two metrics clear "usable":
+**`hook_onset_fraction` (0.48)** and **`mean_chord_surprise` (0.49)**.
+Everything else is weak (melody-shape and articulation metrics, 0.51–0.90) or
+decorative (`n_unique_chords` 1.00). **Section-unit precisions are markedly
+better** (0.10–0.54 at n=109 sections, most under 0.40) — that is the unit to
+prefer, and it is the one the Phase 0 tempo-map fix repaired.
+
+`chromatic_chord_share` (prec 1.47) is no longer scored at all. Its CI is half
+again wider than its own band, and the corpus distribution is a spike at zero
+with a thin tail, which no percentile band can describe — unfalsifiable by
+construction rather than merely under-sampled. Same for `duration_s`, which
+covered 10% of its own corpus because the corpus MIDIs are section excerpts and
+the band is a full-track claim. Both are now `reported`.
 
 Further limits, plain:
 

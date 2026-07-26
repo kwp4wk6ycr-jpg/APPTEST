@@ -1115,6 +1115,10 @@ def main(argv=None):
     ap.add_argument("--bpm", type=float, default=108)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--scale", default="major")
+    ap.add_argument("--chords", choices=("corpus", "placeholder"),
+                    default="corpus",
+                    help="'corpus' samples a real loop via harmony_gen "
+                         "(ROADMAP 3.3); 'placeholder' uses DEFAULT_LOOP")
     ap.add_argument("--whole-track-bands", action="store_true",
                     help="use TARGETS instead of SECTION_TARGETS")
     ap.add_argument("--out-midi", help="write the melody here")
@@ -1140,8 +1144,24 @@ def main(argv=None):
               f"{TESSITURA_CENTRE_SEMITONES}")
         return 0
 
+    chord_at, loop_info = None, None
+    if a.chords == "corpus":
+        import harmony_gen
+        loop_info = harmony_gen.sample_loop(random.Random(a.seed),
+                                            bars=4, mode=a.scale)
+        chord_at = harmony_gen.chord_at_for_loop(loop_info["loop"])
     records, info = generate(n_bars=a.bars, bpm=a.bpm, seed=a.seed,
-                             scale=a.scale, section=not a.whole_track_bands)
+                             scale=a.scale, section=not a.whole_track_bands,
+                             chord_at=chord_at)
+    info["chordLoop"] = loop_info
+    if loop_info:
+        print(f"chords: {'-'.join(loop_info['loop'])} "
+              f"(seen {loop_info['corpusCount']}x in the corpus, "
+              f"{loop_info['meanBits']:.2f} bits/transition, worst "
+              f"{loop_info['worstTransition']['from']}->"
+              f"{loop_info['worstTransition']['to']})")
+    else:
+        print(f"chords: {DEFAULT_LOOP} (placeholder -- not a harmony claim)")
     report(records, info, scale=a.scale)
     if a.out_json:
         with open(a.out_json, "w") as fh:

@@ -84,6 +84,9 @@ python scripts/melody_gen.py --bars 8 --seed 3 --out-midi /tmp/mel.mid
 
 # What shape does the corpus give its surprise? (the Phase 3.4 target)
 python scripts/ic_profile.py --measure
+
+# Which chord loops does the corpus actually use, and how idiomatic are they?
+python scripts/harmony_gen.py --bars 4
 # -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
 
 # Regenerate the composition (hand-authored, not generated — see above)
@@ -130,6 +133,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `nct_classify.py` | Classifies notes as chord tones or named non-chord-tones (passing, neighbor, suspension, appoggiatura, incomplete_neighbor, escape, anticipation, pedal) — **and reads backwards**: `resolution_options()` answers "which continuations would resolve this dissonance?", which is what makes it a generation constraint. |
 | `melody_gen.py` | **The generator.** Rhythm first (five metrics in band by construction), then pitch from the PPM's scale-degree viewpoints behind hard filters. No hand-authored note tables — a test asserts it. |
 | `ic_profile.py` | **The deviation engine.** Measures the corpus's own per-phrase information-content shape and scores a candidate against it. Constrains *where* surprise lives, not how much. |
+| `harmony_gen.py` | Samples a chord loop: proposes from the QC corpus's observed loops, selects with the Chordonomicon bigram prior, realises through the `voice_leading` DP. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |
 | `rhythm_analysis.py` | Typed rhythm battery: metrical histograms, LHL/WNBD syncopation, grouping templates, swing. Supports 6/8, 12/8, compound meters — more than the generator does. |
 | `schema_mine.py` | Mines recurring scale-degree/chord/metrical-position frames (Gjerdingen-style) from the corpus. |

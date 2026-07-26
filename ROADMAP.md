@@ -424,8 +424,7 @@ Size: L — **this is where the composer actually arrives**
 > holds no literal pitch table), out-of-sample PPM IC improved (3.1: 3.235 →
 > 2.478 bits), and the NCT constraint is active AND kept (85 of 85 strong-beat
 > dissonances resolve, verified by re-running the analyser on the generator's
-> output). One piece of 3.3 remains: the chord-LOOP sampling from
-> `chord_prior_2020s.json`. The voice-leading half of 3.3 is done.
+> output). Harmony samples real corpus loops (`scripts/harmony_gen.py`).
 >
 > Measurement contradicted the plan four more times here; see DECISIONS.md §10.
 > Details below, then the original plan unedited.
@@ -562,9 +561,15 @@ two-sided target on a shape does not have that failure mode.
   pruned it is still 26.8 MB against the current 3.1 MB, so shipping it needs a
   size/IC sweep at higher thresholds first. Everything in 3.2/3.4 runs against
   `data/ppm_model.json` and will simply get better when it does.
-* **Chord-loop sampling** (the other half of 3.3). `melody_gen.generate()` takes
-  `chord_at` as a parameter precisely so this can land without touching it; the
-  standalone default is a documented placeholder loop, not a claim about harmony.
+* ~~Chord-loop sampling~~ — **done**, `scripts/harmony_gen.py`. Proposes from the
+  QC corpus's own observed loops (the most common 4-bar major loop is
+  **I–ii–vi–IV**, seen 11×) and selects with the Chordonomicon bigram prior;
+  `melody_gen --chords corpus` is now the default. Swapping the placeholder for a
+  real corpus loop costs neither a band nor the NCT guarantee, which is asserted.
+  One bug worth recording: the prior's Roman numerals encode quality by CASE, and
+  labelling corpus chords uppercase from their root degree alone scored every
+  diatonic minor chord at the unseen-transition floor — 11–20 bits per transition
+  that looked like data. Quality is now derived from the chord's own third.
 * `subagents/workflows/wf_8cb5d2e2-315`'s integration contracts were never
   adversarially verified. Two of its findings turned out to be **wrong in
   practice**: `combine_sd_distributions()` is the right entry point, but for

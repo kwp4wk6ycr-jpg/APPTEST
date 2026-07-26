@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""
+tests/test_melody_gen.py -- acceptance gate for scripts/melody_gen.py.
+
+The generator makes two kinds of claim and they need two kinds of test.
+
+CLAIM 1 -- "these five metrics are satisfied by CONSTRUCTION".  That is only
+true if the generator's own arithmetic agrees with the shipped measurement.  So
+the cross-implementation tests render generated rhythms to MIDI and assert
+hitmetrics.py reproduces the generator's numbers to float tolerance.  If they
+ever disagree, the construction claim is worthless and this file says so
+loudly -- exactly the drift verify_app_parity.py catches between Python and JS,
+one layer down.
+
+CLAIM 2 -- "these are HARD filters".  A filter is only hard if no generated
+note violates it, so those tests re-derive each rule from the finished records
+rather than trusting the diagnostics.  The strongest of them re-runs
+nct_classify.classify() on the generator's output and asserts every strong-beat
+dissonance came back with a named resolution: the generator promises a
+resolution, and the analyser is asked whether the promise was kept.
+"""
+import math
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+
+import hitmetrics  # noqa: E402
+import melody_gen as MG  # noqa: E402
+import nct_classify as NC  # noqa: E402
+import targets  # noqa: E402
+from nct_classify import RESOLVED_NCT_TYPES, accent_name, classify  # noqa: E402
+
+BPM = 108
+BARS = 8
+SEEDS = list(range(1, 9))
+
+
+@pytest.fixture(scope="module")
+def model():
+    return MG.load_model()
+
+
+@pytest.fixture(scope="module")
+def runs(model):
+    """One generate() per seed, plus its hitmetrics measurement."""
+    out = []
+    for seed in SEEDS:
+        records, info = MG.generate(n_bars=BARS, bpm=BPM, seed=seed,
+                                    model=model, section=True)
+        pm = MG.records_to_pretty_midi(records, BPM)
+        metrics, mono = hitmetrics.melody_metrics(pm.instruments[0])
+        metrics["syncopation_index"] = hitmetrics.syncopation_index(pm, mono)
+        metrics["onset_density"] = len(mono) / pm.get_end_time()
+        out.append((seed, records, info, metrics, mono))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 0. The restated constants cannot rot.
+# ---------------------------------------------------------------------------
+def test_restated_constants_match_their_sources():
+    """melody_gen copies four numbers out of hitmetrics/nct_classify so the
+    rhythm sampler can run without pretty_midi. Copies rot; this is the
+    tripwire."""
+    assert MG.LHL_W16 == hitmetrics._LHL_W16
+    assert MG.ARTICULATE_DURATION_FLOOR_S == hitmetrics.ARTICULATE_DURATION_FLOOR_S
+    assert MG.STACCATO_LEGATO_RATIO == hitmetrics.STACCATO_LEGATO_RATIO
+    assert MG.LEAP_MIN_SEMITONES == 5, "hitmetrics counts leaps at >= 5 semitones"
+    assert MG.STEP_MAX_SEMITONES == NC.STEP_MAX_SEMITONES
+
+
+# ---------------------------------------------------------------------------
+# 1. Cross-implementation: the generator's arithmetic vs the shipped metrics.
+# ---------------------------------------------------------------------------
+def test_lhl_index_agrees_with_hitmetrics(runs):
+    """The whole rhythm-first argument rests on this. lhl_index() scores grid
+    cells; hitmetrics.syncopation_index() scores quantised SECONDS. They must
+    land on the same number or 'in band by construction' means nothing."""
+    for seed, _records, info, metrics, _mono in runs:
+        mine = MG.lhl_index(info["rhythm"]["cells"])
+        theirs = metrics["syncopation_index"]
+        assert abs(mine - theirs) < 1e-9, (seed, mine, theirs)
+
+
+def test_onset_density_agrees_with_hitmetrics(runs):
+    for seed, records, info, metrics, mono in runs:
+        assert len(mono) == len(records), (seed, len(mono), len(records))
+        assert abs(info["rhythm"]["metrics"]["onset_density"]
+                   - metrics["onset_density"]) < 1e-6, seed
+
+
+def test_articulation_agrees_with_hitmetrics(runs):
+    """mean_legato_ratio / pct_staccato / dur_cv are computed twice -- once in
+    cells before any note exists, once in seconds after rendering."""
+    for seed, _records, info, metrics, _mono in runs:
+        mine = info["rhythm"]["metrics"]
+        for k in ("mean_legato_ratio", "pct_staccato", "dur_cv"):
+            assert abs(mine[k] - metrics[k]) < 1e-6, (seed, k, mine[k], metrics[k])
+
+
+# ---------------------------------------------------------------------------
+# 2. The construction claim.
+# ---------------------------------------------------------------------------
+STRUCTURAL = ("onset_density", "syncopation_index", "dur_cv",
+              "mean_legato_ratio", "pct_staccato")
+
+
+def test_the_five_structural_bands_hold_on_every_seed(runs):
+    """No search, no rejection at the melody level -- these are in band on the
+    first draw, every time, because the sampler will not emit a rhythm that
+    isn't."""
+    for seed, _records, _info, metrics, _mono in runs:
+        for k in STRUCTURAL:
+            lo, hi = targets.SECTION_TARGETS[k]
+            assert lo <= metrics[k] <= hi, (seed, k, metrics[k], (lo, hi))
+
+
+def test_both_constraints_hold_on_every_seed(runs):
+    """CONSTRAINTS are not tradeable (METRIC_ROLE), so a generator that
+    violates one is broken, not merely low-scoring. pct_articulate_notes needed
+    an explicit floor: clipping a 16th note to 0.35 of its IOI at 108 BPM gives
+    49 ms, under the 60 ms audibility floor."""
+    for seed, _records, _info, metrics, _mono in runs:
+        for k, (lo, hi) in targets.CONSTRAINTS.items():
+            assert lo <= metrics[k] <= hi, (seed, k, metrics[k], (lo, hi))
+
+
+def test_density_band_conversion_is_tempo_aware():
+    """onset_density is notes per SECOND. The same rhythm changes density with
+    tempo, so the sampler must convert rather than assume onsets per bar."""
+    lo108, hi108 = MG.onsets_per_bar_band((0.96, 3.09), 108, 4)
+    lo70, hi70 = MG.onsets_per_bar_band((0.96, 3.09), 70, 4)
+    # A bar at 70 BPM lasts longer, so MORE onsets fit inside it at the same
+    # notes-per-second. The direction is the point: get it backwards and the
+    # sampler would thin out slow songs instead of filling them.
+    assert lo70 > lo108 and hi70 > hi108
+    # 4 beats at 108 BPM is 2.2222 s; 3.09 notes/s is 6.867 onsets/bar.
+    assert abs(hi108 - 3.09 * 4 * 60 / 108) < 1e-9
+
+
+def test_an_unreachable_band_raises_instead_of_going_out_of_band(model):
+    """A band the grid cannot satisfy is information about the band. The one
+    thing the sampler must not do is quietly emit something out of band."""
+    rng = __import__("random").Random(0)
+    with pytest.raises(ValueError, match="no integer"):
+        # A band so narrow that no integer count of onsets/bar lands inside it.
+        saved = targets.TARGETS["onset_density"]
+        try:
+            targets.TARGETS["onset_density"] = (1.0, 1.05)
+            MG.sample_rhythm(rng, 4, 108, model, section=False)
+        finally:
+            targets.TARGETS["onset_density"] = saved
+
+
+def test_non_four_four_is_refused_not_faked(model):
+    """hitmetrics._LHL_W16 is a 4/4 template. Scoring a 3/4 bar against it would
+    produce a number, and the number would be meaningless."""
+    rng = __import__("random").Random(0)
+    with pytest.raises(NotImplementedError, match="4/4"):
+        MG.sample_rhythm(rng, 4, 108, model, meter=(3, 4))
+
+
+# ---------------------------------------------------------------------------
+# 3. The hard filters, re-derived from the finished notes.
+# ---------------------------------------------------------------------------
+def _pitches(records, scale="major"):
+    return [NC.note_pitch(r, scale) for r in records]
+
+
+def test_every_strong_beat_dissonance_actually_resolved(runs):
+    """THE Phase 3.2 test. The generator commits to a resolution when it writes a
+    strong-beat dissonance; classify() is then asked, independently, whether the
+    figure it produced has a name. Checking only that a resolution EXISTED left
+    45% of non-chord tones unresolved -- existence is not commitment."""
+    total = resolved = 0
+    for seed, records, _info, _metrics, _mono in runs:
+        for r in classify(records, meter=(4, 4), scale="major"):
+            if r["isChordTone"] is not False:
+                continue
+            if accent_name(r["beatInBar"]) not in ("downbeat", "strong"):
+                continue
+            total += 1
+            assert r["nctType"] in RESOLVED_NCT_TYPES, (seed, r["bar"],
+                                                        r["beatInBar"],
+                                                        r["nctType"])
+            resolved += 1
+    assert total >= 20, f"only {total} strong-beat dissonances -- not a test yet"
+    assert resolved == total
+
+
+def test_gap_fill_holds_after_every_leap(runs):
+    """A leap is answered by a step in the opposite direction, with no
+    exceptions -- that is what makes it a mask and not a penalty."""
+    for seed, records, _info, _m, _mono in runs:
+        ps = _pitches(records)
+        ivs = [b - a for a, b in zip(ps, ps[1:])]
+        for k in range(len(ivs) - 1):
+            if abs(ivs[k]) > MG.STEP_MAX_SEMITONES:
+                nxt = ivs[k + 1]
+                assert 0 < abs(nxt) <= MG.STEP_MAX_SEMITONES, \
+                    (seed, k, ivs[k], nxt)
+                assert (nxt > 0) != (ivs[k] > 0), (seed, k, ivs[k], nxt)
+
+
+def test_distinct_leap_budget_is_never_exceeded(runs):
+    """leap_anomaly_count counts DISTINCT leap sizes >= 5. Its band top is a
+    budget spent at generation time, so the measured count can never exceed it
+    -- which is a stronger statement than 'usually in band'."""
+    budget = targets.SECTION_TARGETS["leap_anomaly_count"][1]
+    for seed, records, info, metrics, _mono in runs:
+        assert metrics["leap_anomaly_count"] <= budget, (seed, metrics)
+        assert info["pitch"]["distinctLeapSizes"] == sorted(
+            {abs(b - a) for a, b in zip(_pitches(records), _pitches(records)[1:])
+             if abs(b - a) >= MG.LEAP_MIN_SEMITONES}), seed
+
+
+def test_pitch_window_and_running_range_hold(runs):
+    top = targets.SECTION_TARGETS["pitch_range_semitones"][1]
+    for seed, records, info, metrics, _mono in runs:
+        ps = _pitches(records)
+        lo, hi = info["pitch"]["window_lo"], info["pitch"]["window_hi"]
+        assert min(ps) >= lo and max(ps) <= hi, (seed, min(ps), max(ps), lo, hi)
+        assert metrics["pitch_range_semitones"] <= top, (seed, metrics)
+
+
+def test_window_is_centred_on_the_measured_tessitura():
+    """The centre is a corpus measurement (mean tonic-relative semitone over
+    5154 notes), not a preference. If someone edits it to taste, this fails."""
+    assert MG.TESSITURA_CENTRE_SEMITONES == pytest.approx(-1.66)
+    lo, hi = MG._window((7, 17.8))
+    assert lo <= MG.TESSITURA_CENTRE_SEMITONES <= hi
+    assert hi - lo == pytest.approx(17.0, abs=1.0)
+
+
+# ---------------------------------------------------------------------------
+# 4. Contract with the rest of the project.
+# ---------------------------------------------------------------------------
+def test_records_carry_the_full_aligned_contract(runs):
+    """Three consumers read these keys by name; a missing one does not raise,
+    it silently trains on partial information."""
+    required = {"sd", "inflection", "pc", "octave", "bar", "beatInBar",
+                "durBeats", "isRest", "chordRootSd", "chordType",
+                "chordInversion", "chordBorrowed", "chordApplied",
+                "intervalAboveChordRoot", "isChordTone", "chordFactor"}
+    for _seed, records, _info, _m, _mono in runs:
+        for r in records:
+            assert set(r) == required, set(r) ^ required
+
+
+def test_records_are_zero_based_and_prepare_round_trips(runs):
+    """0-based out; to_section_records() adds the 1 back for anything going
+    through norm_model.prepare_section_records(), which subtracts it again."""
+    from norm_model import prepare_section_records
+    for _seed, records, info, _m, _mono in runs:
+        assert min(r["bar"] for r in records) == 0
+        assert any(r["beatInBar"] == 0 for r in records), \
+            "no downbeat at beatInBar 0 -- looks 1-based"
+        sec = {"records": MG.to_section_records(records),
+               "keys": [{"scale": "major", "tonic": 0}],
+               "meters": [{"numBeats": 4, "beatUnit": 1}]}
+        back, scale, bpb = prepare_section_records(sec)
+        assert bpb == 4 and scale == "major"
+        assert [r["bar"] for r in back] == [r["bar"] for r in records]
+        assert [r["beatInBar"] for r in back] == [r["beatInBar"] for r in records]
+
+
+def test_ppm_can_score_the_output(runs, model):
+    """The generated records must be consumable by the very model that produced
+    them -- the loop that Phase 3.4 and Phase 5 both close."""
+    import search_objective
+    for _seed, records, _info, _m, _mono in runs:
+        ic = search_objective.ppm_mean_ic(records, model)
+        assert ic is not None and 0.0 < ic < 12.0, ic
+
+
+# ---------------------------------------------------------------------------
+# 5. Determinism, and no hidden note tables.
+# ---------------------------------------------------------------------------
+def test_same_seed_same_melody(model):
+    a, _ = MG.generate(n_bars=4, bpm=BPM, seed=42, model=model)
+    b, _ = MG.generate(n_bars=4, bpm=BPM, seed=42, model=model)
+    assert a == b
+
+
+def test_different_seeds_give_different_melodies(runs):
+    """Phase 3's exit criterion is 'no hardcoded note tables'. If two seeds
+    produced the same pitches, something is a table."""
+    seqs = {tuple(_pitches(records)) for _s, records, _i, _m, _mo in runs}
+    assert len(seqs) == len(runs), "seeds are not producing distinct melodies"
+
+
+def test_no_literal_pitch_table_in_the_source():
+    """compose_v8/v9.py hold hand-authored lists like
+    CHORUS_HOOK = [(67,0),(67,.5),...]. This asserts melody_gen has no such
+    thing: the only integer lists in it are the LHL weight template and the
+    placeholder chord loop, both named and both justified in a comment."""
+    src = open(os.path.join(HERE, "..", "scripts", "melody_gen.py")).read()
+    import re
+    lists = re.findall(r"^([A-Z_]+)\s*=\s*\[", src, re.M)
+    assert set(lists) <= {"LHL_W16", "DEFAULT_LOOP"}, lists
+
+
+# ---------------------------------------------------------------------------
+# 6. generate_best: what selecting by the objective does to band compliance.
+# ---------------------------------------------------------------------------
+def test_generate_best_lands_in_every_band(model):
+    records, info = MG.generate_best(attempts=12, n_bars=BARS, bpm=BPM,
+                                     seed=1, model=model, section=True)
+    sc = info["score"]
+    assert sc["feasible"], sc["constraint_violations"]
+    assert sc["n_metrics_out_of_band"] == 0, sc["band_hinge_by_metric"]
+    assert len(records) > 20
+
+
+def test_selecting_on_total_alone_can_leave_a_band(model):
+    """Documents a MEASURED regression rather than guarding against one.
+    Ranking purely by objective total prefers the most predictable melody the
+    model can make, which is smoother than the corpus average -- so band
+    compliance gets worse, not better. This is why generate_best gates on bands
+    and uses the total only to break ties, and why Phase 3.4 (an IC PROFILE
+    rather than minimal IC) is the real fix.
+
+    Asserted as a comparison, not an absolute: the gated ranking must never be
+    worse than the ungated one."""
+    kw = dict(attempts=12, n_bars=BARS, bpm=BPM, model=model, section=True)
+    worse = better = 0
+    for seed in (1, 2, 3, 4):
+        _, ig = MG.generate_best(seed=seed, prefer_in_band=True, **kw)
+        _, iu = MG.generate_best(seed=seed, prefer_in_band=False, **kw)
+        g = ig["score"]["n_metrics_out_of_band"]
+        u = iu["score"]["n_metrics_out_of_band"]
+        assert g <= u, (seed, g, u)
+        worse += (u > g)
+        better += (g == 0)
+    assert better == 4, "the band-gated ranking should land every seed in band"
+    assert worse >= 1, ("no seed showed the regression -- either the pool got "
+                        "luckier or the IC term stopped dominating; re-measure "
+                        "before deleting this test")

@@ -1,0 +1,1002 @@
+#!/usr/bin/env python3
+"""
+melody_gen.py -- generate a melody from corpus models, rhythm first.
+
+ROADMAP Phase 3.2.  This is the first module in the project that WRITES notes
+from measured corpus statistics rather than scoring notes someone typed into a
+table.  compose_v8/v9.py contain hand-authored pitch lists (CHORUS_HOOK,
+VERSE_A, ...); nothing here does.
+
+WHY RHYTHM FIRST
+    Both rhythm metrics -- onset_density and syncopation_index -- are functions
+    of onset TIMES alone.  Neither can be changed by any later pitch decision.
+    So they can be satisfied by CONSTRUCTION: sample onsets, measure the two
+    quantities exactly as hitmetrics.py measures them, and only keep rhythms
+    that already land in band.  Nothing downstream can spoil them, and the
+    search in Phase 5 never has to spend a single evaluation on them.
+
+    Three more bands come free the same way, because they are also
+    onset/duration-only: dur_cv, mean_legato_ratio and pct_staccato.  Five of
+    the 28 scored metrics are therefore structural rather than searched.  This
+    is the anti-Goodhart argument in its strongest form: a metric that is
+    satisfied by construction cannot be gamed, because there is no gradient
+    left to climb.
+
+    The one honest caveat: `onset_density` is notes per SECOND, so it depends
+    on tempo.  A rhythm in band at 108 BPM is not in band at 70.  The sampler
+    therefore takes bpm and converts; ONSETS_PER_BAR is derived, never assumed.
+
+HOW ONSETS ARE CHOSEN (stage 1)
+    Proposal: the corpus metrical histogram (rhythm_analysis.metrical_histogram
+    over the QC corpus) gives P(onset at 16th-cell c) directly.  Cells are drawn
+    without replacement per bar, so the marginal position statistics match the
+    corpus by construction too.
+
+    Selection: each proposal is scored by the PPM `ioi_class` viewpoint's
+    log-likelihood.  The histogram knows WHERE onsets like to sit; it knows
+    nothing about which SEQUENCES of gaps are idiomatic -- 16 onsets on all 16
+    cells matches the histogram perfectly and sounds like a machine gun.  So
+    propose from the histogram, select by the sequence model.  (The roadmap
+    asked for "histogram + ioi_class viewpoint"; those are two different
+    distributions over two different sample spaces, so combining them as a
+    product would be arithmetic without meaning.  Proposal-and-select is the
+    coherent reading and is what this does.)
+
+HOW PITCHES ARE CHOSEN (stage 2)
+    At each onset, in order:
+
+      1. Three sd-linked PPM viewpoints (`sd`, `sd_x_chordfn`, `sd_x_metric`)
+         each give a distribution over the 21 scale-degree outcomes, CONDITIONED
+         on what is already known -- the chord sounding at this onset and the
+         onset's metrical accent.  This is deliberately not
+         ppm_surprisal.marginal_sd_distribution(), which sums over the whole
+         closed alphabet including chord functions the chord rules out; that
+         function exists for target-marginalisation, where the tag is genuinely
+         unknown.  Here it is known, so conditioning beats marginalising.
+      2. combine_sd_distributions() fuses them (entropy-weighted geometric
+         mean -- the module's own documented combination, and the one entry
+         point of the three that normalises).
+      3. Each of the 21 outcomes is realised at EVERY register inside the
+         allowed window, and each resulting pitch is weighted by the `interval`
+         viewpoint's probability for the interval it would make from the
+         previous note.  Register is thus a corpus decision, not a
+         nearest-octave heuristic -- which matters, because a
+         nearest-register-only rule caps every interval at 6 semitones and
+         makes the leap_anomaly_count band (3-9 distinct leap sizes >= 5)
+         unreachable in principle.
+      4. HARD FILTERS mask candidates to zero.  Renormalise, sample.
+
+    The filters are the point of Phase 3.2.  A soft penalty can always be
+    outvoted by the rest of an objective; a mask cannot:
+
+      pitch window       -- inside the target pitch_range band around a
+                            measured tessitura centre. Enforced by CONSTRUCTION
+                            in _candidate_pitches (out-of-window pitches are
+                            never candidates), with the running-range filter
+                            below keeping the actual span inside the band too.
+      chord tone on beat  -- on a downbeat or strong beat the note must be a
+                            chord tone UNLESS
+                            nct_classify.resolution_options() offers it a legal
+                            resolution.  This is the inversion the design doc
+                            promised: the analyser decides what may be written,
+                            before it is written.
+      committed resolution-- and then the generator HOLDS ITSELF TO IT: the next
+                            onset is masked to the resolving pitches.  Checking
+                            only that a resolution exists is not enough -- the
+                            free sample declines to take it about half the time,
+                            measured: 45% of generated non-chord tones came back
+                            'unresolved' before the commitment was added, and 0%
+                            of strong-beat ones do after (85 of 85 across 8
+                            seeds, verified by running classify() on the
+                            generator's own output).
+      gap fill            -- a leap must be followed by a step in the opposite
+                            direction (the standard gap-fill expectation, and
+                            the reason a corpus melody's leaps do not read as
+                            errors).
+      distinct-leap budget-- leap_anomaly_count counts DISTINCT leap sizes >= 5
+                            semitones.  Its band therefore is a budget, and it
+                            is spent at generation time: once the budget is
+                            full, no new distinct size may be introduced.  The
+                            founding thesis ("predictability x ONE calibrated
+                            deviation") enforced structurally rather than
+                            scored after the fact.
+
+RECORD CONVENTION
+    Output records use the 0-BASED bar/beatInBar convention -- the one
+    norm_model.prepare_section_records() produces and therefore the one
+    nct_classify.classify(), rhythm_analysis.* and
+    ppm_surprisal.section_symbol_streams() all expect.  corpus_aligned.json on
+    disk is 1-based; to_section_records() converts back for anything that wants
+    the file convention.  Getting this backwards is silent: every downbeat
+    lands at beatInBar -1 and accent_name() reads it as an offbeat.
+"""
+import argparse
+import json
+import math
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import targets
+from nct_classify import (accent_name, chord_pc_factors, classify,
+                          _member_factor, note_pitch)
+from ppm_surprisal import (OUTCOMES, START_SYMBOL, _nearest_duration_class,
+                           combine_sd_distributions, load_model, symbol_prob)
+from rhythm_analysis import load_corpus_sections, meter_grid, rhythm_norms
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# ---------------------------------------------------------------------------
+# Constants, and where each number comes from
+# ---------------------------------------------------------------------------
+GRID_CELLS_PER_BAR = 16
+# One 4/4 bar of 16ths -- the same grid hitmetrics._LHL_W16 scores against.
+# meter_grid() derives it for other meters; the LHL template is 4/4-only and
+# generalising it is ROADMAP Phase 4's job, so sample_rhythm() refuses meters
+# it cannot score honestly rather than scoring them wrongly.
+
+LHL_W16 = [4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0]
+# Verbatim hitmetrics._LHL_W16. Duplicated rather than imported because
+# hitmetrics imports pretty_midi and numpy, and the rhythm sampler must run
+# without an audio stack; test_melody_gen asserts the two lists are identical,
+# so the copy cannot rot.
+
+LEAP_MIN_SEMITONES = 5
+# hitmetrics.melody_metrics()'s own threshold for leap_anomaly_count.
+
+STEP_MAX_SEMITONES = 2
+# nct_classify.STEP_MAX_SEMITONES, restated for the gap-fill filter.
+
+TESSITURA_CENTRE_SEMITONES = -1.66
+# MEASURED: mean tonic-relative semitone over all 5154 QC-corpus melody notes
+# (median exactly 0.0 -- the tonic; p5/p95 = -12/+9). Pop toplines sit centred
+# just under the tonic, spanning roughly the octave below to the sixth above.
+# Not a preference; recompute it with --measure-tessitura if the corpus changes.
+
+STACCATO_LEGATO_RATIO = 0.5
+# hitmetrics.STACCATO_LEGATO_RATIO: the pct_staccato threshold.
+
+ARTICULATE_FLOOR_MARGIN_S = 0.001
+# 1 ms of headroom over the floor. pct_articulate_notes tests `>= 0.06`, and
+# writing a duration of exactly 0.06 s fails that test whenever the
+# cells -> beats -> seconds round trip lands a hair low. Measured: without this
+# margin 2 of 8 seeds violated the constraint on a single note each.
+
+ARTICULATE_DURATION_FLOOR_S = 0.06
+# hitmetrics.ARTICULATE_DURATION_FLOOR_S. pct_articulate_notes is a CONSTRAINT
+# (band (1, 1)), so this is a hard floor on every written duration, not a
+# preference. Restated here for the same reason LHL_W16 is; the test asserts
+# both copies match hitmetrics.
+
+STACCATO_WRITE_RATIO = 0.35
+# What a note the generator decides to clip actually gets. Comfortably below
+# the 0.5 threshold so float noise cannot flip its classification, and well
+# above the 60 ms audibility floor pct_articulate_notes enforces at any sane
+# tempo/IOI.
+
+RHYTHM_PROPOSALS = 96
+# Proposals per generate() call, ranked by ioi_class log-likelihood. Enough
+# that the selected rhythm is a genuine argmax rather than a lucky first draw;
+# small enough that generation stays interactive.
+
+RHYTHM_MAX_DRAWS = 4000
+# Hard cap on rejection draws before giving up. Reaching it is reported, never
+# silently worked around: an unreachable band is information about the bands.
+
+MIN_ONSETS_PER_BAR = 1
+FINAL_NOTE_IOI_CELLS = 4
+# The last note has no following onset, so its duration has no IOI to scale.
+# It gets one beat (4 cells), and -- per hitmetrics._articulation_metrics --
+# it is excluded from mean_legato_ratio/pct_staccato anyway.
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: rhythm
+# ---------------------------------------------------------------------------
+def lhl_index(cells, grid=GRID_CELLS_PER_BAR):
+    """Normalised LHL syncopation over ABSOLUTE grid cells.
+
+    Line-for-line the same computation as hitmetrics._syncopation_from_onsets:
+    for each onset, find the next position of strictly greater metrical weight;
+    if nothing sounds there and this position is not the maximum weight, charge
+    (4 - w) / 4.  Index = charged events / onsets.
+
+    hitmetrics gets its cells by quantising seconds; this gets them from the
+    generator's own grid.  test_melody_gen renders generated rhythms to MIDI and
+    asserts the two agree, which is the only thing that makes generating to this
+    number meaningful."""
+    onset_set = set(int(c) for c in cells)
+    if not onset_set:
+        return 0.0
+    events = 0.0
+    for pos in sorted(onset_set):
+        w = LHL_W16[pos % grid]
+        nxt = pos + 1
+        for k in range(1, grid + 1):
+            if LHL_W16[(pos + k) % grid] > w:
+                nxt = pos + k
+                break
+        if nxt not in onset_set and w < 4:
+            events += (4 - w) / 4.0
+    return float(events / len(onset_set))
+
+
+def onsets_per_bar_band(density_band, bpm, beats_per_bar):
+    """Convert an onset_density band (notes per SECOND) into onsets per bar.
+
+    onset_density = n_notes / duration_seconds, and one bar lasts
+    beats_per_bar * 60 / bpm seconds.  This is the whole reason the sampler
+    needs a tempo: the same rhythm is in band at one tempo and out at another.
+    """
+    bar_seconds = beats_per_bar * 60.0 / bpm
+    lo, hi = density_band
+    return lo * bar_seconds, hi * bar_seconds
+
+
+def onset_prior(norms=None, grid=GRID_CELLS_PER_BAR):
+    """P(onset at each within-bar 16th cell) from the QC corpus.
+
+    Reads rhythm_analysis.rhythm_norms()'s histogram, which is exactly the
+    corpus statistic the roadmap names.  Cells the corpus never uses keep a
+    floor of one pseudo-count so the sampler cannot deadlock on a bar length it
+    has no legal placement for -- a Laplace floor, the same convention
+    norm_model.ALPHA uses, not an invented weight."""
+    if norms is None:
+        norms = rhythm_norms(load_corpus_sections())
+    counts = list(norms["histogram16"]["counts"])
+    if len(counts) != grid:
+        raise ValueError(f"corpus histogram has {len(counts)} cells, "
+                         f"sampler grid is {grid}")
+    smoothed = [c + 1.0 for c in counts]
+    z = sum(smoothed)
+    return [x / z for x in smoothed]
+
+
+def _sample_cells(rng, prior, k, grid):
+    """k distinct cells drawn without replacement, weighted by `prior`."""
+    remaining = list(range(grid))
+    weights = list(prior)
+    out = []
+    for _ in range(min(k, grid)):
+        total = sum(weights[c] for c in remaining)
+        if total <= 0:
+            out.append(rng.choice(remaining))
+        else:
+            x = rng.random() * total
+            acc = 0.0
+            pick = remaining[-1]
+            for c in remaining:
+                acc += weights[c]
+                if x <= acc:
+                    pick = c
+                    break
+            out.append(pick)
+        remaining.remove(out[-1])
+    return sorted(out)
+
+
+def _iois_and_durations(cells, legato_ratio, staccato_flags, cell_seconds=None):
+    """(ioi_cells, dur_cells) per onset. The final note has no IOI.
+
+    `cell_seconds` enforces pct_articulate_notes, which is a CONSTRAINT (must be
+    exactly 1.0), not a band: no note may be shorter than
+    ARTICULATE_DURATION_FLOOR_S. Clipping a 16th to 0.35 of its IOI at 108 BPM
+    yields 49 ms, under the 60 ms floor -- the first version of this module
+    violated the constraint on 1 note in 47 for exactly that reason. Passing
+    cell_seconds=None skips the clamp and is only for callers that have no
+    tempo (the pure-arithmetic tests)."""
+    iois, durs = [], []
+    for i, c in enumerate(cells):
+        ioi = (cells[i + 1] - c) if i + 1 < len(cells) else FINAL_NOTE_IOI_CELLS
+        ratio = STACCATO_WRITE_RATIO if staccato_flags[i] else legato_ratio
+        dur = max(ioi * ratio, ioi / GRID_CELLS_PER_BAR)
+        if cell_seconds:
+            dur = max(dur, ARTICULATE_DURATION_FLOOR_CELLS_AT(cell_seconds))
+        iois.append(ioi)
+        durs.append(dur)
+    return iois, durs
+
+
+def ARTICULATE_DURATION_FLOOR_CELLS_AT(cell_seconds):
+    """The 60 ms audibility floor expressed in grid cells at this tempo."""
+    return (ARTICULATE_DURATION_FLOOR_S + ARTICULATE_FLOOR_MARGIN_S) / cell_seconds
+
+
+def articulation_of(cells, legato_ratio, staccato_flags, cell_seconds=None):
+    """(mean_legato_ratio, pct_staccato, dur_cv) for a rhythm, computed the way
+    hitmetrics._articulation_metrics computes them: the ratio metrics over the
+    len-1 transitions (the last note has no IOI to normalise against), dur_cv
+    over all durations."""
+    iois, durs = _iois_and_durations(cells, legato_ratio, staccato_flags,
+                                     cell_seconds)
+    ratios = [durs[i] / iois[i] for i in range(len(cells) - 1)]
+    if not ratios:
+        return None, None, None
+    mean_ratio = sum(ratios) / len(ratios)
+    pct_stac = sum(1 for r in ratios if r < STACCATO_LEGATO_RATIO) / len(ratios)
+    mean_d = sum(durs) / len(durs)
+    var = sum((d - mean_d) ** 2 for d in durs) / len(durs)
+    return mean_ratio, pct_stac, (math.sqrt(var) / mean_d if mean_d else 0.0)
+
+
+def _solve_legato_ratio(legato_band, staccato_share):
+    """The non-staccato ratio that lands mean_legato_ratio on its band centre.
+
+    mean = (1 - s) * L + s * STACCATO_WRITE_RATIO, so L follows by algebra.
+    Solved rather than searched: there is exactly one answer and no reason to
+    spend samples finding it."""
+    target = (legato_band[0] + legato_band[1]) / 2.0
+    s = staccato_share
+    if s >= 1.0:
+        return STACCATO_WRITE_RATIO
+    return min(1.0, (target - s * STACCATO_WRITE_RATIO) / (1.0 - s))
+
+
+def _ioi_loglik(model, cells, n_bars):
+    """PPM ioi_class log-likelihood of a rhythm -- the selection score.
+
+    Same symbol alphabet ppm_surprisal builds at training time: the first onset
+    is START, every later onset is its gap from the previous one snapped to the
+    nearest DURATION_CLASS, measured in BEATS (4 cells per beat)."""
+    vp = model["viewpoints"]["ioi_class"]
+    syms = [START_SYMBOL]
+    for i in range(1, len(cells)):
+        gap_beats = (cells[i] - cells[i - 1]) / 4.0
+        syms.append(str(_nearest_duration_class(gap_beats)))
+    total = 0.0
+    for i, s in enumerate(syms):
+        total += math.log2(max(symbol_prob(vp, syms[max(0, i - 4):i], s), 1e-12))
+    return total / len(syms)
+
+
+def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
+                  section=False, prior=None):
+    """Sample onset cells for `n_bars`, in band on every onset-only metric.
+
+    Returns {'cells': [...absolute cells...], 'durCells': [...],
+             'legatoRatio': float, 'staccato': [bool], 'metrics': {...},
+             'draws': int, 'proposals': int, 'repaired': bool}.
+
+    `section=True` uses the per-section bands (SECTION_TARGETS) rather than the
+    whole-track ones -- a 4-bar phrase is not a 3-minute track and the corpus
+    measured them separately.
+    """
+    if tuple(meter) != (4, 4):
+        raise NotImplementedError(
+            "syncopation_index's LHL template (hitmetrics._LHL_W16) is 4/4-only,"
+            " so a non-4/4 rhythm cannot be generated to its band honestly."
+            " Generalising the template is ROADMAP Phase 4.")
+    band = targets.SECTION_TARGETS if section else targets.TARGETS
+    dens_band = band["onset_density"]
+    sync_band = band["syncopation_index"]
+    cv_band = band["dur_cv"]
+    legato_band = band["mean_legato_ratio"]
+    stac_band = band["pct_staccato"]
+
+    grid, _, _ = (GRID_CELLS_PER_BAR, None, None)
+    if prior is None:
+        prior = onset_prior(norms, grid=grid)
+    beats_per_bar = meter[0]
+    lo_pb, hi_pb = onsets_per_bar_band(dens_band, bpm, beats_per_bar)
+    k_lo = max(MIN_ONSETS_PER_BAR, math.ceil(lo_pb))
+    k_hi = min(grid, math.floor(hi_pb))
+    if k_hi < k_lo:
+        raise ValueError(
+            f"onset_density band {dens_band} at {bpm} BPM allows "
+            f"{lo_pb:.2f}-{hi_pb:.2f} onsets/bar, which contains no integer; "
+            f"no rhythm on a {grid}-cell grid can be in band at this tempo")
+
+    staccato_share = (stac_band[0] + stac_band[1]) / 2.0
+    legato_ratio = _solve_legato_ratio(legato_band, staccato_share)
+    cell_seconds = (beats_per_bar * 60.0 / bpm) / grid
+
+    accepted, draws = [], 0
+    while len(accepted) < RHYTHM_PROPOSALS and draws < RHYTHM_MAX_DRAWS:
+        draws += 1
+        cells = []
+        for b in range(n_bars):
+            k = rng.randint(k_lo, k_hi)
+            cells += [b * grid + c for c in _sample_cells(rng, prior, k, grid)]
+        cells.sort()
+        n_stac = int(round(staccato_share * max(len(cells) - 1, 0)))
+        flags = [False] * len(cells)
+        # Clip only interior notes: the last note is excluded from both ratio
+        # metrics, so clipping it would change nothing measurable.
+        for idx in rng.sample(range(len(cells) - 1), n_stac) if n_stac else []:
+            flags[idx] = True
+        mean_ratio, pct_stac, cv = articulation_of(cells, legato_ratio, flags,
+                                                  cell_seconds)
+        if mean_ratio is None:
+            continue
+        sync = lhl_index(cells, grid=grid)
+        density = onset_density_of(cells, durs_of(cells, legato_ratio, flags,
+                                                 cell_seconds), cell_seconds)
+        ok = (_in(density, dens_band) and _in(sync, sync_band)
+              and _in(cv, cv_band) and _in(mean_ratio, legato_band)
+              and _in(pct_stac, stac_band))
+        if ok:
+            accepted.append((cells, flags, {
+                "onset_density": density, "syncopation_index": sync,
+                "dur_cv": cv, "mean_legato_ratio": mean_ratio,
+                "pct_staccato": pct_stac}))
+
+    if not accepted:
+        raise RuntimeError(
+            f"no rhythm in band after {draws} draws "
+            f"(density {dens_band}, syncopation {sync_band}, dur_cv {cv_band}, "
+            f"legato {legato_band}, staccato {stac_band} at {bpm} BPM). "
+            f"This is information about the bands, not a bug to route around.")
+
+    best = max(accepted, key=lambda t: _ioi_loglik(model, t[0], n_bars))
+    cells, flags, metrics = best
+    _, durs = _iois_and_durations(cells, legato_ratio, flags, cell_seconds)
+    return {"cells": cells, "durCells": durs, "legatoRatio": legato_ratio,
+            "staccato": flags, "metrics": metrics, "draws": draws,
+            "proposals": len(accepted),
+            "ioiLogLik": _ioi_loglik(model, cells, n_bars)}
+
+
+def durs_of(cells, legato_ratio, flags, cell_seconds):
+    return _iois_and_durations(cells, legato_ratio, flags, cell_seconds)[1]
+
+
+def onset_density_of(cells, durs, cell_seconds):
+    """Onsets per SECOND, using hitmetrics' own denominator.
+
+    hitmetrics divides by pretty_midi's get_end_time(), which is the END OF THE
+    LAST NOTE measured from t=0 -- not the end of the last bar. The final note's
+    duration therefore hangs over the barline and lengthens the denominator.
+    Dividing by n_bars * bar_seconds instead put the generator 0.019 notes/s
+    above the measurement, which the cross-implementation test caught; this is
+    that fix."""
+    if not cells:
+        return 0.0
+    end_cells = cells[-1] + durs[-1]
+    return len(cells) / (end_cells * cell_seconds)
+
+
+def _in(x, band):
+    return band[0] - 1e-12 <= x <= band[1] + 1e-12
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: pitch
+# ---------------------------------------------------------------------------
+def _outcome_pitch_class(outcome, scale):
+    """Tonic-relative semitone (mod 12) of a 21-cell outcome label like 'b6'."""
+    from nct_classify import _degree_semitones
+    infl = outcome.count("#") - outcome.count("b")
+    degree = int(outcome.lstrip("#b"))
+    return (_degree_semitones(degree - 1, scale) + infl) % 12, degree, infl
+
+
+def _conditioned_sd_dist(vp_model, context, tag=None):
+    """P(sd | context [, known tag]) over the 21 outcomes, normalised.
+
+    With `tag`, only the symbols consistent with what is already known (this
+    onset's chord function, or its metrical accent) are considered -- see the
+    module docstring on conditioning vs marginalising."""
+    raw = {}
+    for sd in OUTCOMES:
+        sym = sd if tag is None else f"{sd}|{tag}"
+        raw[sd] = symbol_prob(vp_model, context, sym)
+    z = sum(raw.values())
+    if z <= 0:
+        return {sd: 1.0 / len(OUTCOMES) for sd in OUTCOMES}
+    return {sd: p / z for sd, p in raw.items()}
+
+
+def _chordfn_sd_dist(vp_model, context, chord, scale):
+    """P(sd | context, this chord) over the 21 outcomes via `sd_x_chordfn`.
+
+    Each outcome carries its OWN chord-function tag -- (degree - chordRoot) % 7,
+    corpus_align.py's definition -- so the tag is a function of the outcome, not
+    a free variable to marginalise over."""
+    root = chord[0] if chord else None
+    raw = {}
+    for sd in OUTCOMES:
+        _, degree, _ = _outcome_pitch_class(sd, scale)
+        tag = "nochord" if root is None else int((degree - root) % 7)
+        raw[sd] = symbol_prob(vp_model, context, f"{sd}|{tag}")
+    z = sum(raw.values())
+    if z <= 0:
+        return {sd: 1.0 / len(OUTCOMES) for sd in OUTCOMES}
+    return {sd: p / z for sd, p in raw.items()}
+
+
+def _window(pitch_range_band, tessitura=TESSITURA_CENTRE_SEMITONES):
+    """The allowed pitch window in tonic-relative semitones.
+
+    Width is the band's TOP: the running-range filter is what keeps the actual
+    span inside the band, so the window must be wide enough to reach the top of
+    it, not merely the bottom."""
+    width = pitch_range_band[1]
+    lo = tessitura - width / 2.0
+    return math.ceil(lo), math.floor(lo + width)
+
+
+def _is_leap(iv):
+    return abs(iv) > STEP_MAX_SEMITONES
+
+
+def _candidate_pitches(win_lo, win_hi, scale):
+    """[(pitch, outcome)] for every register of every outcome in the window."""
+    out = []
+    pc_of = {}
+    for o in OUTCOMES:
+        pc, _, _ = _outcome_pitch_class(o, scale)
+        pc_of.setdefault(pc, o)   # first outcome claiming this pitch class
+        out.append((o, pc))
+    cands = []
+    for o, pc in out:
+        p = win_lo + ((pc - win_lo) % 12)
+        while p <= win_hi:
+            cands.append((p, o))
+            p += 12
+    return cands
+
+
+def _chord_record(chord, bar, beat, dur, sd, infl, octave):
+    """One aligned record in the 0-based convention (see module docstring)."""
+    root, ctype = chord[0], chord[1]
+    return {
+        "sd": sd, "inflection": infl, "pc": None, "octave": octave,
+        "bar": bar, "beatInBar": beat, "durBeats": dur, "isRest": False,
+        "chordRootSd": root, "chordType": ctype, "chordInversion": 0,
+        "chordBorrowed": None, "chordApplied": None,
+        "intervalAboveChordRoot": (None if root is None else (sd - root) % 7),
+        "isChordTone": None, "chordFactor": None,
+    }
+
+
+def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
+                   tessitura=TESSITURA_CENTRE_SEMITONES):
+    """Choose a pitch for every onset. `onsets` is a list of
+    {'bar', 'beatInBar', 'durBeats'}; `chord_at(bar, beat)` returns
+    (chordRootSd, chordType).
+
+    Returns (records, diagnostics).  diagnostics records how often each hard
+    filter was the thing that removed a candidate -- a filter that never fires
+    is either redundant or misconfigured, and both are worth seeing.
+    """
+    band = targets.SECTION_TARGETS if section else targets.TARGETS
+    win_lo, win_hi = _window(band["pitch_range_semitones"], tessitura)
+    leap_budget = int(band["leap_anomaly_count"][1])
+    all_cands = _candidate_pitches(win_lo, win_hi, scale)
+
+    vp_sd = model["viewpoints"]["sd"]
+    vp_chordfn = model["viewpoints"]["sd_x_chordfn"]
+    vp_metric = model["viewpoints"]["sd_x_metric"]
+    vp_interval = model["viewpoints"]["interval"]
+
+    ctx = {"sd": [], "sd_x_chordfn": [], "sd_x_metric": [], "interval": []}
+    chosen = []          # (pitch, outcome, record)
+    leap_sizes = set()
+    diag = {"range": 0, "chordtone": 0, "gapfill": 0, "resolution": 0,
+            "leapbudget": 0, "empty_mask_fallbacks": 0, "notes": 0,
+            "committed_resolutions": 0}
+    # When a strong-beat dissonance is written, the generator COMMITS to
+    # resolving it: the next onset's candidates are masked to the pitches that
+    # actually give it its named figure. Checking only that a resolution EXISTS
+    # (which is all nct_admissible answers) would leave the promise unkept
+    # whenever the free sample declined to take it -- measured before this was
+    # added: 45% of the generated non-chord tones came back 'unresolved'.
+    pending = None
+
+    for i, on in enumerate(onsets):
+        bar, beat, dur = on["bar"], on["beatInBar"], on["durBeats"]
+        chord = chord_at(bar, beat)
+        metric = accent_name(beat)
+        prev_pitch = chosen[-1][0] if chosen else None
+        prev_iv = (chosen[-1][0] - chosen[-2][0]) if len(chosen) >= 2 else None
+        nxt = onsets[i + 1] if i + 1 < len(onsets) else None
+
+        # All three sd-linked viewpoints become distributions over the SAME 21
+        # outcomes, then combine_sd_distributions() fuses them by entropy.
+        # sd_x_chordfn's tag varies per outcome (it is the note's own diatonic
+        # interval above the chord root), which is a per-outcome tag, not a
+        # per-candidate one -- so it belongs here with the others rather than as
+        # a fourth multiplication further down. Multiplying it in per candidate
+        # is what made the first version's melodies measurably too smooth:
+        # three experts that all mildly prefer stepwise motion compound into a
+        # near-deterministic preference for it, and pct_stepwise_or_repeat came
+        # out at 0.96 against a corpus band topping out at 0.87.
+        per_vp = {
+            "sd": _conditioned_sd_dist(vp_sd, ctx["sd"]),
+            "sd_x_metric": _conditioned_sd_dist(vp_metric, ctx["sd_x_metric"],
+                                                metric),
+            "sd_x_chordfn": _chordfn_sd_dist(vp_chordfn, ctx["sd_x_chordfn"],
+                                             chord, scale),
+        }
+        combined, _, _ = combine_sd_distributions(per_vp)
+
+        scored = []
+        for pitch, outcome in all_cands:
+            pc, degree, infl = _outcome_pitch_class(outcome, scale)
+            octave = (pitch - pc) // 12
+            rec = _chord_record(chord, bar, beat, dur, degree, infl, octave)
+            # a committed resolution outranks every other preference
+            if pending is not None and pitch not in pending:
+                diag["resolution"] += 1
+                continue
+            # running range
+            if chosen:
+                lo = min(min(p for p, _, _ in chosen), pitch)
+                hi = max(max(p for p, _, _ in chosen), pitch)
+                if hi - lo > band["pitch_range_semitones"][1]:
+                    diag["range"] += 1
+                    continue
+            iv = None if prev_pitch is None else pitch - prev_pitch
+            # gap fill: a leap must be answered by a step the other way
+            if prev_iv is not None and _is_leap(prev_iv):
+                if iv is None or _is_leap(iv) or iv == 0 or (iv > 0) == (prev_iv > 0):
+                    diag["gapfill"] += 1
+                    continue
+            # distinct-leap budget
+            if iv is not None and abs(iv) >= LEAP_MIN_SEMITONES:
+                if abs(iv) not in leap_sizes and len(leap_sizes) >= leap_budget:
+                    diag["leapbudget"] += 1
+                    continue
+            # chord tone on a strong beat unless a legal NCT resolution exists
+            resolutions = None
+            if metric in ("downbeat", "strong"):
+                ok, resolutions = _admissible_on_beat(
+                    pitch, prev_pitch, rec, chord_at, nxt, chosen,
+                    win_lo, win_hi, scale)
+                if not ok:
+                    diag["chordtone"] += 1
+                    continue
+            p_interval = (1.0 if iv is None
+                          else symbol_prob(vp_interval, ctx["interval"], str(iv)))
+            scored.append([combined[outcome], max(p_interval, 1e-12),
+                           pitch, outcome, rec, iv, resolutions])
+
+        # Register choice: P(pitch) = P(outcome) x P(register | outcome), where
+        # the register term is the `interval` viewpoint NORMALISED ACROSS THE
+        # REGISTERS OF THAT OUTCOME. Normalising per outcome is what keeps this
+        # a factorisation rather than a fourth vote on which degree to sing: the
+        # degree marginal stays exactly the fused PPM distribution, and the
+        # interval model decides only which octave realises it. Without the
+        # per-outcome normalisation the interval model silently re-weights the
+        # degrees too, and always toward whichever ones happen to sit near the
+        # previous note.
+        by_outcome = {}
+        for row in scored:
+            by_outcome.setdefault(row[3], []).append(row)
+        scored = []
+        for outcome, rows in by_outcome.items():
+            zi = sum(r[1] for r in rows)
+            for r in rows:
+                w = r[0] * (r[1] / zi if zi > 0 else 1.0 / len(rows))
+                scored.append((w, r[2], r[3], r[4], r[5], r[6]))
+
+        if not scored:
+            # Every candidate masked out. Rather than invent a note outside the
+            # constraints, fall back to chord tones only for this onset and
+            # record it: a generator that silently relaxes its own constraints is
+            # the failure this project keeps finding.
+            diag["empty_mask_fallbacks"] += 1
+            for pitch, outcome in all_cands:
+                pc, degree, infl = _outcome_pitch_class(outcome, scale)
+                rec = _chord_record(chord, bar, beat, dur, degree, infl,
+                                    (pitch - pc) // 12)
+                if chord[0] is not None and _member_factor(
+                        pitch, chord_pc_factors(rec, scale)) is None:
+                    continue
+                scored.append((combined[outcome], pitch, outcome, rec, None, None))
+            if not scored:
+                raise RuntimeError(
+                    f"onset {i} (bar {bar} beat {beat}) has no admissible pitch "
+                    f"even with the chord-tone rule relaxed; window "
+                    f"[{win_lo},{win_hi}] cannot contain a tone of {chord}")
+
+        z = sum(w for w, *_ in scored)
+        x = rng.random() * z
+        acc = 0.0
+        pick = scored[-1]
+        for cand in scored:
+            acc += cand[0]
+            if x <= acc:
+                pick = cand
+                break
+        _, pitch, outcome, rec, iv, resolutions = pick
+        if iv is not None and abs(iv) >= LEAP_MIN_SEMITONES:
+            leap_sizes.add(abs(iv))
+        chosen.append((pitch, outcome, rec))
+        diag["notes"] += 1
+        pending = None
+        if resolutions:
+            pending = set(resolutions)
+            diag["committed_resolutions"] += 1
+
+        tag = rec["intervalAboveChordRoot"]
+        tag = "nochord" if tag is None else int(tag)
+        ctx["sd"].append(outcome)
+        ctx["sd_x_chordfn"].append(f"{outcome}|{tag}")
+        ctx["sd_x_metric"].append(f"{outcome}|{metric}")
+        ctx["interval"].append(START_SYMBOL if iv is None else str(iv))
+
+    diag["distinctLeapSizes"] = sorted(leap_sizes)
+    diag["window_lo"], diag["window_hi"] = win_lo, win_hi
+    return [r for _, _, r in chosen], diag
+
+
+def _admissible_on_beat(pitch, prev_pitch, rec, chord_at, nxt, chosen,
+                        win_lo, win_hi, scale):
+    """nct_classify's generate mode, asked at a strong beat.
+
+    Returns (admissible, resolution_pitches).  A chord tone is always fine and
+    commits to nothing (resolution_pitches is None).  A dissonance is fine only
+    if some pitch the generator could still write next would give it a named
+    resolution -- and then the SET of those pitches comes back, so the caller can
+    hold itself to one of them."""
+    from nct_classify import resolution_options
+    pcf = chord_pc_factors(rec, scale)
+    if pcf is None or _member_factor(pitch, pcf) is not None:
+        return True, None
+    if nxt is None:
+        return False, None    # nothing can follow, so nothing can resolve it
+    nxt_chord = chord_at(nxt["bar"], nxt["beatInBar"])
+    nxt_rec = _chord_record(nxt_chord, nxt["bar"], nxt["beatInBar"],
+                            nxt["durBeats"], 1, 0, 0)
+    nxt_pcf = chord_pc_factors(nxt_rec, scale)
+    prev_prepared = False
+    if prev_pitch is not None and chosen:
+        prev_rec = chosen[-1][2]
+        prev_pcf = chord_pc_factors(prev_rec, scale)
+        prev_prepared = (
+            (prev_rec.get("chordRootSd"), prev_rec.get("chordType"))
+            != (rec.get("chordRootSd"), rec.get("chordType"))
+            and prev_pcf is not None
+            and _member_factor(prev_pitch, prev_pcf) is not None)
+    opts = resolution_options(pitch, prev_pitch, pcf, nxt_pcf,
+                              rec["beatInBar"], nxt["beatInBar"],
+                              list(range(win_lo, win_hi + 1)),
+                              prev_was_prepared=prev_prepared)
+    return bool(opts), (set(opts) if opts else None)
+
+
+# ---------------------------------------------------------------------------
+# Putting the two stages together
+# ---------------------------------------------------------------------------
+DEFAULT_LOOP = [(1, 5), (5, 5), (6, 5), (4, 5)]
+# I-V-vi-IV, one chord per bar. A PLACEHOLDER so this module runs standalone,
+# NOT a claim about harmony: sampling chord loops from data/chord_prior_2020s
+# .json is harmony_gen.py's job (ROADMAP 3.3). generate() takes chord_at as a
+# parameter precisely so the two can be developed and tested apart.
+
+
+def loop_chord_at(loop=None):
+    """chord_at(bar, beat) for a one-chord-per-bar loop."""
+    loop = loop or DEFAULT_LOOP
+    return lambda bar, beat: loop[int(bar) % len(loop)]
+
+
+def generate(n_bars=8, bpm=108, seed=0, meter=(4, 4), scale="major",
+             chord_at=None, model=None, norms=None, section=True,
+             tessitura=TESSITURA_CENTRE_SEMITONES):
+    """Rhythm, then pitch. Returns (records, info)."""
+    rng = random.Random(seed)
+    model = model or load_model()
+    chord_at = chord_at or loop_chord_at()
+    rh = sample_rhythm(rng, n_bars, bpm, model, meter=meter, norms=norms,
+                       section=section)
+    beats_per_bar = meter[0]
+    cells_per_beat = GRID_CELLS_PER_BAR // beats_per_bar
+    onsets = []
+    for cell, dur_cells in zip(rh["cells"], rh["durCells"]):
+        bar, within = divmod(cell, GRID_CELLS_PER_BAR)
+        onsets.append({"bar": bar, "beatInBar": within / cells_per_beat,
+                       "durBeats": dur_cells / cells_per_beat})
+    records, diag = sample_pitches(rng, onsets, chord_at, model, scale=scale,
+                                   section=section, tessitura=tessitura)
+    return records, {"rhythm": rh, "pitch": diag,
+                     "nBars": n_bars, "bpm": bpm, "meter": list(meter),
+                     "scale": scale, "seed": seed}
+
+
+def score_melody(records, bpm, model, scale="major", section=True,
+                 tonic_midi=60):
+    """Score a generated melody with the Phase 2 search objective.
+
+    Renders to MIDI and measures with the real hitmetrics -- NOT with the
+    generator's own arithmetic. The rhythm sampler's in-band claim is only worth
+    anything if the shipped measurement agrees, and this is where that is
+    checked in anger rather than in a unit test."""
+    from hitmetrics import melody_metrics, syncopation_index
+    import search_objective
+    pm = records_to_pretty_midi(records, bpm, tonic_midi=tonic_midi, scale=scale)
+    metrics, mono = melody_metrics(pm.instruments[0])
+    metrics["syncopation_index"] = syncopation_index(pm, mono)
+    end = pm.get_end_time()
+    metrics["onset_density"] = len(mono) / end if end else 0.0
+    band = targets.SECTION_TARGETS if section else targets.TARGETS
+    out = search_objective.evaluate(metrics, records=records, model=model,
+                                    scale=scale, targets=band)
+    out["metrics"] = metrics
+    return out
+
+
+def generate_best(attempts=24, **kwargs):
+    """Generate `attempts` melodies and return the lowest-cost one.
+
+    WHAT THIS IS: whole-melody rejection sampling against the Phase 2
+    objective. Five bands are already structural (see the module docstring), but
+    four more -- pct_repeated_notes, mean_abs_interval, arch_score and
+    pct_stepwise_or_repeat -- are properties of the WHOLE line that no
+    note-by-note filter can see. At note 3 there is no way to know the finished
+    melody will span only 10 semitones.
+
+    WHAT THIS IS NOT: Phase 5. That is a beam search over phrase slots with the
+    hook locked, and it will replace the outer loop here. This is the honest
+    minimum that makes the module produce usable output today, and it reuses the
+    shipped objective rather than inventing a second score to optimise -- which
+    is the mistake that would let the two disagree.
+
+    MEASURED, AND IT MATTERS: ranking purely by objective total makes band
+    compliance WORSE. Sampled without selection, pct_stepwise_or_repeat came out
+    0.733-0.809 across 8 seeds -- 8/8 inside its (0.59, 0.87) band. Selecting the
+    lowest-cost of 24 pushed it to 0.875-0.882, i.e. OUT, on 2 of 3 seeds. The
+    cause is not a bug: the objective's mean-IC term rewards predictability, and
+    the most predictable melody the corpus model can produce is smoother than the
+    corpus average is. Minimising surprisal selects the MODE of the distribution;
+    the bands describe its SPREAD. Those are different targets and they pull
+    apart exactly here.
+
+    So bands are treated as a gate and IC as the tiebreaker, which is the same
+    shape Phase 2 already uses for constraints-vs-bands, one level down. Pass
+    prefer_in_band=False to rank on total alone and watch the effect yourself.
+    The real resolution is ROADMAP Phase 3.4: target an IC PROFILE (low mean with
+    one calibrated spike at the climax) instead of minimal IC, at which point the
+    two terms stop disagreeing.
+
+    Returns (records, info) with info['score'] and info['attempts'] filled in;
+    info['attemptCosts'] keeps every cost so a caller can see whether the search
+    is finding a needle or picking from a pile of equals.
+    """
+    prefer_in_band = kwargs.pop("prefer_in_band", True)
+    seed0 = kwargs.pop("seed", 0)
+    model = kwargs.get("model") or load_model()
+    kwargs["model"] = model
+    bpm = kwargs.get("bpm", 108)
+    section = kwargs.get("section", True)
+    scale = kwargs.get("scale", "major")
+
+    def rank(sc):
+        if not sc["feasible"]:
+            return (2, math.inf, math.inf)
+        if prefer_in_band:
+            return (0, sc["n_metrics_out_of_band"], sc["total"])
+        return (0, 0, sc["total"])
+
+    best = best_key = None
+    costs, out_counts = [], []
+    for k in range(attempts):
+        records, info = generate(seed=seed0 * 1000 + k, **kwargs)
+        sc = score_melody(records, bpm, model, scale=scale, section=section)
+        costs.append(sc["total"])
+        out_counts.append(sc["n_metrics_out_of_band"])
+        key = rank(sc)
+        if best is None or key < best_key:
+            info["score"] = sc
+            best, best_key = (records, info), key
+    best[1]["attempts"] = attempts
+    best[1]["attemptCosts"] = costs
+    best[1]["attemptOutOfBand"] = out_counts
+    best[1]["preferInBand"] = prefer_in_band
+    return best
+
+
+def to_section_records(records):
+    """The 1-based bar/beatInBar convention corpus_aligned.json uses, for
+    anything that goes through norm_model.prepare_section_records()."""
+    out = []
+    for r in records:
+        c = dict(r)
+        c["bar"] = r["bar"] + 1
+        c["beatInBar"] = r["beatInBar"] + 1
+        out.append(c)
+    return out
+
+
+def records_to_pretty_midi(records, bpm, tonic_midi=60, scale="major",
+                           velocity=92, program=80):
+    """Render to a pretty_midi object so hitmetrics can score the result.
+
+    Imported lazily: the rhythm and pitch stages must run without an audio
+    stack (they are pure arithmetic over the corpus models), and the test that
+    proves lhl_index() agrees with hitmetrics is the only thing that needs
+    pretty_midi at all."""
+    import pretty_midi
+    pm = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+    inst = pretty_midi.Instrument(program=program, name="melody")
+    spb = 60.0 / bpm
+    for r in records:
+        start = (r["bar"] * 4 + r["beatInBar"]) * spb
+        end = start + r["durBeats"] * spb
+        pitch = tonic_midi + note_pitch(r, scale)
+        inst.notes.append(pretty_midi.Note(velocity=velocity,
+                                           pitch=int(pitch),
+                                           start=start, end=end))
+    pm.instruments.append(inst)
+    return pm
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+def report(records, info, scale="major"):
+    rh, pd = info["rhythm"], info["pitch"]
+    band = targets.SECTION_TARGETS if True else targets.TARGETS
+    print(f"melody_gen: {len(records)} notes over {info['nBars']} bars "
+          f"@ {info['bpm']} BPM, seed {info['seed']}")
+    print(f"  rhythm: {rh['proposals']} in-band proposals from {rh['draws']} "
+          f"draws; selected by ioi_class loglik {rh['ioiLogLik']:.3f}")
+    for k, v in sorted(rh["metrics"].items()):
+        lo, hi = band.get(k, (None, None))
+        print(f"    {k:<22} {v:8.4f}   band [{lo}, {hi}]  "
+              f"{'ok' if lo is not None and lo <= v <= hi else 'OUT'}")
+    print(f"  pitch window [{pd['window_lo']}, {pd['window_hi']}] semitones "
+          f"from the tonic; distinct leap sizes {pd['distinctLeapSizes']}")
+    print("  filter rejections: " + ", ".join(
+        f"{k}={pd[k]}" for k in ("range", "chordtone", "gapfill", "resolution",
+                                 "leapbudget", "empty_mask_fallbacks")))
+    print(f"  committed resolutions: {pd['committed_resolutions']}")
+    cl = classify(records, meter=(4, 4), scale=scale)
+    nct = [r for r in cl if r["isChordTone"] is False]
+    from nct_classify import RESOLVED_NCT_TYPES
+    resolved = [r for r in nct if r["nctType"] in RESOLVED_NCT_TYPES]
+    print(f"  nct check: {len(nct)} non-chord tones, "
+          f"{len(resolved)} resolved "
+          f"({len(resolved) / len(nct):.1%})" if nct else
+          "  nct check: no non-chord tones")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--bars", type=int, default=8)
+    ap.add_argument("--bpm", type=float, default=108)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--scale", default="major")
+    ap.add_argument("--whole-track-bands", action="store_true",
+                    help="use TARGETS instead of SECTION_TARGETS")
+    ap.add_argument("--out-midi", help="write the melody here")
+    ap.add_argument("--out-json", help="write the aligned records here")
+    ap.add_argument("--measure-tessitura", action="store_true",
+                    help="recompute TESSITURA_CENTRE_SEMITONES from the corpus")
+    a = ap.parse_args(argv)
+
+    if a.measure_tessitura:
+        from norm_model import prepare_section_records
+        secs = load_corpus_sections()
+        ps = []
+        for sec in secs.values():
+            if not sec.get("qcPassed"):
+                continue
+            cl, sc, _ = prepare_section_records(sec)
+            ps += [note_pitch(r, sc) for r in cl if not r.get("isRest")]
+        ps.sort()
+        print(f"n={len(ps)} mean={sum(ps)/len(ps):.2f} "
+              f"median={ps[len(ps)//2]} p5={ps[len(ps)//20]} "
+              f"p95={ps[len(ps)*19//20]}")
+        print(f"module constant TESSITURA_CENTRE_SEMITONES = "
+              f"{TESSITURA_CENTRE_SEMITONES}")
+        return 0
+
+    records, info = generate(n_bars=a.bars, bpm=a.bpm, seed=a.seed,
+                             scale=a.scale, section=not a.whole_track_bands)
+    report(records, info, scale=a.scale)
+    if a.out_json:
+        with open(a.out_json, "w") as fh:
+            json.dump({"records": records, "info": info}, fh, indent=2)
+        print(f"  wrote {a.out_json}")
+    if a.out_midi:
+        records_to_pretty_midi(records, a.bpm, scale=a.scale).write(a.out_midi)
+        print(f"  wrote {a.out_midi}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

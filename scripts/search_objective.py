@@ -151,7 +151,8 @@ def ppm_mean_ic(records, model, scale="major"):
 
 
 def evaluate(metrics, records=None, model=None, scale="major",
-             hinge_scale=HINGE_SCALE):
+             hinge_scale=HINGE_SCALE, targets=None, moments=None,
+             weights=None):
     """Score one candidate. Returns a dict, not a float, deliberately: a search
     that logs only the total cannot tell "rejected for an unsingable melody"
     from "slightly high surprisal", and those need different fixes.
@@ -159,7 +160,12 @@ def evaluate(metrics, records=None, model=None, scale="major",
     `total` is a COST -- minimise it. math.inf means infeasible.
     """
     ok, violations = constraint_check(metrics)
-    hinge, hinge_detail = band_hinge(metrics)
+    # `targets` lets a caller score against SECTION_TARGETS instead of the
+    # whole-track bands -- a 4-bar phrase is not a 3-minute track, and the
+    # corpus measured the two separately. Phase 3.2's generator and Phase 5's
+    # per-phrase beam search both need the section bands.
+    hinge, hinge_detail = band_hinge(metrics, targets=targets, moments=moments,
+                                     weights=weights)
     mean_ic = None
     if records is not None and model is not None:
         mean_ic = ppm_mean_ic(records, model, scale=scale)

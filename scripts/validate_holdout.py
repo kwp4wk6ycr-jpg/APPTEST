@@ -114,6 +114,19 @@ NON_CORPUS = {
     "chorus_vs_verse_velocity_delta", "final_chorus_velocity_lift",
 }
 
+# Constraints (METRIC_ROLE == "constraint") carry a band, so they appear in
+# TARGETS and this script would otherwise compute coverage for them. They must
+# be labelled, not silently averaged in: a constraint reads 100% on all valid
+# input BY DESIGN, and 100% in a calibration table is the exact signature of the
+# free-point defect Phase 2 removed. Averaging a deliberate 100% into the
+# calibration error would inflate it and, worse, make a correctly-behaving
+# constraint look like a broken band.
+try:
+    from targets import METRIC_ROLE as _METRIC_ROLE
+except ImportError:  # a targets file that predates roles
+    _METRIC_ROLE = {}
+CONSTRAINT_METRICS = {m for m, r in _METRIC_ROLE.items() if r == "constraint"}
+
 
 def load_targets(name):
     """Load a targets_vN module's TARGETS dict by module name or file path."""
@@ -192,6 +205,7 @@ def validate(targets, persong, include_confounded=False, include_noncorpus=False
                             "offset": float("nan"), "dir": "n/a",
                             "confounded": metric in LENGTH_CONFOUNDED,
                             "non_corpus": metric in NON_CORPUS,
+                            "constraint": metric in CONSTRAINT_METRICS,
                             "median": float("nan")}
             continue
         cov = coverage(vals, band)
@@ -203,10 +217,12 @@ def validate(targets, persong, include_confounded=False, include_noncorpus=False
             "p80": float(np.percentile(vals, 80)),
             "confounded": metric in LENGTH_CONFOUNDED,
             "non_corpus": metric in NON_CORPUS,
+            "constraint": metric in CONSTRAINT_METRICS,
         }
     # calibration summary over the metrics that carry a real corpus expectation
     summ_keys = [m for m, r in rows.items()
                  if r["n"] > 0
+                 and not r["constraint"]  # never: a constraint is 100% by design
                  and (include_confounded or not r["confounded"])
                  and (include_noncorpus or not r["non_corpus"])]
     covs = np.array([rows[m]["coverage"] for m in summ_keys])
@@ -221,6 +237,8 @@ def validate(targets, persong, include_confounded=False, include_noncorpus=False
         "excluded_confounded": sorted(m for m, r in rows.items() if r["confounded"]),
         "excluded_non_corpus": sorted(m for m, r in rows.items()
                                       if r["non_corpus"] and r["n"] > 0),
+        "excluded_constraints": sorted(m for m, r in rows.items()
+                                       if r["constraint"] and r["n"] > 0),
     }
     return rows, summary
 
@@ -236,7 +254,11 @@ def print_report(rows, summary, label, holdout_label):
                   f"{'(not in holdout)':>22} {'--':>8} {'--':>8}")
             continue
         flag = ""
-        if r["confounded"]:
+        if r["constraint"]:
+            # 100% here is the correct reading, not a free point -- see
+            # CONSTRAINT_METRICS. Labelled so nobody reads the row as a band.
+            flag = "CONSTRAINT (100% by design; excluded)"
+        elif r["confounded"]:
             flag = "LENGTH-CONFOUNDED (excluded)"
         elif r["non_corpus"]:
             flag = "non-corpus (excluded)"
@@ -259,6 +281,9 @@ def print_report(rows, summary, label, holdout_label):
     if summary["excluded_non_corpus"]:
         print(f"  excluded (no corpus data):    "
               f"{', '.join(summary['excluded_non_corpus'])}")
+    if summary.get("excluded_constraints"):
+        print(f"  excluded (constraints, 100% by design): "
+              f"{', '.join(summary['excluded_constraints'])}")
 
 
 def load_holdout(args):

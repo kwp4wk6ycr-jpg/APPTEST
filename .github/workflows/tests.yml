@@ -78,6 +78,22 @@ jobs:
           git diff --exit-code -- app/hit-lab.html \
             || (echo "app/hit-lab.html is stale or hand-edited. Run: python scripts/build_app.py" && exit 1)
 
+      # The Phase 4 deliverable, run end to end so the exit-criteria block
+      # lands in the CI log in human-readable form. tests/test_compose.py
+      # already asserts all of it; this is the same belt-and-braces treatment
+      # the parity scripts get, and it is the one step whose output a human
+      # can read to see what the composer actually produced.
+      - name: Compose a song end to end (ROADMAP Phase 4 exit criteria)
+        run: |
+          python scripts/compose.py --seed 0 --attempts 4 | tee /tmp/compose.txt
+          # Match on PASS rather than on the counts: the form sampler chooses
+          # how many repeats a song has, so pinning "2/2" would couple CI to a
+          # sampling decision and fail on a legitimate template change.
+          grep -qE "literal repeats note-identical .* PASS" /tmp/compose.txt \
+            || (echo "hook identity criterion failed" && exit 1)
+          grep -qE "hook occurrences .* PASS" /tmp/compose.txt \
+            || (echo "hook occurrence criterion failed" && exit 1)
+
       - name: App scorer parity (JS engine vs hitmetrics.py)
         run: |
           python scripts/verify_app_parity.py \

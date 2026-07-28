@@ -695,3 +695,227 @@ and then the pitch-window test found it immediately. Two lessons: a filter is on
 as trustworthy as the identity between what it inspects and what gets written, and
 raising sampling entropy is a cheap way to reach code paths a low-temperature
 sampler never visits.
+
+---
+
+## 11. Phase 4 — form, motif and cadence, and four more contradictions
+
+Phase 4 is the layer PPM cannot supply: an n-gram model has no representation
+of "this chorus is the same tune as the last one". All figures **(measured)**
+on 2026-07-27.
+
+### 11.1 The corpus cannot supply section sequences, and the reason is structural
+
+ROADMAP 4.1 opens "Sample section sequences from corpus `.sections.json`
+statistics". The measurement is one line and it settles the question:
+
+| | |
+|---|---|
+| songs with a section sidecar | 30 |
+| songs in which ANY section label occurs twice | **0** |
+
+Every real pop song repeats its chorus; none of these do. **Theorytab publishes
+one tab per DISTINCT section**, so a song with three choruses contributes a
+single `Chorus` entry, and the order the sidecars list them in is a canonical
+type ordering (Intro < Verse < Pre-Chorus < Chorus < Bridge < Solo < Outro)
+imposed by the fetcher, not a playback order. The larger corpus is no help: the
+26,175-entry SheetSage release has no section-type field at all — its
+`annotations` are `num_beats`/`meters`/`keys`/`melody`/`harmony` and nothing
+else.
+
+A sequence grammar sampled from this data would emit forms whose chorus occurs
+exactly once, which **contradicts the next clause of the same ROADMAP bullet**
+("chorus hook identical every time") and makes the Phase 4 exit criterion
+unreachable by construction.
+
+The resolution is to split the grammar and label each part, the way
+`derive_targets.py` already separates its drum conventions from its measured
+melody bands:
+
+| piece | provenance |
+|---|---|
+| section length in bars, per type | corpus-measured (mode 8; Chorus median 14.5, Verse 16, Pre-Chorus 8) |
+| which optional sections a song has | corpus-measured (Bridge 14/30, Pre-Chorus 12/30, Intro 6/30) |
+| phrase-final landing degree, per type | corpus-measured (131 phrases) |
+| pickup and swing rates | corpus-measured (13.1%, 10.7%) |
+| **the order, and the repeat counts** | **convention** — `FORM_TEMPLATES` |
+
+**Lesson:** "sample it from the corpus" is a claim about the corpus, and it has
+to be checked against the corpus before it becomes an architecture. The
+inventory question ("which sections does this song have") and the sequence
+question ("in what order, how many times") look like the same question and this
+data answers only the first. `form.corpus_form_repeats()` keeps the finding
+re-runnable and will start failing if a future corpus carries playback order.
+
+### 11.2 Two thirds of the plan's transformation list is absent from the corpus
+
+ROADMAP 4.2 enumerates "diatonic transposition, inversion, retrograde-rhythm,
+augmentation/diminution, tail variation, sequence". That is a textbook list, so
+it was measured before it was implemented, over all 1,255 two-bar window pairs
+in the 84 QC sections:
+
+| relation | pairs | sections having it |
+|---|---|---|
+| literal repeat | 5.5% | 41.7% |
+| **same rhythm, new pitches** | 4.3% | 33.3% |
+| tail variation | 2.8% | 20.2% |
+| diatonic transposition | 0.3% | 1.2% |
+| sequence | 0.2% | 1.2% |
+| inversion | **0.0%** | 0.0% |
+| retrograde | **0.0%** | 0.0% |
+| augmentation / diminution | **0.0%** | 0.0% |
+
+Exact-match tests can manufacture a zero, so each was re-tested *graded* (LCS
+similarity under the transformation) against a null of pairs drawn from
+different songs. Inversion, retrograde and retrograde-inversion all land at the
+same +0.04 median lift — the signature of a generic "these two windows share
+note material" effect rather than a transformational relation — and their exact
+rate equals the cross-song null.
+
+So the module implements four devices and **deliberately omits four**.
+Implementing a transformation the corpus never uses and then never selecting it
+reads as capability and measures as nothing.
+
+The omission the plan's list makes is as interesting as the ones it includes:
+**"same rhythm, new pitches" is the corpus's second most common device and is
+not on the list at all.**
+
+### 11.3 The transform weights were the right numbers for the wrong reason
+
+Three different statistics are available and only one answers the question a
+per-cell sampler asks:
+
+| statistic | literal | what it answers |
+|---|---|---|
+| pair rate | 5.5% | how repetitive is a section (dominated by the 88.7% unrelated pairs) |
+| section presence | 41.7% | a per-SECTION question |
+| **P(relation \| related)** | **42.6%** | **which device is this repeat** |
+
+The shipped table held section-presence rates and its comment described them as
+pair rates — two wrong labels. The correct conditional lands within 0.015 of
+them (0.426/0.333/0.216/0.025 against 0.432/0.346/0.210/0.012), so the values
+barely moved.
+
+**Lesson:** a justification that is wrong while the numbers are right is not
+harmless. It is harmless *now*; it stops being harmless the moment the corpus
+changes, and by then nobody remembers the derivation was never checked. A test
+now recomputes the conditional rather than pinning the literals.
+
+### 11.4 Turning up the cadence knob improved its own metric and degraded the objective
+
+ROADMAP 4.3 says "phrase endings land on 1/3/5 by cadence type; half-cadences
+on 2/7". Measured over 131 major-key phrases:
+
+| landing degree | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| all phrases | 29.8% | 9.9% | 26.0% | 3.1% | 11.5% | **13.7%** | 6.1% |
+| section-final | 40.0% | 13.3% | 15.6% | 4.4% | 11.1% | 8.9% | 6.7% |
+
+The tonic triad takes 67.2%, so the rule's direction is right and its certainty
+is not. **Degree 6 — the deceptive landing — takes more than degree 5 and
+appears in neither of the plan's two lists**, reaching 22.0% in verses.
+
+Section type conditions the result more strongly than cadence type does:
+Chorus 45.7% on 1 and 0.0% on 7; **Pre-Chorus 6.7% on 1 but 40.0% on 5**. The
+last is the pre-chorus's textbook function — withhold resolution so the chorus
+supplies it — falling out of a measurement that was not looking for it.
+
+Targeting these distributions moves generated landings from a total-variation
+distance of 0.251 to **0.147**. Then the obvious next step failed:
+
+| strength | TVD from corpus | degree 1 | degree 3 (target 26.0%) |
+|---|---|---|---|
+| **1.0** | **0.178** | 14.4% | 27.7% |
+| 2.0 | 0.221 | 20.2% | 44.1% |
+| 3.0 | 0.226 | 23.7% | 45.7% |
+
+Sharpening pulls the tonic up toward its 29.8% target — the number the knob is
+aimed at — and makes the distribution as a whole **worse**, because degree 3
+runs away to 45%.
+
+The cause is a narrower version of §10.5. The cadence factor's *information* is
+new: no viewpoint in the PPM knows a phrase is ending, so a product of experts
+is the right combiner. But its *support* is not new — its three heaviest
+degrees (1, 3, 5) are the tonic triad, which is exactly what the strong-beat
+chord-tone rule already pushes toward. Compounding returns one level down.
+
+**Lesson:** "does this expert add information the others lack" is the wrong
+question on its own. The right pair of questions is that one *and* "does it
+concentrate its mass where another constraint already concentrates". A factor
+can pass the first and still compound on the second.
+
+### 11.5 Two bugs that only running the composer could find
+
+Both were invisible to unit tests and to reading the code.
+
+**`relation()` reported every tail variation as `rhythm_kept`.** Every
+transformation in the algebra preserves the onsets — deliberately, because that
+is what lets a developed section inherit its parent's in-band rhythm and keeps
+Phase 3.2's five structural metrics true after development. The consequence is
+that a generated tail variation satisfies "same rhythm" as well, and
+`relation()` tested the coarser relation first. The transformation had been
+applied correctly; only the re-derivation was wrong, so the measurement agreed
+with a bug. Found by a composer run logging `tail_varied x3` and reporting
+`rhythm_kept x5`.
+
+**`develop_section()` inherited `windows()`'s `min_notes=3`.** That default is
+correct for measuring — a two-note cell's similarity to anything is 0, 0.5 or 1
+and carries no information — and silently destructive for generating, because
+anything the loop does not iterate over never reaches the output. The current
+dense generated rhythms have no cell that sparse, so nothing was being lost and
+nothing would have been until a ballad-density section arrived and quietly lost
+notes. A note-count check now makes it loud.
+
+**Lesson:** a helper's correct default is a function of the caller's job. Both
+of these were a measurement-oriented default reused in a generation path, which
+is the same shape as the `hitmetrics.get_end_time()` denominator gap in §10.1.
+
+### 11.6 A mutation that should have failed did not, because 82% is not 100%
+
+The pickup implementation forces a note on the bar-1 downbeat, because an
+upbeat that leads nowhere is not an upbeat. Deleting that forcing left the
+whole suite green.
+
+The rhythm sampler lands a note there **82% of the time anyway**, and the
+test's four seeds were all in the 82%. Only measuring the rate exposed it. The
+test now pins five seeds that produce no natural arrival (5, 8, 18, 24, 25), so
+it can only pass if the code puts one there — re-verified against the same
+mutation.
+
+**Lesson:** mutation testing is only as good as the discriminating power of the
+inputs. A test over "the first few seeds" of a stochastic generator samples the
+common case by construction, which is exactly the case where the guard is
+redundant. Find the inputs where the behaviour differs and pin those.
+
+### 11.7 A pickup is not a late entry, and conflating them inflates the rate 4x
+
+Melody entry across the 84 QC sections:
+
+| | | |
+|---|---|---|
+| on the bar-0 downbeat | 37/84 | 44.0% |
+| **pickup** (late in bar 0 → a bar-1 downbeat arrival) | 11/84 | **13.1%** |
+| late entry over a sounding downbeat | 36/84 | 42.9% |
+
+The obvious test — "the first note is not on beat 1" — merges the last two and
+gives 56%, making anacruses more than four times as common as they are. The
+distinguishing half is the arrival, and it is also what the generator has to
+force.
+
+Swing is similarly a minority: 9 of 84 QC sections (10.7%, ratios 0.51–0.66),
+and 2.4% of the 26,175-entry Hooktheory release. Neither is a default.
+
+Swing is applied as a **render-time warp** rather than baked into the records,
+because every analysis module in the project reads `bar`/`beatInBar`: a swung
+record would hand `nct_classify` a metrical position its accent table has no
+name for and make `motif.cell_features`' onset quantisation lossy. The warp is
+piecewise linear per beat, continuous and monotonic, so it cannot reorder
+onsets or invert a note, and beat boundaries are fixed points — which is what
+keeps chords under the melody they were written against.
+
+Its cost was measured rather than assumed, because `hitmetrics` scores the
+rendered MIDI and therefore does see swing. Over 10 generated sections,
+`syncopation_index`, `onset_density`, `mean_legato_ratio` and `pct_staccato`
+stay 10/10 in band at every ratio; **`dur_cv` drops to 9/10 at ratio 0.66**,
+because compressing the first half of each beat and expanding the second turns
+uniform durations bimodal.

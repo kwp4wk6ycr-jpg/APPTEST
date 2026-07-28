@@ -650,6 +650,103 @@ hardcoded note tables; PPM out-of-sample IC improved; NCT constraint active.
 
 Size: M — **this is what n-gram models cannot do, and where musical quality comes from**
 
+> **EXECUTED 2026-07-27.** `scripts/form.py`, `scripts/motif.py`,
+> `scripts/compose.py`; swing and pickup bars in `melody_gen.py`. Suite
+> **532 → 634 passed, 2 skipped**. Both exit criteria are met on 12/12 seeds
+> and are re-derived from the OUTPUT, never from the code path taken:
+>
+> | Criterion | Result |
+> |---|---|
+> | identical hooks across choruses | every literal-repeat slot note-identical to its statement; `hitmetrics.hook_metrics()` — which knows nothing about slots — finds ≥1 occurrence per literal-repeat slot |
+> | measurable motivic relation between sections | verse A′ contour similarity 0.59–0.95 across seeds, 0 of 12 identical, >½ of cells carrying a `motif.relation()`-named transformation |
+> | without hand-authoring | AST guard: no literal pitch/section table in `compose.py`, and no section label named outside `form.py` (one exception, `Bridge`, for the surprise-chord choice) |
+>
+> Reproduce: `python scripts/compose.py --seed 0`,
+> `python scripts/form.py --measure`, `python scripts/motif.py --measure`.
+>
+> **Measurement contradicted the plan four more times; see DECISIONS.md §11.**
+> The largest is 4.1's opening instruction, which cannot be carried out at
+> all — details below, then the original plan unedited.
+>
+> ### ⚠️ 4.1 — the corpus cannot supply section sequences
+>
+> "Sample section sequences from corpus `.sections.json` statistics" assumes
+> the sidecars record a form. They do not: **0 of 30 songs repeats any section
+> label**, because Theorytab publishes one tab per *distinct* section, so a
+> song with three choruses contributes one `Chorus` entry. The order is a
+> canonical type ordering from the fetcher, not a playback order. The
+> 26,175-entry SheetSage release has no section field at all.
+>
+> A grammar sampled from this data would emit forms whose chorus occurs once —
+> contradicting the next clause of the same bullet and making the exit
+> criterion unreachable by construction. So the pieces are separated and each
+> is labelled, following `derive_targets.py`'s `LITERATURE_BANDS` pattern:
+> **order and repeat counts are convention** (`FORM_TEMPLATES`); **section
+> lengths, inventory rates, cadence landings, pickup and swing rates are
+> corpus-measured**. `form.corpus_form_repeats()` keeps the claim re-runnable
+> and starts failing if a future corpus carries real playback order.
+>
+> ### ✅ 4.2 — the algebra, and the two devices the plan's list omitted
+>
+> The plan's six transformations were measured before being implemented, over
+> all 1,255 two-bar window pairs in the 84 QC sections. **Inversion,
+> augmentation and diminution are 0.0%; retrograde is 0.0%.** What the corpus
+> actually uses is literal repetition (42.6% of related pairs), *same rhythm
+> with new pitches* (33.3% — **not in the plan's list**) and tail variation
+> (21.6%). Diatonic transposition is 2.5%, and is kept because it is the one
+> classical device with a non-zero section count. The absent four are absent
+> **by measurement**: implementing one and never selecting it reads as
+> capability and measures as nothing.
+>
+> Every implemented transformation **preserves the onsets**, so a developed
+> section inherits its parent's in-band rhythm by construction and Phase 3.2's
+> five structural metrics survive development. The cost is stated: 43% of the
+> corpus's own tail variations *do* change the rhythm, so this implements the
+> 57% case, and A/A′ similarity has a floor of 0.5 that `compose.py` reports
+> around by surfacing the contour term separately.
+>
+> ### ✅ 4.3 — the cadence rule is a tendency, and its taxonomy is incomplete
+>
+> "Endings land on 1/3/5; half-cadences on 2/7" — measured over 131 major-key
+> phrases, the tonic triad takes **67.2%**, so the direction is right and the
+> certainty is not. The specific gap: **degree 6 takes 13.7%, more than degree
+> 5's 11.5%, and appears in neither list.** That is the deceptive landing, and
+> in verses it reaches 22.0%.
+>
+> Section type matters more than cadence type — Chorus 45.7% on 1 and 0.0% on
+> 7; **Pre-Chorus 6.7% on 1 but 40.0% on 5**, the pre-chorus's textbook job
+> falling out of a measurement not looking for it. Targeting is therefore
+> conditioned on section type and taken from the corpus distribution. It moves
+> generated landings from TVD 0.251 to **0.147** against the corpus.
+>
+> ### ✅ swing and pickup bars
+>
+> Both minority phenomena, both measured before being exposed. Swing: 10.7% of
+> QC sections (2.4% of the Hooktheory release), so it is an option and not a
+> default; implemented as a render-time warp because the symbolic layer must
+> stay straight for `nct_classify` and `motif` to read it. Pickup: **13.1%** —
+> *not* the 56% a naive "first note is not on beat 1" test gives, because 42.9%
+> of sections merely enter late over a downbeat already sounding.
+>
+> ### ⏳ Still open in Phase 4
+>
+> * **Meter beyond 4/4 is still unimplemented**, and the plan's own reason
+>   stands: `hitmetrics._LHL_W16` is a 4/4-only template, so a non-4/4 rhythm
+>   cannot be generated to its band honestly. `sample_rhythm()` raises rather
+>   than pretending. Scope check: 4/4 is **92.3%** of the 26,175-entry release,
+>   3/4 is 4.7% and all compound meters together are 0.4% — so this buys less
+>   than the plan implies, and 3/4 rather than 6/8 is the first meter worth
+>   adding.
+> * **No modulation and single-tonic** — untouched, as planned.
+> * **A/A′ variation distance has no corpus target.** The corpus never stores
+>   two statements of the same section, so "how different should A′ be" is
+>   unmeasurable from this data — the same root cause as the form-sequence
+>   problem. The generator's 0.59–0.95 contour similarity is reported, not
+>   scored against a band, because inventing one would be fabricating the
+>   statistic the corpus is missing.
+>
+> The original plan follows, unedited.
+
 PPM produces locally-plausible, globally-aimless melodies. That failure mode is well
 known and it is exactly what separates "generated" from "composed". An explicit
 symbolic layer above the sampler is required:

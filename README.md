@@ -18,7 +18,9 @@ every number below.
 
 ## Current state — read this before trusting anything else
 
-Two frameworks work. Nothing composes yet.
+Measurement, analysis and generation all work. The composer writes whole songs
+from corpus models; what it does not yet have is a search over them, or any
+evidence that the results are good rather than merely legal.
 
 - **Measurement works.** [`scripts/hitmetrics.py`](scripts/hitmetrics.py)
   computes 34 metrics (melody/rhythm/harmony/structure/drums/dynamics) on any
@@ -46,16 +48,45 @@ Two frameworks work. Nothing composes yet.
   gives a ranked, evidence-scored profile of how a MIDI riff deviates from
   corpus norms (melody-over-harmony, non-chord-tone treatment, rhythm,
   scale-degree schemas, PPM surprisal).
-- **There is no composer.** [`scripts/compose_v9.py`](scripts/compose_v9.py)
-  is six hardcoded `(pitch, beat)` note tables and a fixed 12-entry section
-  list — hand-authored, not generated. `VERSE_B` is a hand-written second
-  melody, not a transformation of `VERSE_A`. The only stochastic element in
-  the file is a seeded RNG for ±ms humanization jitter. **No composer script
-  imports the theory stack** (`nct_classify.py`, `schema_mine.py`,
-  `ppm_surprisal.py`, `reduction.py`, `rhythm_analysis.py`,
-  `quirk_profile.py` — verified by grepping the real import graph). The
-  measurement engine and the analysis engine are both real; the thing meant
-  to use them to generate music does not exist yet.
+- **There is a composer.** [`scripts/compose.py`](scripts/compose.py) writes a
+  whole song — form, harmony, melody, development — with no hand-authored note
+  or section tables, asserted by an AST guard rather than by claim. A repeat is
+  not a regeneration: the chorus is generated once and retimed, so it is
+  identical by construction, and the verse is developed cell by cell through
+  the four transformations [`motif.py`](scripts/motif.py) measured this corpus
+  to actually use. Both Phase 4 exit criteria are re-derived from the *output*
+  — `hitmetrics`' own hook detector, which knows nothing about the form plan,
+  finds the hook once per chorus.
+
+  The section *sequence* is convention, not corpus-derived, and the reason is
+  measured: **0 of 30 corpus songs repeats any section label**, because
+  Theorytab publishes one tab per distinct section. Lengths, cadence landings,
+  pickup and swing rates *are* corpus-derived. `python scripts/form.py
+  --measure` prints the split.
+- **What is still missing is search and evidence.** Sections are chosen by
+  rejection sampling against the band gate, not by the beam search Phase 5
+  specifies, and no human has listened to the output. Expect the first
+  candidates to be plausible and boring — that is the documented failure mode
+  of corpus-statistical generation, and no amount of metric satisfaction
+  fixes it.
+
+  A generated song scores **composite 0.989 with both constraints passing**,
+  and that number is worth exactly what this repo has always said such numbers
+  are worth. Read it with three caveats: it covers **66% of the suite's
+  weight**, because the 12 drum and dynamics metrics are structurally absent
+  from a melody-and-chords pipeline (correctly omitted since Phase 0.1, as
+  they are for every corpus song); five of the metrics it does cover are in
+  band *by construction* rather than by search; and the remainder were
+  rejection-sampled against the same bands being reported. It says **legal**,
+  not good. The one metric off band is `pct_repeated_notes` at 0.151 against
+  (0.19, 0.47) — the generator repeats notes less than the corpus does.
+  Composite 1.000 was called a circular artifact in
+  [`DECISIONS.md`](DECISIONS.md) §4 and 0.989 earns no more trust.
+- **The legacy composer is still there and is still hand-authored.**
+  [`scripts/compose_v9.py`](scripts/compose_v9.py) is six hardcoded
+  `(pitch, beat)` tables and a fixed 12-entry section list; it remains the
+  only thing that writes drums, bass and a full arrangement, which is why it
+  has not been deleted.
 
 ## Quickstart
 
@@ -89,7 +120,21 @@ python scripts/ic_profile.py --measure
 python scripts/harmony_gen.py --bars 4
 # -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
 
-# Regenerate the composition (hand-authored, not generated — see above)
+# Compose a WHOLE SONG: form, harmony, melody, development.
+python scripts/compose.py --seed 0 --out /tmp/song.mid
+# -> EXIT CRITERIA
+# ->   literal repeats note-identical   2/2   PASS
+# ->   hook occurrences (shipped scorer) 3  vs 3 literal-repeat slots   PASS
+# ->   Verse variant 1: similarity 0.896 (contour 0.793)  cells: rhythm_keptx3 ...
+# Both criteria are re-derived from the notes, not from the code path taken.
+
+# What can and cannot be sampled from this corpus, and the cadence landings
+python scripts/form.py --measure
+
+# Which motif transformations does the corpus actually use? (four of eight)
+python scripts/motif.py --measure
+
+# Regenerate the legacy arrangement (hand-authored, not generated — see above)
 python scripts/compose_v9.py data/track_v9.mid
 
 # Regenerate targets.py from data/validated_midis/ (the only way targets.py
@@ -134,6 +179,9 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `melody_gen.py` | **The generator.** Rhythm first (five metrics in band by construction), then pitch from the PPM's scale-degree viewpoints behind hard filters. No hand-authored note tables — a test asserts it. |
 | `ic_profile.py` | **The deviation engine.** Measures the corpus's own per-phrase information-content shape and scores a candidate against it. Constrains *where* surprise lives, not how much. |
 | `harmony_gen.py` | Samples a chord loop: proposes from the QC corpus's observed loops, selects with the Chordonomicon bigram prior, realises through the `voice_leading` DP. |
+| `compose.py` | **The composer.** Whole songs: form → harmony → melody → development. A repeat is a function of its statement, not a second draw. Reports both Phase 4 exit criteria, re-derived from the output. |
+| `form.py` | The song plan: section sequence (convention — the corpus has no playback order, and says so), lengths, and per-section-type cadence targets (corpus-measured). |
+| `motif.py` | The transformation algebra, weighted by what the corpus does. Four devices implemented; inversion, retrograde and augmentation/diminution omitted **by measurement** — all 0.0%. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |
 | `rhythm_analysis.py` | Typed rhythm battery: metrical histograms, LHL/WNBD syncopation, grouping templates, swing. Supports 6/8, 12/8, compound meters — more than the generator does. |
 | `schema_mine.py` | Mines recurring scale-degree/chord/metrical-position frames (Gjerdingen-style) from the corpus. |
@@ -195,6 +243,12 @@ Further limits, plain:
   (no dynamics/velocity port) and renormalizes over what it actually scores.
 
 ## What's next
+
+Phases 0–4 are executed. **Phase 5 is search**: beam search over phrase slots
+with the hook locked, emitting a candidate family rather than one winner, with
+held-out-metric instrumentation from day one so overfitting is visible
+immediately. **Phase 6 is the ear check**, which has never happened and which
+every automated gate in this repo is explicitly not a substitute for.
 
 [`ROADMAP.md`](ROADMAP.md) has the phased plan (fitness-function fixes →
 package layout → a real generative core → form/motif → search →

@@ -206,6 +206,20 @@ RHYTHM_MAX_DRAWS = 4000
 # Hard cap on rejection draws before giving up. Reaching it is reported, never
 # silently worked around: an unreachable band is information about the bands.
 
+CADENCE_FLOOR = 0.02
+# Added to every degree's corpus landing share before the cadence weight is
+# applied, so a degree the corpus never lands on in a small sample stays
+# possible. At the measured shares (max 0.457) this floor is 4% of the largest
+# weight -- enough to keep a zero reachable, small enough not to flatten the
+# distribution it is protecting.
+
+CADENCE_STRENGTH = 1.0
+# Exponent on the cadence weight; 1.0 is a plain product of experts. MEASURED as
+# the argmin of total-variation distance from the corpus landing distribution --
+# 2.0 and 3.0 are both worse, for the reason set out at the application site in
+# sample_pitches(). `compose.py --measure-cadence 16` reproduces the on/off
+# comparison (TVD 0.251 -> 0.147).
+
 PHRASE_BARS_DEFAULT = 4
 # 4-bar phrases. The corpus's own median phrase is 12-16 notes, and at the
 # measured onset density that is roughly 4 bars. The full form grammar (2/4-bar
@@ -578,6 +592,19 @@ def _outcome_semitones(outcome, scale):
     return _degree_semitones(degree - 1, scale) + infl, degree, infl
 
 
+def _outcome_of(rec):
+    """The 21-cell outcome label for an existing record -- the inverse of
+    _outcome_semitones()'s parse, used to seed contexts from a fixed prefix.
+
+    Round-trips by construction: _outcome_semitones(_outcome_of(r)) returns
+    r's own (degree, inflection), which is asserted in the tests because a
+    prefix encoded differently from the way it is decoded would feed the PPM a
+    context the model never saw and fail silently as a mild loss of accuracy.
+    """
+    infl = rec.get("inflection") or 0
+    return ("#" * infl if infl > 0 else "b" * (-infl)) + str(rec["sd"])
+
+
 def _conditioned_sd_dist(vp_model, context, tag=None):
     """P(sd | context [, known tag]) over the 21 outcomes, normalised.
 
@@ -658,10 +685,22 @@ def _chord_record(chord, bar, beat, dur, sd, infl, octave):
 
 def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
                    tessitura=TESSITURA_CENTRE_SEMITONES,
-                   temperature=SAMPLING_TEMPERATURE):
+                   temperature=SAMPLING_TEMPERATURE, cadence=None, prefix=None):
     """Choose a pitch for every onset. `onsets` is a list of
     {'bar', 'beatInBar', 'durBeats'}; `chord_at(bar, beat)` returns
     (chordRootSd, chordType).
+
+    `cadence` is an optional {'weights': {degree: share}, 'strength': float}
+    from form.cadence_targets(), applied at phrase-final onsets only. None
+    disables it entirely and the sampler behaves exactly as it did before
+    ROADMAP 4.3 -- the default, so every existing caller is unaffected.
+
+    `prefix` is an optional list of records already fixed immediately before
+    `onsets` -- motif.develop()'s tail variation, where the head of a cell is
+    held and only the tail is resampled. The prefix seeds the PPM contexts, the
+    previous pitch, the running range and the leap budget, so the resampled tail
+    continues the line rather than restarting mid-cell. Prefix records are NOT
+    returned; the caller already holds them.
 
     Returns (records, diagnostics).  diagnostics records how often each hard
     filter was the thing that removed a candidate -- a filter that never fires
@@ -682,7 +721,7 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
     leap_sizes = set()
     diag = {"range": 0, "chordtone": 0, "gapfill": 0, "resolution": 0,
             "leapbudget": 0, "empty_mask_fallbacks": 0, "notes": 0,
-            "committed_resolutions": 0}
+            "committed_resolutions": 0, "cadence_onsets": 0}
     # When a strong-beat dissonance is written, the generator COMMITS to
     # resolving it: the next onset's candidates are masked to the pitches that
     # actually give it its named figure. Checking only that a resolution EXISTS
@@ -699,6 +738,28 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
     # NEXT phrase produced exactly one 'unresolved' strong-beat note before this
     # was added -- the analyser does not look across the gap, and neither should
     # the promise.
+    # Seed from the held head of a tail variation, if there is one. Everything
+    # the sampler carries forward note-to-note is rebuilt here rather than being
+    # left empty: contexts, previous pitch, the running range and the leap
+    # budget. Leaving any of them empty would let the resampled tail violate a
+    # constraint the head had already spent -- e.g. re-use a fourth distinct leap
+    # size when the budget allows three.
+    n_prefix = 0
+    for pr in (prefix or []):
+        outcome = _outcome_of(pr)
+        pitch = note_pitch(pr, scale)
+        tag = pr.get("intervalAboveChordRoot")
+        tag = "nochord" if tag is None else int(tag)
+        prev = chosen[-1][0] if chosen else None
+        ctx["sd"].append(outcome)
+        ctx["sd_x_chordfn"].append(f"{outcome}|{tag}")
+        ctx["sd_x_metric"].append(f"{outcome}|{accent_name(pr['beatInBar'])}")
+        ctx["interval"].append(START_SYMBOL if prev is None else str(pitch - prev))
+        if prev is not None and abs(pitch - prev) >= LEAP_MIN_SEMITONES:
+            leap_sizes.add(abs(pitch - prev))
+        chosen.append((pitch, outcome, pr))
+        n_prefix += 1
+
     ends_phrase = []
     for i, on in enumerate(onsets):
         if i + 1 >= len(onsets):
@@ -718,7 +779,15 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
         # deliberately keep running across phrase boundaries -- that is how the
         # model was trained.
         nxt = None if ends_phrase[i] else onsets[i + 1]
-        phrase_prev = None if (i == 0 or ends_phrase[i - 1]) else prev_pitch
+        # At i == 0 there IS a previous note in the phrase when a prefix was
+        # supplied -- the held head of a tail variation is in the same phrase as
+        # the tail being resampled. Treating it as phrase-initial would exempt
+        # the first resampled note from the NCT preparation rules the head just
+        # created an obligation under.
+        if i == 0:
+            phrase_prev = chosen[-1][0] if n_prefix else None
+        else:
+            phrase_prev = None if ends_phrase[i - 1] else prev_pitch
 
         # All three sd-linked viewpoints become distributions over the SAME 21
         # outcomes, then combine_sd_distributions() fuses them by entropy.
@@ -798,6 +867,57 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
                 w = r[0] * (r[1] / zi if zi > 0 else 1.0 / len(rows))
                 scored.append((w, r[2], r[3], r[4], r[5], r[6]))
 
+        # Cadence targeting (ROADMAP 4.3): at a phrase-final onset, re-weight
+        # the degrees toward what the corpus lands sections of this type on.
+        # form.cadence_targets() supplies the weights.
+        #
+        # Applied HERE -- after the per-outcome register normalisation, before
+        # temperature -- so it re-weights which DEGREE is sung and not which
+        # octave, and so the calibrated temperature then shapes one combined
+        # distribution rather than leaving an untempered factor on top of a
+        # tempered one.
+        #
+        # DECISIONS 10.5 warns that multiplying an extra expert onto the fused
+        # PPM distribution made melodies measurably too smooth, because the
+        # three sd viewpoints all mildly preferred stepwise motion and a fourth
+        # vote compounded a preference three models already held. This factor
+        # carries information none of them has -- no viewpoint in the model
+        # knows a phrase is ending (DECISIONS 10.3 names the absent
+        # phrase-boundary viewpoint as a known confound) -- so a product of
+        # experts is the right combiner HERE.
+        #
+        # But only at unit strength, and that turned out to be a measurement
+        # rather than a matter of taste. The information is new; the SUPPORT is
+        # not. A cadence weight is a distribution over degrees, and its three
+        # heaviest degrees (1, 3, 5) are the tonic triad -- exactly what the
+        # strong-beat chord-tone rule is already pushing toward. So 10.5's
+        # compounding does apply, just one level down. Sweeping the exponent
+        # over 10 songs, against the corpus landing distribution:
+        #
+        #   strength   TVD from corpus   degree 1     degree 3
+        #     1.0          0.178           14.4%       27.7%   (target 26.0%)
+        #     2.0          0.221           20.2%       44.1%
+        #     3.0          0.226           23.7%       45.7%
+        #
+        # Sharpening does pull the tonic up toward its 29.8% target, and it
+        # still makes the distribution as a whole WORSE, because degree 3 -- a
+        # chord tone with a high corpus weight -- runs away to 45%. Turning up
+        # a knob improved the number it was aimed at and degraded the objective
+        # it was aimed at on behalf of. 1.0 is the measured argmin.
+        #
+        # CADENCE_FLOOR keeps every degree reachable. Chorus phrases land on
+        # degree 4 exactly 0% of the time in a 35-phrase sample; without a floor
+        # that measured zero would become a hard prohibition, converting a
+        # tendency into a constraint on the strength of one small sample. This
+        # is a target, not a filter.
+        if cadence is not None and ends_phrase[i] and scored:
+            w = cadence.get("weights") or {}
+            strength = cadence.get("strength", CADENCE_STRENGTH)
+            scored = [(wt * ((w.get(r[2]["sd"], 0.0) + CADENCE_FLOOR)
+                             ** strength),) + tuple(r)
+                      for wt, *r in scored]
+            diag["cadence_onsets"] += 1
+
         if not scored:
             # Every candidate masked out. Rather than invent a note outside the
             # constraints, fall back to chord tones only for this onset and
@@ -848,7 +968,8 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
 
     diag["distinctLeapSizes"] = sorted(leap_sizes)
     diag["window_lo"], diag["window_hi"] = win_lo, win_hi
-    return [r for _, _, r in chosen], diag
+    diag["nPrefix"] = n_prefix
+    return [r for _, _, r in chosen[n_prefix:]], diag
 
 
 def _admissible_on_beat(pitch, prev_pitch, rec, chord_at, nxt, chosen,
@@ -905,11 +1026,27 @@ def loop_chord_at(loop=None):
 def generate(n_bars=8, bpm=108, seed=0, meter=(4, 4), scale="major",
              chord_at=None, model=None, norms=None, section=True,
              tessitura=TESSITURA_CENTRE_SEMITONES, phrase_bars=None,
-             temperature=SAMPLING_TEMPERATURE):
-    """Rhythm, then pitch. Returns (records, info)."""
+             temperature=SAMPLING_TEMPERATURE, cadence=None, onsets=None):
+    """Rhythm, then pitch. Returns (records, info).
+
+    `onsets` overrides the rhythm stage with a fixed onset list -- the seam
+    motif.py's `rhythm_kept` transformation needs, where a cell's rhythm is
+    reused and only its pitches are resampled. When it is supplied the rhythm
+    sampler does not run at all, so info['rhythm'] is None and the caller owns
+    the in-band-by-construction guarantee that sample_rhythm would otherwise
+    provide.
+    """
     rng = random.Random(seed)
     model = model or load_model()
     chord_at = chord_at or loop_chord_at()
+    if onsets is not None:
+        records, diag = sample_pitches(rng, onsets, chord_at, model, scale=scale,
+                                       section=section, tessitura=tessitura,
+                                       temperature=temperature, cadence=cadence)
+        return records, {"rhythm": None, "pitch": diag, "nBars": n_bars,
+                         "bpm": bpm, "meter": list(meter), "scale": scale,
+                         "seed": seed, "temperature": temperature,
+                         "onsetsSupplied": True}
     rh = sample_rhythm(rng, n_bars, bpm, model, meter=meter, norms=norms,
                        section=section,
                        phrase_bars=phrase_bars or PHRASE_BARS_DEFAULT)
@@ -922,7 +1059,7 @@ def generate(n_bars=8, bpm=108, seed=0, meter=(4, 4), scale="major",
                        "durBeats": dur_cells / cells_per_beat})
     records, diag = sample_pitches(rng, onsets, chord_at, model, scale=scale,
                                    section=section, tessitura=tessitura,
-                                   temperature=temperature)
+                                   temperature=temperature, cadence=cadence)
     return records, {"rhythm": rh, "pitch": diag,
                      "nBars": n_bars, "bpm": bpm, "meter": list(meter),
                      "scale": scale, "seed": seed,

@@ -382,3 +382,168 @@ def test_report_states_both_criteria(song):
     assert "EXIT CRITERIA" in text
     assert "literal repeats note-identical" in text
     assert "hook occurrences" in text
+
+
+# ---------------------------------------------------------------------------
+# 7. Swing and pickup bars (the ROADMAP 4 "minimum")
+# ---------------------------------------------------------------------------
+def test_swing_warp_is_identity_when_straight():
+    for t in (0.0, 0.25, 0.5, 1.75, 7.5):
+        assert melody_gen.swing_warp(t, None) == t
+        assert melody_gen.swing_warp(t, melody_gen.SWING_STRAIGHT) == t
+
+
+def test_swing_warp_leaves_beat_boundaries_alone():
+    """Chords sit on bar and beat boundaries, so the warp must not move them
+    -- otherwise the melody and the harmony under it drift apart."""
+    for b in range(8):
+        assert melody_gen.swing_warp(float(b), 0.66) == pytest.approx(float(b))
+
+
+def test_swing_warp_delays_the_offbeat_eighth():
+    assert melody_gen.swing_warp(0.5, 0.66) == pytest.approx(0.66)
+    assert melody_gen.swing_warp(2.5, 0.66) == pytest.approx(2.66)
+
+
+def test_swing_warp_is_monotonic():
+    """Continuity and monotonicity are what make it safe to warp a note's
+    start and end independently: no reordering, and no negative durations."""
+    prev = -1.0
+    t = 0.0
+    while t <= 4.0:
+        got = melody_gen.swing_warp(t, 0.66)
+        assert got > prev, t
+        prev = got
+        t += 1.0 / 32
+
+
+def test_swing_never_inverts_a_note():
+    model = melody_gen.load_model()
+    records, _info = melody_gen.generate(n_bars=4, seed=3, model=model)
+    pm = melody_gen.records_to_pretty_midi(records, 108, swing=0.66)
+    for n in pm.instruments[0].notes:
+        assert n.end > n.start
+
+
+def test_swing_ratio_is_validated():
+    with pytest.raises(ValueError, match="share of the beat"):
+        compose._resolve_swing(random.Random(0), 0.4)
+    with pytest.raises(ValueError, match="share of the beat"):
+        compose._resolve_swing(random.Random(0), 1.5)
+
+
+def test_swing_corpus_mode_stays_a_minority():
+    """10.7% of QC sections swing. Sampling at that rate must not quietly
+    become the default feel."""
+    got = [compose._resolve_swing(random.Random(s), "corpus") for s in range(60)]
+    swung = [g for g in got if g]
+    assert 0 < len(swung) < 30, f"{len(swung)}/60 swung"
+    for ratio in swung:
+        assert melody_gen.SWING_STRAIGHT < ratio < 1.0
+
+
+def test_swing_is_a_render_property_not_a_record_edit():
+    """The symbolic layer stays straight: every analysis module reads
+    bar/beatInBar, and a swung record would hand nct_classify a metrical
+    position its accent table has no name for."""
+    straight, _i = compose.compose(seed=4, attempts=1, swing=None)
+    swung, info = compose.compose(seed=4, attempts=1, swing=0.66)
+    assert info["swing"] == 0.66
+    key = lambda rs: [(r["bar"], r["beatInBar"], r["sd"]) for r in rs]
+    assert key(straight) == key(swung)
+    a = compose.render(straight, {**info, "swing": None})
+    b = compose.render(swung, info)
+    assert ([n.start for n in a.instruments[0].notes]
+            != [n.start for n in b.instruments[0].notes])
+
+
+@pytest.mark.parametrize("seed", [5, 8, 18, 24, 25])
+def test_pickup_forces_the_arrival_on_seeds_that_would_not_have_one(seed):
+    """The half that distinguishes a pickup from a section that merely starts
+    late: the upbeat has to LEAD somewhere.
+
+    These five seeds are pinned because they discriminate. Without the forced
+    arrival the sampler still lands a note on the bar-1 downbeat 82% of the
+    time by chance, so a test over the first four seeds passes whether the
+    forcing exists or not -- it did, and the mutation that deleted the forcing
+    went undetected until the rate was actually measured. Each seed here
+    produces no natural arrival, so the assertion can only pass if the code
+    puts one there.
+    """
+    model = melody_gen.load_model()
+    records, _info = melody_gen.generate(
+        n_bars=8, seed=seed, model=model,
+        pickup_cells=melody_gen.PICKUP_CELLS_DEFAULT)
+    assert any(r["bar"] == 1 and abs(r["beatInBar"]) < 1e-9 for r in records), \
+        f"seed {seed}: the anacrusis leads nowhere"
+
+
+def test_pickup_produces_an_anacrusis_that_arrives():
+    """The shape of the pickup bar itself: few notes, all late."""
+    model = melody_gen.load_model()
+    for seed in range(4):
+        records, _info = melody_gen.generate(
+            n_bars=8, seed=seed, model=model,
+            pickup_cells=melody_gen.PICKUP_CELLS_DEFAULT)
+        s = sorted(records, key=lambda r: (r["bar"] * 4 + r["beatInBar"]))
+        bar0 = [r for r in s if r["bar"] == 0]
+        assert bar0, "the pickup bar is empty"
+        assert len(bar0) <= melody_gen.PICKUP_MAX_ONSETS
+        assert all(r["beatInBar"] >= 2.0 for r in bar0), \
+            f"a pickup note fell early in bar 0: {[r['beatInBar'] for r in bar0]}"
+        assert any(r["bar"] == 1 and abs(r["beatInBar"]) < 1e-9 for r in s), \
+            "no arrival on the bar-1 downbeat"
+
+
+def test_pickup_keeps_the_rhythm_in_band():
+    """A pickup bar removes most of a bar's onset room, so it makes draws
+    unacceptable rather than making the bands untrue. The rejection loop must
+    still deliver an in-band rhythm, not silently relax one."""
+    model = melody_gen.load_model()
+    import targets
+    band = targets.SECTION_TARGETS
+    for seed in range(3):
+        _recs, info = melody_gen.generate(
+            n_bars=8, seed=seed, model=model,
+            pickup_cells=melody_gen.PICKUP_CELLS_DEFAULT)
+        m = info["rhythm"]["metrics"]
+        for k, v in m.items():
+            lo, hi = band[k]
+            assert lo <= v <= hi, f"{k}={v} outside {band[k]}"
+
+
+def test_pickup_is_a_property_of_the_material_not_the_slot():
+    """If the first chorus begins with an upbeat and the second does not, they
+    are not the same tune, and the literal-repeat criterion would be comparing
+    two different things."""
+    for seed in range(6):
+        slots = form.sample_form(random.Random(seed))
+        by = collections.defaultdict(set)
+        for s in slots:
+            by[s["materialId"]].add(s["pickup"])
+        for mid, vals in by.items():
+            assert len(vals) == 1, f"{mid} has mixed pickup flags"
+
+
+def test_pickup_rate_matches_the_corpus():
+    r = form.corpus_pickup_rate()
+    assert r["n"] >= 50
+    assert 0.05 < r["pickupRate"] < 0.25, r["pickupRate"]
+    # the 'late entry' share is large and is NOT a pickup; conflating them
+    # would put the rate near 56%
+    assert r["rate"]["late"] > r["rate"]["pickup"]
+
+
+def test_a_pickup_section_shifts_its_harmony_by_one_bar():
+    """With a pickup, bar 0 is the anacrusis and the loop starts under the
+    arrival. If the chords did not shift, the anacrusis would sit over the
+    loop's first chord and the arrival over its second."""
+    records, info = compose.compose(seed=4, attempts=1, pickup_rate=1.0)
+    assert all(s["pickup"] for s in info["sections"])
+    pm = compose.render(records, info)
+    spb = 60.0 / info["bpm"]
+    s0 = info["sections"][0]
+    chords = sorted({round(n.start / (4 * spb), 6)
+                     for n in pm.instruments[1].notes})
+    assert chords[0] == pytest.approx(s0["startBar"]), \
+        "chords should still be laid from the section's first bar"

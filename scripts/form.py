@@ -254,6 +254,72 @@ def corpus_cadence_profile(qc_only=True, scale="major", sections=None):
     return {"byLabel": out, "nPhrases": n, "scale": scale}
 
 
+def corpus_pickup_rate(qc_only=True, sections=None):
+    """How often a section's melody enters as an ANACRUSIS.
+
+    Three cases, and the distinction is the whole point -- a section that
+    merely starts late is not a pickup:
+
+      downbeat   the first note is on the bar-0 downbeat
+      pickup     the first note is in the last beats of bar 0 AND a note
+                 lands on the bar-1 downbeat, so the upbeat leads somewhere
+      late       everything else: the melody enters over a bar-0 downbeat
+                 that the harmony is already sounding
+
+    MEASURED: 44.0% downbeat, 13.1% pickup, 42.9% late. The 'late' share is
+    large and is NOT a pickup; counting the two together would have put the
+    pickup rate at 56% and made anacruses four times as common as they are.
+    """
+    from norm_model import prepare_section_records
+    secs = _sections(qc_only) if sections is None else sections
+    counts = collections.Counter()
+    for v in secs.values():
+        recs, _scale, bpb = prepare_section_records(v)
+        sounded = sorted([r for r in recs if not r.get("isRest")],
+                         key=lambda r: (r["bar"] * bpb + r["beatInBar"]))
+        if not sounded:
+            continue
+        t0 = sounded[0]["bar"] * bpb + sounded[0]["beatInBar"]
+        arrives = any(abs(r["bar"] * bpb + r["beatInBar"] - bpb) < 1e-9
+                      for r in sounded)
+        if t0 < 1e-9:
+            counts["downbeat"] += 1
+        elif bpb - PICKUP_MAX_BEATS <= t0 < bpb and arrives:
+            counts["pickup"] += 1
+        else:
+            counts["late"] += 1
+    n = sum(counts.values()) or 1
+    return {"n": n, "counts": dict(counts),
+            "rate": {k: c / n for k, c in counts.items()},
+            "pickupRate": counts["pickup"] / n}
+
+
+PICKUP_MAX_BEATS = 2
+# How far before the downbeat a first note may sit and still count as an
+# anacrusis rather than a late entry. Two beats: the corpus's pickups cluster
+# at beats 3, 3.25, 3.5 and 3.75 of a 4/4 bar, so two beats covers them with
+# margin while excluding the beat-1 and beat-2 entries, which are late entries
+# over a sounding downbeat.
+
+
+def corpus_swing_profile(qc_only=True, sections=None):
+    """Swing rate and ratios, from the sections' own Hookpad swingFactor.
+
+    Delegates to rhythm_analysis.swing_profile_corpus() rather than
+    re-deriving: that module already owns the corpus swing norm, and a second
+    implementation is a second thing to keep in agreement.
+
+    MEASURED: 9 of 84 QC sections swing (10.7%), ratios 0.51-0.66, mean 0.608,
+    mode 0.66. The broader 26,175-entry Hooktheory release swings in 2.4%.
+    Either way it is a minority feel, which is why nothing defaults to it.
+    """
+    from rhythm_analysis import load_corpus_sections as _lcs
+    from rhythm_analysis import swing_profile_corpus
+    secs = sections if sections is not None else _lcs()
+    p = swing_profile_corpus(secs, qc_only=qc_only)
+    return {**p, "swingRate": p["nSwung"] / (p["nSections"] or 1)}
+
+
 # ---------------------------------------------------------------------------
 # The convention part -- stated as convention
 # ---------------------------------------------------------------------------
@@ -353,7 +419,8 @@ def _length_for(label, lengths, rng, jitter=True):
     return n
 
 
-def sample_form(rng, template=None, lengths=None, jitter=True):
+def sample_form(rng, template=None, lengths=None, jitter=True,
+                pickup_rate=None):
     """A list of slot dicts describing the whole song.
 
     Each slot:
@@ -380,7 +447,11 @@ def sample_form(rng, template=None, lengths=None, jitter=True):
     seq, _tier, _note = FORM_TEMPLATES[name]
     lengths = lengths if lengths is not None else corpus_section_lengths()
 
+    if pickup_rate is None:
+        pickup_rate = corpus_pickup_rate()["pickupRate"]
+
     seen = collections.Counter()
+    pickup_of = {}
     slots, bar = [], 0
     for i, label in enumerate(seq):
         variant = seen[label]
@@ -389,6 +460,11 @@ def sample_form(rng, template=None, lengths=None, jitter=True):
         if variant == 0:
             bars = _length_for(label, lengths, rng, jitter)
             first_bars = bars
+            # Sampled per MATERIAL, not per slot. An anacrusis is part of the
+            # tune: if the first chorus begins with an upbeat and the second
+            # does not, they are not the same tune, and the literal-repeat
+            # criterion would be measuring two different things.
+            pickup_of[label] = rng.random() < pickup_rate
         else:
             # A repeat is the same LENGTH as its first statement whether it is
             # literal or varied -- a varied verse is a different tune over the
@@ -401,7 +477,7 @@ def sample_form(rng, template=None, lengths=None, jitter=True):
         slots.append({
             "index": i, "label": label, "bars": bars, "startBar": bar,
             "materialId": label, "variant": variant, "literal": literal,
-            "cadence": label,
+            "cadence": label, "pickup": pickup_of[label],
         })
         bar += bars
     return slots
@@ -478,6 +554,23 @@ def main(argv=None):
             print("  %-22s %5d  %s" % (lab, row["n"], cells))
         print("  NOTE degree 6 outranks degree 5 overall and reaches 22% in "
               "verses;\n       ROADMAP 4.3's '1/3/5 or 2/7' has no room for it.")
+
+        pk = corpus_pickup_rate()
+        print(f"\nMELODY ENTRY, {pk['n']} QC sections (corpus-measured):")
+        for k in ("downbeat", "pickup", "late"):
+            print(f"  {k:<24} {pk['counts'].get(k, 0):3d}/{pk['n']} "
+                  f"{pk['rate'].get(k, 0):6.1%}")
+        print("  NOTE 'late' is an entry over a downbeat already sounding, not "
+              "an\n       anacrusis. Counting the two together would put the "
+              "pickup rate\n       at 56% instead of 13%.")
+
+        sw = corpus_swing_profile()
+        print(f"\nSWING, {sw['nSections']} QC sections (corpus-measured):")
+        print(f"  swung                    {sw['nSwung']:3d}/{sw['nSections']} "
+              f"{sw['swingRate']:6.1%}   ratios {sw['swungValues']}")
+        print(f"  mean swung ratio         {sw['meanSwung']:.3f}")
+        print("  NOTE 2.4% in the 26,175-entry Hooktheory release. A minority "
+              "feel in\n       both, which is why nothing defaults to it.")
 
     if a.show:
         import random

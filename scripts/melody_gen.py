@@ -206,6 +206,15 @@ RHYTHM_MAX_DRAWS = 4000
 # Hard cap on rejection draws before giving up. Reaching it is reported, never
 # silently worked around: an unreachable band is information about the bands.
 
+PICKUP_CELLS_DEFAULT = 4
+# One beat of 16ths. The corpus's pickups start a median of one beat before the
+# downbeat they lead to (first-note positions cluster at beat 3, 3.25, 3.5,
+# 3.75 of the pickup bar), so one beat of room is what they use.
+
+PICKUP_MAX_ONSETS = 3
+# An anacrusis is one to three notes. More than that and it stops reading as an
+# upbeat and starts reading as a first bar that happens to be back-loaded.
+
 CADENCE_FLOOR = 0.02
 # Added to every degree's corpus landing share before the cadence weight is
 # applied, so a degree the corpus never lands on in a small sample stays
@@ -416,7 +425,8 @@ def _ioi_loglik(model, cells, n_bars):
 
 
 def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
-                  section=False, prior=None, phrase_bars=PHRASE_BARS_DEFAULT):
+                  section=False, prior=None, phrase_bars=PHRASE_BARS_DEFAULT,
+                  pickup_cells=0):
     """Sample onset cells for `n_bars`, in band on every onset-only metric.
 
     Returns {'cells': [...absolute cells...], 'durCells': [...],
@@ -426,6 +436,17 @@ def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
     `section=True` uses the per-section bands (SECTION_TARGETS) rather than the
     whole-track ones -- a 4-bar phrase is not a 3-minute track and the corpus
     measured them separately.
+
+    `pickup_cells` > 0 makes bar 0 an ANACRUSIS: onsets may fall only in its
+    last `pickup_cells` cells, and bar 1 cell 0 is forced to carry one, so the
+    upbeat actually arrives somewhere. That second half is what distinguishes a
+    pickup from a section that merely starts late -- MEASURED in the corpus,
+    where 13.1% of sections lead into a bar-1 downbeat this way against 42.9%
+    that just enter late over a bar-0 downbeat that is already sounding.
+
+    The bands still gate the result, so the five structural metrics stay in
+    band by construction; a pickup bar simply makes some draws unacceptable
+    (it removes most of a bar's onset room) and the rejection loop absorbs it.
     """
     if tuple(meter) != (4, 4):
         raise NotImplementedError(
@@ -474,9 +495,26 @@ def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
             room = min(grid, stop - b * grid)      # cells before the phrase rest
             if room <= 0:
                 continue
+            if pickup_cells and b == 0:
+                # The anacrusis: only the tail of bar 0, and few notes in it.
+                lo_cell = max(0, min(room, grid) - pickup_cells)
+                k = min(rng.randint(1, PICKUP_MAX_ONSETS), room - lo_cell)
+                if k <= 0:
+                    continue
+                for c in _sample_cells(rng, prior, k, grid,
+                                       allowed=range(lo_cell, min(room, grid))):
+                    placed.append((c, stop))
+                continue
             k = min(rng.randint(k_lo, k_hi), room)
             for c in _sample_cells(rng, prior, k, grid, allowed=range(room)):
                 placed.append((b * grid + c, stop))
+        if pickup_cells and n_bars > 1:
+            # Force the arrival. Without it the "pickup" is just a sparse first
+            # bar, and the thing that makes an upbeat an upbeat -- that it
+            # leads somewhere -- is absent.
+            arrival = grid
+            if arrival not in [c for c, _ in placed]:
+                placed.append((arrival, stop_of_bar.get(1, 2 * grid)))
         placed.sort()
         cells = [c for c, _ in placed]
         stop_cells = [st for _, st in placed]
@@ -1026,7 +1064,8 @@ def loop_chord_at(loop=None):
 def generate(n_bars=8, bpm=108, seed=0, meter=(4, 4), scale="major",
              chord_at=None, model=None, norms=None, section=True,
              tessitura=TESSITURA_CENTRE_SEMITONES, phrase_bars=None,
-             temperature=SAMPLING_TEMPERATURE, cadence=None, onsets=None):
+             temperature=SAMPLING_TEMPERATURE, cadence=None, onsets=None,
+             pickup_cells=0):
     """Rhythm, then pitch. Returns (records, info).
 
     `onsets` overrides the rhythm stage with a fixed onset list -- the seam
@@ -1048,7 +1087,7 @@ def generate(n_bars=8, bpm=108, seed=0, meter=(4, 4), scale="major",
                          "seed": seed, "temperature": temperature,
                          "onsetsSupplied": True}
     rh = sample_rhythm(rng, n_bars, bpm, model, meter=meter, norms=norms,
-                       section=section,
+                       section=section, pickup_cells=pickup_cells,
                        phrase_bars=phrase_bars or PHRASE_BARS_DEFAULT)
     beats_per_bar = meter[0]
     cells_per_beat = GRID_CELLS_PER_BAR // beats_per_bar
@@ -1181,6 +1220,69 @@ def generate_best(attempts=24, **kwargs):
     return best
 
 
+SWING_STRAIGHT = 0.5
+# The identity ratio. Hookpad's own swingFactor uses the same convention, which
+# is why the corpus values can be passed straight in.
+
+
+def swing_warp(t_beats, ratio=None):
+    """Warp a beat position for swing. Straight in, swung out.
+
+    `ratio` is the share of the beat taken by the FIRST eighth of a pair --
+    0.5 straight, 0.66 the corpus mode, 0.667 exact triplet feel. The map is
+    piecewise linear on each beat and CONTINUOUS AND MONOTONIC, so it can never
+    reorder two onsets or turn a positive duration negative; applying it to a
+    note's start and end separately is therefore safe.
+
+    WHY THIS IS A RENDER-TIME TRANSFORM AND NOT A RECORD EDIT
+    Swing is a performance feel laid over a straight notation, and every
+    analysis module in this project reads bar/beatInBar. Baking swung positions
+    into the records would tell nct_classify that a note lands at beat 0.66 --
+    a position its metrical-accent table has no name for -- and would make
+    motif.cell_features' onset quantisation lossy. The symbolic layer stays
+    straight; only the rendered seconds move.
+
+    THE COST, MEASURED, NOT ASSUMED. hitmetrics measures the RENDERED MIDI, so
+    swing does reach syncopation_index -- see swing_metric_shift() and the
+    ROADMAP 4 notes. It is exposed as an option rather than a default for that
+    reason, and because it is a minority feel: 9 of 84 QC sections swing
+    (10.7%), and 2.4% of the 26,175-entry Hooktheory release.
+    """
+    if not ratio or abs(ratio - SWING_STRAIGHT) < 1e-9:
+        return t_beats
+    b = math.floor(t_beats)
+    f = t_beats - b
+    if f <= 0.5:
+        f2 = f * (ratio / 0.5)
+    else:
+        f2 = ratio + (f - 0.5) * ((1.0 - ratio) / 0.5)
+    return b + f2
+
+
+def swing_metric_shift(records, bpm, ratios=(0.5, 0.57, 0.66), scale="major"):
+    """What swing does to the five onset-only metrics, measured not assumed.
+
+    Phase 3.2's strongest result is that those five are in band BY
+    CONSTRUCTION, because the rhythm sampler measures exactly what hitmetrics
+    measures. Swing moves the rendered onsets, so that guarantee has to be
+    re-checked rather than inherited -- this is the function that checks it.
+    """
+    from hitmetrics import melody_metrics, syncopation_index
+    out = {}
+    for r in ratios:
+        pm = records_to_pretty_midi(records, bpm, scale=scale, swing=r)
+        metrics, mono = melody_metrics(pm.instruments[0])
+        end = pm.get_end_time()
+        out[r] = {
+            "syncopation_index": syncopation_index(pm, mono),
+            "onset_density": len(mono) / end if end else 0.0,
+            "dur_cv": metrics.get("dur_cv"),
+            "mean_legato_ratio": metrics.get("mean_legato_ratio"),
+            "pct_staccato": metrics.get("pct_staccato"),
+        }
+    return out
+
+
 def to_section_records(records):
     """The 1-based bar/beatInBar convention corpus_aligned.json uses, for
     anything that goes through norm_model.prepare_section_records()."""
@@ -1194,20 +1296,25 @@ def to_section_records(records):
 
 
 def records_to_pretty_midi(records, bpm, tonic_midi=60, scale="major",
-                           velocity=92, program=80):
+                           velocity=92, program=80, swing=None):
     """Render to a pretty_midi object so hitmetrics can score the result.
 
     Imported lazily: the rhythm and pitch stages must run without an audio
     stack (they are pure arithmetic over the corpus models), and the test that
     proves lhl_index() agrees with hitmetrics is the only thing that needs
-    pretty_midi at all."""
+    pretty_midi at all.
+
+    `swing` is a ratio in (0.5, 1.0): the fraction of the beat the FIRST of a
+    pair of eighths occupies. None or 0.5 is straight and the identity. See
+    swing_warp() for why this happens at render and not in the records."""
     import pretty_midi
     pm = pretty_midi.PrettyMIDI(initial_tempo=bpm)
     inst = pretty_midi.Instrument(program=program, name="melody")
     spb = 60.0 / bpm
     for r in records:
-        start = (r["bar"] * 4 + r["beatInBar"]) * spb
-        end = start + r["durBeats"] * spb
+        t = r["bar"] * 4 + r["beatInBar"]
+        start = swing_warp(t, swing) * spb
+        end = swing_warp(t + r["durBeats"], swing) * spb
         pitch = tonic_midi + note_pitch(r, scale)
         inst.notes.append(pretty_midi.Note(velocity=velocity,
                                            pitch=int(pitch),

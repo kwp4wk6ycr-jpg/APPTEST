@@ -225,16 +225,26 @@ def _same_notes_local(a, b):
 # ---------------------------------------------------------------------------
 def compose(seed=0, template=None, bpm=108, scale="major", model=None,
             temperature=melody_gen.SAMPLING_TEMPERATURE,
-            attempts=SECTION_ATTEMPTS, cadence_on=True, jitter=True):
+            attempts=SECTION_ATTEMPTS, cadence_on=True, jitter=True,
+            swing=None, pickup_rate=None):
     """Compose a whole song. Returns (records, info).
 
     Records are absolute-bar, sorted by onset. info carries the form, the chord
     plan, the per-section diagnostics and the development log, so every choice
     is inspectable after the fact.
+
+    `swing` is None/'straight' (the default), a float ratio, or 'corpus' to
+    sample at the measured corpus rate. It is a RENDER property -- the records
+    stay straight -- so it is carried in info and applied by render().
+    Straight is the default because swing is a minority feel (10.7% of QC
+    sections) and because at ratio 0.66 it moves one section in ten out of the
+    dur_cv band, which the straight path guarantees by construction.
     """
     rng = random.Random(seed)
     model = model or melody_gen.load_model()
-    slots = form.sample_form(rng, template, jitter=jitter)
+    slots = form.sample_form(rng, template, jitter=jitter,
+                             pickup_rate=pickup_rate)
+    swing_ratio = _resolve_swing(rng, swing)
     lengths_note = form.FORM_TEMPLATES[template or form.DEFAULT_TEMPLATE][1]
     loops = section_loops(rng, slots, mode=scale)
     cad_profile = form.corpus_cadence_profile() if cadence_on else None
@@ -248,11 +258,22 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
         cadence = (form.cadence_targets(s["cadence"], cad_profile)
                    if cadence_on else None)
 
+        # A pickup bar shifts the section's harmonic downbeat to bar 1: bar 0
+        # holds only the anacrusis, and the loop starts under the arrival. The
+        # offset is applied to chord_at rather than to the records, so the
+        # section's bar numbering (which the form, the motif cells and the
+        # placement all share) is untouched.
+        if s["pickup"]:
+            base_chord_at = chord_at
+            chord_at = lambda bar, beat, _f=base_chord_at: _f(bar - 1, beat)
+
         if s["variant"] == 0:
             recs, info = melody_gen.generate_best(
                 attempts=attempts, n_bars=s["bars"], bpm=bpm, scale=scale,
                 chord_at=chord_at, model=model, section=True,
                 temperature=temperature, cadence=cadence,
+                pickup_cells=(melody_gen.PICKUP_CELLS_DEFAULT
+                              if s["pickup"] else 0),
                 seed=rng.randrange(1 << 30))
             material[mid] = recs
             dev = {"kind": "statement", "score": info.get("score", {}).get(
@@ -277,7 +298,27 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
         "templateTier": lengths_note,
         "nBars": sum(s["bars"] for s in slots), "sections": sec_info,
         "cadence": bool(cadence_on), "temperature": temperature,
+        "swing": swing_ratio,
+        "nPickupSections": sum(1 for s in slots if s["pickup"]),
     }
+
+
+def _resolve_swing(rng, swing):
+    """None/'straight' -> None; 'corpus' -> sampled at the measured rate; a
+    float -> itself. Returns the ratio or None."""
+    if swing in (None, "straight"):
+        return None
+    if swing == "corpus":
+        p = form.corpus_swing_profile()
+        if rng.random() >= p["swingRate"] or not p["swungValues"]:
+            return None
+        return rng.choice(p["swungValues"])
+    ratio = float(swing)
+    if not (melody_gen.SWING_STRAIGHT < ratio < 1.0):
+        raise ValueError(
+            f"swing ratio {ratio} must be in ({melody_gen.SWING_STRAIGHT}, 1.0)"
+            f"; it is the share of the beat the first eighth of a pair takes")
+    return ratio
 
 
 # ---------------------------------------------------------------------------
@@ -286,8 +327,10 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
 def render(records, info, tonic_midi=60, with_chords=True):
     """Melody (+ voice-led chords) as a pretty_midi object."""
     import pretty_midi
+    swing = info.get("swing")
     pm = melody_gen.records_to_pretty_midi(
-        records, info["bpm"], tonic_midi=tonic_midi, scale=info["scale"])
+        records, info["bpm"], tonic_midi=tonic_midi, scale=info["scale"],
+        swing=swing)
     if not with_chords:
         return pm
     spb = 60.0 / info["bpm"]
@@ -425,8 +468,11 @@ def _cell_relations(a, b):
 # CLI
 # ---------------------------------------------------------------------------
 def report(records, info, m):
+    feel = ("straight" if not info.get("swing")
+            else f"swing {info['swing']:.2f}")
     out = [f"{info['template']} / seed {info['seed']} / {info['bpm']} bpm / "
-           f"{info['scale']}  --  {info['nBars']} bars, {len(records)} notes"]
+           f"{info['scale']} / {feel}  --  {info['nBars']} bars, "
+           f"{len(records)} notes, {info.get('nPickupSections', 0)} pickup"]
     out.append("")
     for s in info["sections"]:
         d = s["dev"]
@@ -438,7 +484,8 @@ def report(records, info, m):
                 extra += f"  ({d['fallbacks']} fallback)"
         elif d["kind"] == "statement" and d.get("outOfBand") is not None:
             extra = f"  {d['outOfBand']} metrics out of band"
-        out.append(f"  bar {s['startBar']:3d}  {s['label']:<12} {s['bars']:2d}b  "
+        pu = "^" if s.get("pickup") else " "
+        out.append(f"  bar {s['startBar']:3d}{pu} {s['label']:<12} {s['bars']:2d}b  "
                    f"{'-'.join(s['loop']):<16} {d['kind']:<10}{extra}")
     out.append("")
     ok, tot = m["literalRepeatsIdentical"]
@@ -531,6 +578,11 @@ def main(argv=None):
     ap.add_argument("--attempts", type=int, default=SECTION_ATTEMPTS)
     ap.add_argument("--no-cadence", action="store_true",
                     help="disable ROADMAP 4.3 cadence targeting")
+    ap.add_argument("--swing", default=None,
+                    help="'corpus' to sample at the measured 10.7%% rate, or a "
+                         "ratio in (0.5, 1.0); default straight")
+    ap.add_argument("--pickup-rate", type=float, default=None,
+                    help="override the measured 13.1%% anacrusis rate")
     ap.add_argument("--out", help="write MIDI here")
     ap.add_argument("--json", help="write the info+measurement JSON here")
     ap.add_argument("--measure-cadence", type=int, metavar="SEEDS",
@@ -547,7 +599,8 @@ def main(argv=None):
 
     records, info = compose(seed=a.seed, template=a.template, bpm=a.bpm,
                             scale=a.scale, attempts=a.attempts,
-                            cadence_on=not a.no_cadence)
+                            cadence_on=not a.no_cadence, swing=a.swing,
+                            pickup_rate=a.pickup_rate)
     m = measure(records, info)
     print(report(records, info, m))
     if a.out:

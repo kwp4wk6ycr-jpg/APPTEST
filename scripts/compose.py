@@ -91,12 +91,19 @@ DEVELOP_ATTEMPTS = 6
 # ---------------------------------------------------------------------------
 # Chord plan
 # ---------------------------------------------------------------------------
-def section_loops(rng, slots, mode="major", loops=None, prior=None):
+def section_loops(rng, slots, mode="major", loops=None, prior=None,
+                  prefer=None):
     """One chord loop per distinct material, sampled from the corpus.
 
     Keyed by materialId rather than by slot, so a literal chorus repeat gets the
     same harmony as well as the same melody -- otherwise "identical" would hold
     for the notes and quietly fail for the thing under them.
+
+    `prefer` overrides the per-section default below for every NON-bridge
+    section, which is the axis a Phase 5 candidate family varies harmony along.
+    The bridge keeps its own rule either way: making a whole song 'surprise'
+    would apply song-wide the very pattern DECISIONS 10.3 measured the corpus
+    refusing to apply.
     """
     loops = loops if loops is not None else harmony_gen.corpus_loops(
         bars=LOOP_BARS, mode=mode)
@@ -110,9 +117,10 @@ def section_loops(rng, slots, mode="major", loops=None, prior=None):
         # DECISIONS 10.3 measured that the corpus does NOT isolate deviations
         # everywhere, so applying it song-wide would be asserting a pattern the
         # corpus refused.
-        prefer = "surprise" if s["label"] == "Bridge" else "idiomatic"
+        want = ("surprise" if s["label"] == "Bridge"
+                else (prefer or "idiomatic"))
         out[s["materialId"]] = harmony_gen.sample_loop(
-            rng, bars=LOOP_BARS, loops=loops, prior=prior, prefer=prefer,
+            rng, bars=LOOP_BARS, loops=loops, prior=prior, prefer=want,
             mode=mode)
     return out
 
@@ -226,7 +234,8 @@ def _same_notes_local(a, b):
 def compose(seed=0, template=None, bpm=108, scale="major", model=None,
             temperature=melody_gen.SAMPLING_TEMPERATURE,
             attempts=SECTION_ATTEMPTS, cadence_on=True, jitter=True,
-            swing=None, pickup_rate=None):
+            swing=None, pickup_rate=None, section_generator=None,
+            loops=None, prefer=None):
     """Compose a whole song. Returns (records, info).
 
     Records are absolute-bar, sorted by onset. info carries the form, the chord
@@ -239,6 +248,18 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
     Straight is the default because swing is a minority feel (10.7% of QC
     sections) and because at ratio 0.66 it moves one section in ten out of the
     dur_cv band, which the straight path guarantees by construction.
+
+    `section_generator` replaces melody_gen.generate_best for the variant-0
+    statement of each material -- the seam ROADMAP Phase 5's beam search plugs
+    into (see search.py). It takes and returns exactly what generate_best does,
+    so the composer never learns which search is under it, and the Phase 4 exit
+    criteria are re-measured from Phase 5 output by the same unchanged code.
+    Defaulting to None rather than to the function keeps this module importable
+    without deciding anything about search.
+
+    `loops` and `prefer` are passed through to section_loops(): a candidate
+    FAMILY needs to vary its harmony deliberately rather than by redrawing the
+    seed and hoping, and `prefer` is the axis harmony_gen already has.
     """
     rng = random.Random(seed)
     model = model or melody_gen.load_model()
@@ -246,7 +267,8 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
                              pickup_rate=pickup_rate)
     swing_ratio = _resolve_swing(rng, swing)
     lengths_note = form.FORM_TEMPLATES[template or form.DEFAULT_TEMPLATE][1]
-    loops = section_loops(rng, slots, mode=scale)
+    section_generator = section_generator or melody_gen.generate_best
+    loops = section_loops(rng, slots, mode=scale, loops=loops, prefer=prefer)
     cad_profile = form.corpus_cadence_profile() if cadence_on else None
 
     material = {}       # materialId -> the variant-0 records, section-local
@@ -268,7 +290,7 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
             chord_at = lambda bar, beat, _f=base_chord_at: _f(bar - 1, beat)
 
         if s["variant"] == 0:
-            recs, info = melody_gen.generate_best(
+            recs, info = section_generator(
                 attempts=attempts, n_bars=s["bars"], bpm=bpm, scale=scale,
                 chord_at=chord_at, model=model, section=True,
                 temperature=temperature, cadence=cadence,

@@ -1256,7 +1256,45 @@ evidence:
   The beam's output remains more predictable than real songs are, and nothing in
   this fix addressed that. It was never part of the exit criterion, which is a
   fact about the criterion.
-* **A new regression, paid for the fix:** the beam now averages **0.250** metrics
+* ~~**A new regression, paid for the fix:** the beam now averages 0.250 metrics
   out of band per section where it averaged 0.000. The arch-shape term sometimes
-  buys phrase shape with a band miss. That is a real trade and it is not
-  obviously the right one.
+  buys phrase shape with a band miss.~~ **WRONG — corrected in §12.11.** The
+  0.000 was 0.000 because nothing was looking. All 6 of the 24 misses are
+  `arch_score` itself, which was not in `OPTIMIZED` before the fix and therefore
+  could not be counted as a band miss. The music improved over the same interval
+  (\|z\| 1.0152 → 0.7627); only the counter changed.
+
+### 12.11 Two corrections to §12.10, both from measuring it again
+
+**The "new regression" was an artefact of the metric becoming visible.** Named
+at the song unit, 8 seeds, 24 variant-0 sections:
+
+| arm | misses | which |
+|---|---|---|
+| rejection (matched) | 0 / 24 | — |
+| beam | 6 / 24 | **`arch_score`, all six** (Chorus 3, Verse 2, Bridge 1) |
+
+Before the fix `arch_score` was in `HELD_OUT`, so `score_section` never counted
+it and the beam scored 0.000 by not being asked. Adding it to `OPTIMIZED` is
+what made its misses countable. So this is not a trade of phrase shape against
+some other band — it is the **same residual as the 1.36× \|z\| gap, seen through
+a different instrument**: the matched control can select directly on `arch_score`
+across 12 whole-section draws, and a beam that has already committed phrase 1
+cannot. Two residuals collapse into one.
+
+**The per-slot distribution term does earn its place, and 16 seeds said it did
+not.** A first ablation at 16 seeds read 2 band misses against 1 and mean \|z\|
+1.0116 against 1.0280 — i.e. the term looked useless or mildly harmful, and the
+whole improvement looked attributable to putting the band in the final gate. At
+48 seeds:
+
+| | arch band misses | rate | mean \|z\| |
+|---|---|---|---|
+| per-slot arch term OFF | 5 / 48 | 10.4% | 1.1900 |
+| per-slot arch term ON | **1 / 48** | **2.1%** | **1.0028** |
+
+So the fix decomposes: the final gate carries 1.5535 → 1.1900, and the per-slot
+distribution term carries 1.1900 → 1.0028 while cutting band misses **5×**. Both
+halves are load-bearing. The n=16 reading was noise, which is the second time in
+this phase a sample that felt adequate gave the opposite answer — the first was
+the n=40 correlation screen that needed n=960 (§12.4).

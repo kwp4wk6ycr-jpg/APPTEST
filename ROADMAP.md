@@ -817,12 +817,19 @@ Size: M
 > per-phrase *band* would have been a trap while a per-phrase *distribution*
 > target is not, is DECISIONS.md §12.10.
 >
-> **Three residuals remain and none is fixed:** the beam still lags the matched
-> control on `arch_score` (1.36× at the song unit), the held-out corpus
-> log-likelihood still drifts the wrong way (−0.3255 → −0.4934 — the output is
-> more predictable than real songs, which the exit criterion never covered), and
-> the beam now averages **0.250** metrics out of band where it averaged 0.000.
-> That last one is a regression bought with the fix.
+> **Two residuals remain and neither is fixed:** the beam still lags the matched
+> control on `arch_score` — 1.36× on \|z\| at the song unit, and 6 of 24 sections
+> outside the band against the control's 0 of 24, which are the same residual
+> seen twice: the control can select directly on `arch_score` across 12
+> whole-section draws and a beam that has committed phrase 1 cannot. And the
+> held-out corpus log-likelihood still drifts the wrong way (−0.3255 → −0.4934)
+> — the output is more predictable than real songs, which the exit criterion
+> never covered.
+>
+> A third was reported here and was **wrong**: "the beam now averages 0.250
+> metrics out of band where it averaged 0.000" is an artefact of `arch_score`
+> entering `OPTIMIZED`, where it had previously been held out and therefore
+> uncounted. The music improved across the same change. DECISIONS.md §12.11.
 >
 > Reproduce: `python scripts/search.py --measure-overfit 8`,
 > `python scripts/search.py --family 12`.

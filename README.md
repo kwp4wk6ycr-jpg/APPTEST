@@ -91,13 +91,14 @@ real songs are*, which is the one thing no metric here can adjudicate.
   1.0152 → 0.7627, and at the section unit the sign reversed — from 1.19× an
   unselected draw to 0.79×.
 
-  **Three residuals survive**: the beam still lags whole-section rejection on
-  `arch_score`, its output is still *more predictable than real songs* by
-  held-out log-likelihood, and it now averages 0.25 metrics out of band where it
-  averaged 0. See [`DECISIONS.md`](DECISIONS.md) §12 — including the first
-  version of the A/B, which was confounded by its own control and overstated the
-  effect by ~40%, and §12.10 on why moving `arch_score` into the objective is not
-  simply burying the failure.
+  **Two residuals survive**: the beam still lags whole-section rejection on
+  `arch_score` (it commits phrase 1 before the control has to commit anything),
+  and its output is still *more predictable than real songs* by held-out
+  log-likelihood. See [`DECISIONS.md`](DECISIONS.md) §12 — including two
+  measurements that contradicted claims made earlier in the same phase: the
+  first A/B was confounded by its own control and overstated the effect by ~40%,
+  and a "regression" reported in §12.10 turned out to be a metric becoming
+  visible rather than the music getting worse (§12.11).
 - **What is still missing is evidence.** No human has listened to any of this.
   Expect the candidates to be plausible and boring — that is the documented
   failure mode of corpus-statistical generation, and no amount of metric

@@ -4,14 +4,15 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `651 passed, 2 skipped`.**
+**Status 2026-08-02: Phases 0–5 are executed; suite `652 passed, 2 skipped`.**
 Phase 5 shipped with its exit criterion **failed** and the failure measured —
 see its banner and DECISIONS.md §12.
 Each phase below carries its own dated EXECUTED banner and the measurements that
-contradicted it. Phase 5 (search) is the next unstarted phase. The plan text under
-each banner is left unedited on purpose — this document is a record of what was
-predicted as much as a plan for what is left, and the gap between the two is the
-most useful thing in it.
+contradicted it. **Phase 6 (validation that is not circular) is the next
+unstarted phase**, and Phase 5's result argues for it directly. The plan text
+under each banner is left unedited on purpose — this document is a record of what
+was predicted as much as a plan for what is left, and the gap between the two is
+the most useful thing in it.
 
 The end goal is **a composer**: a system that generates original material from
 corpus-derived models, not a scorer that grades hand-written material.
@@ -790,7 +791,7 @@ sections and identical hooks across choruses, without hand-authoring.
 Size: M
 
 > **EXECUTED 2026-08-02 — and the exit criterion is NOT met.** `scripts/search.py`,
-> `tests/test_search.py`. Suite **634 → 651 passed, 2 skipped**. Full analysis in
+> `tests/test_search.py`. Suite **634 → 652 passed, 2 skipped**. Full analysis in
 > DECISIONS.md §12.
 >
 > | Exit criterion | Result |
@@ -861,10 +862,14 @@ Size: M
 >   that clause is satisfied by construction (the beam runs at the material
 >   level, so there is no stage that could unlock it), but the refinement itself
 >   is absent.
-> * **The family's diversity guard has never fired.** 0 of 12 members were
->   rejected as duplicates, so `DIVERSITY_MIN` is either correctly loose or
->   untested. It is a guard that has not yet been shown able to fail —
->   DECISIONS.md guardrail #7.
+> * ~~**The family's diversity guard has never fired.**~~ **Measured and
+>   resolved** — see DECISIONS.md §12.9. It still has not fired on real output
+>   (0 of 91 independently seeded hook pairs) and under the current design it
+>   arguably cannot, so it is now exercised directly by a test that feeds it a
+>   duplicate and one that collapses the threshold to prove the branch is
+>   reachable. The threshold itself was renamed and re-derived: distinct hooks
+>   run 0.303–0.535 and a duplicate scores 1.000, so it is a **duplicate
+>   detector**, not the diversity floor its old name claimed.
 > * **No human has heard any of it.** Phase 6.
 >
 > The original plan follows, unedited.

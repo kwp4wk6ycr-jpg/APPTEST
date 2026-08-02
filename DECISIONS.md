@@ -927,7 +927,7 @@ uniform durations bimodal.
 Phase 5 is beam search over phrase slots, plus the overfitting instrumentation
 the roadmap mandated "from day one so overfitting is visible immediately rather
 than in six months". It took one run. All figures **(measured)** on 2026-08-02,
-`scripts/search.py`, suite **634 → 651 passed, 2 skipped**.
+`scripts/search.py`, suite **634 → 652 passed, 2 skipped**.
 
 **Phase 5's exit criterion is not met, and that is the finding.** The criterion
 is "a candidate family generated unattended; held-out metrics do not degrade
@@ -1123,3 +1123,41 @@ and the instrument produced it on its first run against its own author's design.
   fifth of this corpus is four songs, two of which are 62% of its notes. Hence
   the 5-fold ensemble and a z against each fold's own measured reference, never
   raw bits. A bigger single holdout is not the fix; there is no more corpus.
+
+### 12.9 The family's dedup threshold was a guard that could not fire, and was named wrong
+
+`DIVERSITY_MIN = 0.98` rejected **0 of 12** family members on its first run.
+Guardrail #7 ("beware guards that cannot fail") says that is not yet a guard, so
+the pairwise distribution was measured rather than argued about. Over **91 pairs
+of independently seeded hooks** from one 14-member family:
+
+| | min | median | p95 | max | mean ± sd |
+|---|---|---|---|---|---|
+| combined similarity | 0.303 | 0.433 | 0.489 | **0.535** | 0.432 ± 0.044 |
+| contour similarity | 0.215 | 0.397 | 0.472 | 0.506 | 0.391 ± 0.053 |
+| a duplicate (or a retimed copy) | — | — | — | **1.000** | — |
+
+Three findings, one of them a correction:
+
+1. **It is a duplicate detector, not a diversity floor.** 0.98 sat ~12.5 sd above
+   the mean of the distribution it was screening. Distinct and identical material
+   are separated by an empty gap from 0.535 to 1.000, and *any* threshold inside
+   that gap behaves identically here. Renamed `HOOK_DUPLICATE_SIMILARITY` and set
+   to 0.9 — inside the gap, near its top, because the thing being caught scores
+   exactly 1.000 and there is no reason to sit near the 0.535 side.
+2. **It still cannot fire on real output, and that is now stated rather than
+   implied.** Every family member draws a distinct seed and therefore distinct
+   material. So it is exercised directly: one test feeds it a duplicate and a
+   retimed copy, another collapses the threshold below every observed similarity
+   and asserts the family actually shrinks — which is what proves the rejection
+   branch is wired to the threshold at all, rather than being dead code that
+   happens never to be reached.
+3. **A correction to a claim made while measuring this.** The first reading was
+   that combined similarity has a 0.5 floor from `motif.IOI_WEIGHT`, so the
+   observed 0.535 max was "barely above the floor". That is wrong. The floor in
+   `compose.py`'s docstring applies to A/A′ *development*, where every
+   transformation preserves the rhythm and the IOI term is 1.0 by construction.
+   Independently sampled hooks differ in rhythm too, so combined runs down to
+   0.303 and there is no floor. Contour separates just as cleanly (0.506 vs
+   1.000), so nothing hinged on it — but the claim was stated before it was
+   checked, which is the failure mode this file exists for.

@@ -189,10 +189,35 @@ FAMILY_TEMPO_BAND = targets.TARGETS["tempo_bpm"]
 # (99, 122) -- corpus-measured, not chosen. The family spreads over the band the
 # corpus actually occupies rather than over a range that sounds wide.
 
-DIVERSITY_MIN = 0.98
-# Two family members whose choruses are this similar are one member with two
-# labels. motif.similarity over aligned cells, the same measure compose.py
-# reports for A/A'.
+HOOK_DUPLICATE_SIMILARITY = 0.9
+# Above this, two family members are the same song twice. motif.similarity over
+# aligned cells, the same measure compose.py reports for A/A'.
+#
+# THIS IS A DUPLICATE DETECTOR AND NOT A DIVERSITY FLOOR, which is what it was
+# first called and is not what the measurement supports. Over 91 pairs of
+# independently seeded hooks from one 14-member family:
+#
+#                   min     median    max     mean +- sd
+#   combined       0.303    0.433    0.535   0.432 +- 0.044
+#   contour        0.215    0.397    0.506   0.391 +- 0.053
+#   a duplicate      --       --     1.000     1.000
+#
+# So distinct material and identical material are separated by a gap running
+# from 0.535 to 1.000, with nothing in it, and any threshold inside that gap
+# behaves identically on this generator. 0.9 is chosen inside the gap and near
+# its top: the thing being caught scores exactly 1.000, so there is no reason to
+# sit close to the 0.535 side and risk rejecting a merely similar pair. The
+# original 0.98 was ~12.5 sd above the mean of the distribution it was screening
+# -- not wrong, but a number nobody had measured, in a repo where that is the
+# recurring defect.
+#
+# IT HAS NEVER FIRED ON REAL OUTPUT: 0 of 91 pairs, 0 of 12 members. Under the
+# current family design it arguably cannot, because every member draws a
+# distinct seed and therefore distinct material. Guardrail #7 says a guard that
+# cannot fail is not a guard, so it is exercised directly instead --
+# test_search.py feeds it a duplicated hook and asserts the rejection, and the
+# distribution above is what says the threshold sits in empty space rather than
+# in the tail of the real one.
 
 
 # ---------------------------------------------------------------------------
@@ -755,10 +780,12 @@ def family(n=FAMILY_SIZE, seed=0, scale="major", template=None,
       hook     the seed, which redraws every material.
 
     Members closer than `min_distance` in chorus similarity are dropped and
-    redrawn: two songs whose hooks agree to 0.98 are one song with two tempi.
+    redrawn -- see HOOK_DUPLICATE_SIMILARITY for what that threshold is measured
+    against, and for the fact that it has never fired on real output.
     """
     model = model or melody_gen.load_model()
-    min_distance = DIVERSITY_MIN if min_distance is None else min_distance
+    min_distance = (HOOK_DUPLICATE_SIMILARITY if min_distance is None
+                    else min_distance)
     lo, hi = tempo_band
     out, rejected, attempt = [], [], 0
     while len(out) < n and attempt < n * 4:

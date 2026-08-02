@@ -18,9 +18,11 @@ every number below.
 
 ## Current state — read this before trusting anything else
 
-Measurement, analysis and generation all work. The composer writes whole songs
-from corpus models; what it does not yet have is a search over them, or any
-evidence that the results are good rather than merely legal.
+Measurement, analysis, generation and search all work. The composer writes whole
+songs from corpus models and a beam search emits a family of them. What none of
+it has is evidence that the results are good rather than merely legal — and the
+search's own instrumentation says it is currently trading a metric it cannot see
+for a 2% gain in the one it can.
 
 - **Measurement works.** [`scripts/hitmetrics.py`](scripts/hitmetrics.py)
   computes 34 metrics (melody/rhythm/harmony/structure/drums/dynamics) on any
@@ -182,7 +184,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 651 passed, 2 skipped
+pytest tests/ -q                              # 652 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -289,10 +291,9 @@ that improves its objective while drifting away from the corpus on a metric it
 cannot see is precisely the situation no further metric can adjudicate.
 
 The open engineering items, smallest first: note-level refinement (the
-hook-locking half is already satisfied by construction), a diversity guard for
-the family that has been shown able to fail — it has rejected 0 of 12 so far —
-and a search that beats whole-section rejection sampling at an equal draw
-budget, which this one does not.
+hook-locking half is already satisfied by construction), and a search that beats
+whole-section rejection sampling at an equal draw budget, which this one does
+not.
 
 [`ROADMAP.md`](ROADMAP.md) has the phased plan (fitness-function fixes →
 package layout → a real generative core → form/motif → search →

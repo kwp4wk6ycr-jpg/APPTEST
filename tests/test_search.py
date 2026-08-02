@@ -59,6 +59,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import compose                      # noqa: E402
 import hitmetrics                   # noqa: E402
 import melody_gen as MG             # noqa: E402
+import motif                        # noqa: E402
 import search as S                  # noqa: E402
 import targets as T                 # noqa: E402
 
@@ -285,16 +286,14 @@ def test_the_hook_is_still_identical_across_choruses(model):
         f"for {m['nHookSlots']} literal-repeat slots")
 
 
-def test_the_family_deduplicates_on_hook_similarity(model):
-    """A family is 12-18 DISTINCT candidates. Two members whose choruses agree
-    to 0.98 are one member with two tempi, and a family that never rejects
-    anything is a list."""
+def test_the_family_members_are_distinct(model):
+    """A family is 12-18 DISTINCT candidates, across axes that actually vary."""
     fam = S.family(n=3, seed=0, width=1, proposals=1, model=model)
     assert fam["members"], "the family is empty"
     hooks = [m["hook"] for m in fam["members"]]
     for i in range(len(hooks)):
         for j in range(i + 1, len(hooks)):
-            assert S._similarity(hooks[i], hooks[j]) < S.DIVERSITY_MIN
+            assert S._similarity(hooks[i], hooks[j]) < S.HOOK_DUPLICATE_SIMILARITY
     # The axes must actually vary, or "across tempo/hook/harmony space" is a
     # label on a list of reseeds.
     if len(fam["members"]) >= 2:
@@ -302,6 +301,52 @@ def test_the_family_deduplicates_on_hook_similarity(model):
     lo, hi = S.FAMILY_TEMPO_BAND
     assert all(lo <= m["bpm"] <= hi for m in fam["members"]), (
         "a family member sits outside the corpus tempo band")
+
+
+def test_the_duplicate_guard_can_actually_fire(model):
+    """Guardrail #7: break the code and confirm the guard goes red.
+
+    The dedup threshold has rejected 0 of 12 family members and 0 of 91
+    independently seeded hook pairs, and under the current family design it
+    arguably CANNOT fire -- every member draws a distinct seed, so every member
+    has distinct material. A guard in that position is indistinguishable from a
+    guard that does not work, which is exactly what DECISIONS.md guardrail #7
+    exists to catch. So it is exercised directly.
+
+    The threshold also has to sit in empty space rather than in the tail of the
+    real distribution, or it would start rejecting merely-similar candidates.
+    Measured over those 91 pairs: distinct hooks run 0.303-0.535 combined
+    (mean 0.432, sd 0.044) while a duplicate scores exactly 1.000, so the gap
+    from 0.535 to 1.000 is empty and HOOK_DUPLICATE_SIMILARITY lives inside it.
+    """
+    fam = S.family(n=2, seed=0, width=1, proposals=1, model=model)
+    assert len(fam["members"]) >= 1
+    hook = fam["members"][0]["hook"]
+
+    # A duplicate scores at the ceiling, and a retimed copy -- the realistic
+    # case, the same material emitted twice at different tempi -- scores the
+    # same, because motif.similarity is defined on section-local cells.
+    assert S._similarity(hook, hook) == pytest.approx(1.0)
+    assert S._similarity(hook, motif.retime(hook, 0)) == pytest.approx(1.0)
+    assert 1.0 >= S.HOOK_DUPLICATE_SIMILARITY, "the guard cannot reach a duplicate"
+
+    # And the threshold must be clear of every real pair, or it fires on music
+    # that is merely similar.
+    others = [m["hook"] for m in fam["members"][1:]]
+    for other in others:
+        assert S._similarity(hook, other) < S.HOOK_DUPLICATE_SIMILARITY
+
+    # Mutation check, run here rather than described: with the threshold pushed
+    # below the observed range of distinct hooks, the family collapses -- which
+    # is what proves the rejection path is wired to the threshold at all and not
+    # dead code that happens never to be reached.
+    collapsed = S.family(n=2, seed=0, width=1, proposals=1, model=model,
+                         template="short", min_distance=0.05)
+    assert len(collapsed["members"]) < 2, (
+        "lowering the threshold under every observed similarity did not reject "
+        "anything; the dedup branch is not reachable")
+    assert collapsed["rejected"], "nothing was recorded as rejected"
+    assert any("duplicates" in r["why"] for r in collapsed["rejected"])
 
 
 # ---------------------------------------------------------------------------

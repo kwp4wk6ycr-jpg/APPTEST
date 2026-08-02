@@ -267,20 +267,49 @@ def test_monophonic_reduction_no_merge_beyond_cluster_window():
 # 8. Empty / degenerate: single note
 # ---------------------------------------------------------------------------
 
-def test_single_note_does_not_raise_and_zeros_interval_metrics():
+def test_single_note_does_not_raise_and_omits_interval_metrics():
     # One note -> zero intervals (np.diff of a length-1 array is empty).
-    # Every interval-derived metric must degrade to 0 rather than raising.
+    # Every interval-derived metric must be OMITTED rather than raising and
+    # rather than degrading to 0, which is what this test asserted until the
+    # zeros were measured: a fake 0 is scored by search_objective.band_hinge
+    # (an absent key is skipped by contract), and on a one-note fragment
+    # pct_stepwise_or_repeat's placeholder alone came out 8.01 sigma below its
+    # band floor and carried 10.216 of a 14.335 objective total.
+    #
+    # pitch_range_semitones is the interesting one: for ONE note max == min, so
+    # 0 is arithmetically true and still not a melodic range. It is omitted on
+    # the same rule as the rest -- a range needs two pitches to be a range.
     pm = make_pm()
     inst = add_track(pm, "melody", [(60, 0.0, 0.5, 100)])
     m, mono = hitmetrics.melody_metrics(inst)
     assert len(mono) == 1
     assert m["n_melody_notes"] == 1
-    assert m["pct_stepwise_or_repeat"] == 0
-    assert m["pct_repeated_notes"] == 0
-    assert m["pitch_range_semitones"] == 0  # max == min for a single pitch
-    assert m["mean_abs_interval"] == 0
-    assert m["leap_anomaly_count"] == 0
+    for absent in ("pct_stepwise_or_repeat", "pct_repeated_notes",
+                   "pitch_range_semitones", "mean_abs_interval",
+                   "leap_anomaly_count"):
+        assert absent not in m, f"{absent} was reported for a one-note melody"
     assert m["arch_score"] == pytest.approx(0.0)  # phrase has < 4 notes, doesn't count
+
+
+def test_two_notes_do_report_interval_metrics():
+    """The omission rule must switch back ON at the first real interval.
+
+    Written because the obvious way to implement the rule above -- gate on
+    `len(mono) < 2` alongside _articulation_metrics -- reads identically and is
+    off by one at exactly this input. Two notes is one interval, and one
+    interval is a measurement: two notes at the same pitch genuinely ARE 100%
+    repeated, and that must be reported rather than skipped as unmeasurable.
+    Mutation-checked: gating on `len(ivs) > 1` turns this red and leaves every
+    other test in the file green.
+    """
+    pm = make_pm()
+    inst = add_track(pm, "melody", [(60, 0.0, 0.5, 100), (60, 0.5, 0.5, 100)])
+    m, _mono = hitmetrics.melody_metrics(inst)
+    assert m["pct_repeated_notes"] == pytest.approx(1.0)
+    assert m["pct_stepwise_or_repeat"] == pytest.approx(1.0)
+    assert m["mean_abs_interval"] == pytest.approx(0.0)
+    assert m["pitch_range_semitones"] == 0
+    assert m["leap_anomaly_count"] == 0
 
 
 # ---------------------------------------------------------------------------

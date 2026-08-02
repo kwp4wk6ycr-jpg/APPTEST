@@ -62,11 +62,21 @@ def test_named_melody_zero_notes_still_returned_and_melody_metrics_survives():
     # straight through pick_melody_track with no note-count check at all
     # (0 < 8, yet the floor never applies on the named path). Downstream,
     # melody_metrics() must not raise on an empty note list: pitches/onsets
-    # become empty arrays and every ternary in the metrics dict short-
-    # circuits on `if len(...)` before touching .max()/.min(), and the
-    # arch-score phrase loop's `bounds` degenerates to `[0]` with no
-    # segment long enough to score. It quietly returns an all-zero dict
-    # instead of ever surfacing "there was no melody here".
+    # become empty arrays, the interval block is skipped, and the arch-score
+    # phrase loop's `bounds` degenerates to `[0]` with no segment long
+    # enough to score.
+    #
+    # This test used to pin an ALL-ZERO dict and its own comment called that
+    # the footgun -- "it quietly returns an all-zero dict instead of ever
+    # surfacing 'there was no melody here'". The five interval metrics are
+    # now OMITTED rather than zeroed, which is what surfacing it looks like:
+    # search_objective.band_hinge skips absent metrics by contract and scores
+    # fake ones, so on a one-note fragment the old placeholder was 71% of the
+    # whole objective (10.216 of 14.335). See melody_metrics' own comment.
+    #
+    # What survives unchanged, and is what this test is really for: an empty
+    # melody must not RAISE, and n_melody_notes must still say 0 rather than
+    # the caller having to infer it from an absence.
     pm = make_pm()
     named = add_track(pm, "melody", [])
     result = hitmetrics.pick_melody_track(pm)
@@ -77,14 +87,15 @@ def test_named_melody_zero_notes_still_returned_and_melody_metrics_survives():
     assert mono == []
     assert metrics == {
         "n_melody_notes": 0,
-        "pct_stepwise_or_repeat": 0,
-        "pct_repeated_notes": 0,
-        "pitch_range_semitones": 0,
-        "mean_abs_interval": 0,
-        "leap_anomaly_count": 0,
         "pct_articulate_notes": 0.0,
         "arch_score": 0.0,
     }
+    for absent in ("pct_stepwise_or_repeat", "pct_repeated_notes",
+                   "pitch_range_semitones", "mean_abs_interval",
+                   "leap_anomaly_count"):
+        assert absent not in metrics, (
+            f"{absent} came back for a melody with no notes; an absent metric "
+            f"is skipped by band_hinge and a fake one is scored")
 
 
 def test_heuristic_picks_highest_mean_pitch_excluding_short_and_drum_tracks():

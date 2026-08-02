@@ -297,10 +297,6 @@ def melody_metrics(inst):
     absiv = np.abs(ivs)
     out = {
         "n_melody_notes": len(mono),
-        "pct_stepwise_or_repeat": float(np.mean(absiv <= 2)) if len(ivs) else 0,
-        "pct_repeated_notes": float(np.mean(absiv == 0)) if len(ivs) else 0,
-        "pitch_range_semitones": int(pitches.max() - pitches.min()) if len(pitches) else 0,
-        "mean_abs_interval": float(absiv.mean()) if len(ivs) else 0,
         # DISTINCT leap sizes >= 5 semitones, not total leap occurrences.
         # This project's founding thesis is "predictability x ONE calibrated
         # deviation" -- a raw occurrence count (e.g. the same +5 leap
@@ -311,12 +307,52 @@ def melody_metrics(inst):
         # distinct-count definition when hand-tuning against this metric
         # (see compose_v6.py); hitmetrics.py itself had drifted to a raw
         # count -- this reunifies the two into one definition.
-        "leap_anomaly_count": len(set(int(v) for v in absiv if v >= 5)),
         # pct of melody notes (post monophonic-reduction, same denominator as
         # n_melody_notes) whose sounding duration clears the audibility floor
         # -- see ARTICULATE_DURATION_FLOOR_S above for the threshold rationale.
         "pct_articulate_notes": float(np.mean([(n.end - n.start) >= ARTICULATE_DURATION_FLOOR_S for n in mono])) if mono else 0.0,
     }
+    # THE INTERVAL METRICS ARE OMITTED, NOT ZEROED, WHEN THERE IS NO INTERVAL.
+    #
+    # This is the "skip, don't fake a value" convention _articulation_metrics()
+    # states thirty lines above and drum_metrics() / dynamics_metrics() follow.
+    # These five used to read `... if len(ivs) else 0` -- the opposite
+    # convention, in the same dict, three lines from the comment declaring it.
+    #
+    # WHY IT MATTERED, MEASURED: search_objective.band_hinge skips absent
+    # metrics on purpose ("absent means unmeasurable for this input ... and
+    # hitmetrics' whole convention is that unmeasured is not bad") but it
+    # SCORES a fake 0. On a one-note fragment that single placeholder put
+    # pct_stepwise_or_repeat 8.01 sigma below its band floor and contributed
+    # 10.216 of a 14.335 objective total -- 71% of the objective, from a metric
+    # with no input. The finished 72-note melody scored 2.671; the one-note
+    # fragment now scores 2.745 instead of 14.335.
+    #
+    # NOTHING CHANGES AT FULL LENGTH. analyze() requires >= 8 melody notes on
+    # the unnamed path, all five keys are present whenever len(mono) >= 2, and
+    # the composite already renormalises over whichever metrics are present
+    # (`for k in TARGETS if k in metrics`), so an omission is not a zero score.
+    # Verified: data/track_v9.mid still scores 0.88 and a generated song 0.989.
+    #
+    # Two of the five need their own justification, because a value IS
+    # computable for them and it is still not a measurement:
+    #   pitch_range_semitones  a range needs two pitches to BE a range. The old
+    #                          guard was `if len(pitches) else 0`, so a ONE-note
+    #                          fragment reported a real, legitimate-looking 0 --
+    #                          the correct span of one note, and 1.13 sigma
+    #                          below a band about melodic range.
+    #   leap_anomaly_count     len(set()) == 0 is a defined count rather than a
+    #                          0/0, so it is the weakest case here -- but "how
+    #                          many distinct leap sizes does this line use" is
+    #                          not answerable by a line with no intervals, and a
+    #                          rule that covers four interval metrics and skips
+    #                          the fifth is the drift this file keeps finding.
+    if len(ivs):
+        out["pct_stepwise_or_repeat"] = float(np.mean(absiv <= 2))
+        out["pct_repeated_notes"] = float(np.mean(absiv == 0))
+        out["mean_abs_interval"] = float(absiv.mean())
+        out["pitch_range_semitones"] = int(pitches.max() - pitches.min())
+        out["leap_anomaly_count"] = len(set(int(v) for v in absiv if v >= 5))
     out.update(_articulation_metrics(mono))
     # arch score: split melody into phrases at gaps > 1s; for each phrase,
     # +1 if first half net-rises and second half net-falls (arch), -1 if

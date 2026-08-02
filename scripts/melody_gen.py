@@ -735,10 +735,14 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
 
     `prefix` is an optional list of records already fixed immediately before
     `onsets` -- motif.develop()'s tail variation, where the head of a cell is
-    held and only the tail is resampled. The prefix seeds the PPM contexts, the
-    previous pitch, the running range and the leap budget, so the resampled tail
-    continues the line rather than restarting mid-cell. Prefix records are NOT
-    returned; the caller already holds them.
+    held and only the tail is resampled, and ROADMAP Phase 5's beam search,
+    where whole finished phrases are handed over. The prefix seeds the PPM
+    contexts, the previous pitch, the running range and the leap budget, so the
+    resampled tail continues the line rather than restarting mid-cell. Whether
+    it also seeds the NCT rules' `phrase_prev` depends on the gap between it and
+    `onsets[0]` -- see `prefix_ends_phrase` below, which is the difference
+    between those two callers. Prefix records are NOT returned; the caller
+    already holds them.
 
     Returns (records, diagnostics).  diagnostics records how often each hard
     filter was the thing that removed a candidate -- a filter that never fires
@@ -798,6 +802,35 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
         chosen.append((pitch, outcome, pr))
         n_prefix += 1
 
+    # Does a PHRASE BOUNDARY separate the prefix from these onsets?
+    #
+    # The prefix seam has two callers with opposite needs and, until this was
+    # measured, one answer. motif.develop()'s tail variation holds the head of a
+    # 2-bar cell and resamples its tail: the held note is in the SAME phrase as
+    # the first resampled one, so its pitch must carry, and that is what the
+    # `if n_prefix` branch below was written for. A phrase-by-phrase search
+    # (ROADMAP Phase 5) hands over a whole finished phrase, with the rhythm
+    # sampler's own rest between -- and there the held note is on the far side
+    # of a gap nct_classify refuses to look across. Taking it as `phrase_prev`
+    # regardless let a dissonance be prepared or resolved over a rest, which is
+    # the one thing the phrase rule exists to forbid.
+    #
+    # MEASURED before the fix: over 40 seeds, 33 put a strong beat immediately
+    # after the first phrase rest of a 12-bar section, and the prefixed call
+    # leaked the previous phrase's last pitch into the NCT check on 33 of 33 --
+    # while the identical un-split call computes None at every one of them,
+    # because ends_phrase[i-1] is True at a real boundary. The disagreement was
+    # total, and it was invisible: both calls return a legal melody.
+    #
+    # Computed with the same gap rule ends_phrase uses below, so the two ends of
+    # a boundary cannot disagree about where it is.
+    prefix_ends_phrase = False
+    if prefix and onsets:
+        last = prefix[-1]
+        gap = ((onsets[0]["bar"] * 4 + onsets[0]["beatInBar"])
+               - (last["bar"] * 4 + last["beatInBar"] + last["durBeats"]))
+        prefix_ends_phrase = gap >= PHRASE_GAP_BEATS - 1e-9
+
     ends_phrase = []
     for i, on in enumerate(onsets):
         if i + 1 >= len(onsets):
@@ -818,12 +851,15 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
         # model was trained.
         nxt = None if ends_phrase[i] else onsets[i + 1]
         # At i == 0 there IS a previous note in the phrase when a prefix was
-        # supplied -- the held head of a tail variation is in the same phrase as
-        # the tail being resampled. Treating it as phrase-initial would exempt
-        # the first resampled note from the NCT preparation rules the head just
-        # created an obligation under.
+        # supplied and no rest separates them -- the held head of a tail
+        # variation is in the same phrase as the tail being resampled. Treating
+        # it as phrase-initial would exempt the first resampled note from the
+        # NCT preparation rules the head just created an obligation under.
+        # Across a phrase rest the opposite holds, and `prefix_ends_phrase`
+        # above is which of the two this call is.
         if i == 0:
-            phrase_prev = chosen[-1][0] if n_prefix else None
+            phrase_prev = (chosen[-1][0]
+                           if n_prefix and not prefix_ends_phrase else None)
         else:
             phrase_prev = None if ends_phrase[i - 1] else prev_pitch
 
@@ -1007,6 +1043,7 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
     diag["distinctLeapSizes"] = sorted(leap_sizes)
     diag["window_lo"], diag["window_hi"] = win_lo, win_hi
     diag["nPrefix"] = n_prefix
+    diag["prefixEndsPhrase"] = prefix_ends_phrase
     return [r for _, _, r in chosen[n_prefix:]], diag
 
 

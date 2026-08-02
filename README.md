@@ -21,8 +21,8 @@ every number below.
 Measurement, analysis, generation and search all work. The composer writes whole
 songs from corpus models and a beam search emits a family of them. What none of
 it has is evidence that the results are good rather than merely legal — and the
-search's own instrumentation says it is currently trading a metric it cannot see
-for a 2% gain in the one it can.
+search's own instrumentation still reports its output as *more predictable than
+real songs are*, which is the one thing no metric here can adjudicate.
 
 - **Measurement works.** [`scripts/hitmetrics.py`](scripts/hitmetrics.py)
   computes 34 metrics (melody/rhythm/harmony/structure/drums/dynamics) on any
@@ -65,27 +65,39 @@ for a 2% gain in the one it can.
   Theorytab publishes one tab per distinct section. Lengths, cadence landings,
   pickup and swing rates *are* corpus-derived. `python scripts/form.py
   --measure` prints the split.
-- **There is a search, and it does not yet earn its place.**
+- **There is a search, and it only just earns its place.**
   [`scripts/search.py`](scripts/search.py) is the Phase 5 beam: it commits
   phrase by phrase (only at real phrase boundaries — anywhere else the sampler
   fabricates a phrase ending), ranks by rank-within-slot rather than by any
   fixed threshold, and emits a **candidate family of 12 unattended** across the
   corpus tempo band and both harmony modes.
 
-  Its other exit criterion **fails, and the failure is the point.** Against a
-  *matched* control at the same draw budget, the beam improves the objective
-  2.2828 → 2.2305 (2%) while held-out `arch_score` moves 0.4496 → **1.0152** |z|
-  away from the corpus, and held-out corpus log-likelihood goes to −0.55 — the
-  output is *more* predictable than real songs are. The mechanism is structural:
-  `arch_score` is a per-phrase shape and a beam commits phrase 1 before seeing
-  phrases 2–4, where whole-section rejection can trade across them. Removing
-  selection entirely restores the baseline, so selection is the cause.
+  Its other exit criterion **failed on the first attempt**, which is the most
+  useful thing this phase produced. The roadmap asked for held-out
+  instrumentation "from day one so overfitting is visible immediately rather
+  than in six months"; it took one run, and it caught its own author's design.
+  The beam improved its objective while drifting on held-out `arch_score`
+  (|z| 0.4496 → 1.0152) — because `arch_score` is a **mean over phrases**, the
+  exact axis a phrase-by-phrase beam commits along, and it had been wrongly
+  classified as a length-accumulating metric and left out of the per-slot
+  signal.
 
-  The roadmap asked for held-out instrumentation "from day one so overfitting is
-  visible immediately rather than in six months". It took one run, and it caught
-  its own author's design. See [`DECISIONS.md`](DECISIONS.md) §12 — including
-  the first version of that A/B, which was confounded by its own control and
-  overstated the effect by ~40%.
+  It passes now, and the fix needed care: the obvious one is a trap. `arch_score`'s
+  band is a band on a *mean*, so applied per phrase it admits only 0 — a search
+  told to hit it would drive every phrase flat, land dead centre of the band, and
+  have deleted phrase shape from the music. The corpus is 17.8% arches and 10.7%
+  valleys against 71.6% neutral, so the per-slot target is that **distribution**,
+  which is two-sided and cannot be won by flattening. Beam `arch_score` improved
+  1.0152 → 0.7627, and at the section unit the sign reversed — from 1.19× an
+  unselected draw to 0.79×.
+
+  **Three residuals survive**: the beam still lags whole-section rejection on
+  `arch_score`, its output is still *more predictable than real songs* by
+  held-out log-likelihood, and it now averages 0.25 metrics out of band where it
+  averaged 0. See [`DECISIONS.md`](DECISIONS.md) §12 — including the first
+  version of the A/B, which was confounded by its own control and overstated the
+  effect by ~40%, and §12.10 on why moving `arch_score` into the objective is not
+  simply burying the failure.
 - **What is still missing is evidence.** No human has listened to any of this.
   Expect the candidates to be plausible and boring — that is the documented
   failure mode of corpus-statistical generation, and no amount of metric
@@ -184,7 +196,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 652 passed, 2 skipped
+pytest tests/ -q                              # 653 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -283,9 +295,8 @@ Further limits, plain:
 
 ## What's next
 
-Phases 0–4 are executed. **Phase 5 is attempted, not done** — its second exit
-criterion fails, measured rather than quietly passed, and `compose.py`'s default
-path is deliberately still the Phase 4 one. **Phase 6 is the ear check**, which has
+Phases 0–5 are executed, Phase 5 on its second attempt and with three named
+residuals. **Phase 6 is the ear check**, which has
 never happened, which every automated gate in this repo is explicitly not a
 substitute for, and which Phase 5's own result now argues for directly: a beam
 that improves its objective while drifting away from the corpus on a metric it

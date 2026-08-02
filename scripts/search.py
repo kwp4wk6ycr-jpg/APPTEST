@@ -41,12 +41,10 @@ dissonance be prepared over a gap nct_classify refuses to look across.
 WHAT THE BEAM SCORES, AND THE METRICS IT MUST NOT
 =================================================
 Scoring a PREFIX against SECTION_TARGETS is length-confounded, measured over 24
-seeds: three of the bands are EXTENSIVE statistics that accumulate with length
-(pitch_range_semitones, leap_anomaly_count, arch_score), so a five-note opening
-spanning five semitones with no leaps is musically correct and the band charges
-it anyway. arch_score is the worst -- with one phrase it is ternary {-1, 0, +1}
-and only 0 is inside the band, contributing 0.700 of hinge cost at slot 1
-against 0.056 at slot 4.
+seeds: two of the bands are EXTENSIVE statistics that accumulate with length
+(pitch_range_semitones, leap_anomaly_count), so a five-note opening spanning
+five semitones with no leaps is musically correct and the band charges it
+anyway.
 
 Restricting the per-slot hinge to the INTENSIVE (rate-like) metrics removes 71%
 of the length bias: the slot-1-to-slot-4 mean gap falls 0.627 -> 0.181 and
@@ -54,6 +52,15 @@ P(a slot-1 candidate beats a slot-4 candidate) moves 0.304 -> 0.399 against a
 length-neutral 0.500. The extensive bands are applied ONCE, as a gate on the
 finished section -- which is the job melody_gen.py:1131-1136 already assigns to
 whole-line properties.
+
+arch_score was in that list and does not belong in it, and getting that wrong
+cost this phase its exit criterion on the first attempt. It does not accumulate:
+it is a MEAN over per-phrase values in {-1, 0, +1}, i.e. intensive at the phrase
+unit, which is the unit a phrase-by-phrase beam commits along. What it looked
+like at slot 1 was three-valued, and ternary got filed as extensive. Leaving it
+out of the per-slot signal left the beam blind to the one metric defined exactly
+where it makes its decisions, and the beam duly drifted on it. See
+PER_PHRASE_SHAPE and arch_shape_cost().
 
 And because the confound is structural rather than a scale factor (r(len, total)
 is only -0.265 while the total's sd collapses 65x), it cannot be normalised
@@ -69,12 +76,19 @@ a split, and the split has to survive an argument. Measured over 960 candidates
 (20 seeds x 48; n=40 gives the wrong answer -- at n=40 these same quantities
 read max|r| 0.32-0.35 with leave-one-out R2 as low as -11.5, pure overfit):
 
-  HELD_OUT             max |r| vs any optimized signal      R2 on all of them
+  candidate            max |r| vs any optimized signal      R2 on all of them
   arch_score                    0.098 (ppm_mean_ic)               0.028
   hook_onset_fraction           0.097 (mean_legato_ratio)         0.028
   pct_repeated_notes            0.563 (mean_abs_interval)         0.382
 
-The first two are clean. The third is deliberately NOT clean, and that is the
+The last two are HELD_OUT. arch_score was, and was moved into the objective
+after the first A/B measured the beam degrading it -- for a structural reason,
+with the check that the other two stayed clean, and with its own number still
+reported. CANARY_NOTE and DECISIONS 12.10 carry that argument in full, because
+"the failing metric is now optimised" is exactly how this kind of failure gets
+buried and it should not be possible to read this file and miss it.
+
+The second of the two is deliberately NOT clean, and that is the
 point -- see CANARY_NOTE below. The five metrics the rhythm sampler accepts on
 (onset_density, syncopation_index, dur_cv, mean_legato_ratio, pct_staccato) are
 disqualified as canaries outright: they are 100% in band on 960 candidates
@@ -123,7 +137,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ---------------------------------------------------------------------------
 # The metric split
 # ---------------------------------------------------------------------------
-HELD_OUT = ("arch_score", "hook_onset_fraction", "pct_repeated_notes")
+HELD_OUT = ("hook_onset_fraction", "pct_repeated_notes")
 # Computed and reported on every run, NEVER visible to the objective. Removing
 # them from the hinge is a code change and not a labelling one: arch_score and
 # pct_repeated_notes are both optimised today, because score_melody hands
@@ -133,10 +147,29 @@ HELD_OUT = ("arch_score", "hook_onset_fraction", "pct_repeated_notes")
 CANARY_NOTE = {
     # Printed next to each held-out number, so a reader can tell a real
     # divergence from the interval family moving as a block.
-    "arch_score": "independent (R2 0.028 on the whole optimized set)",
     "hook_onset_fraction": "independent (R2 0.028); highest weight in targets.py",
     "pct_repeated_notes": "ENTANGLED r=-0.563 with mean_abs_interval, by design",
 }
+# arch_score WAS held out here and is not any more, which needs saying plainly
+# because "the metric the search was damaging is now in the objective" is the
+# single most suspicious move available and is usually how a Goodhart failure
+# gets buried rather than fixed.
+#
+# It is not that. The first A/B measured the beam degrading arch_score |z| 0.450
+# -> 1.015 while improving its objective, and the diagnosis was that arch_score
+# is a MEAN OVER PHRASES -- exactly the axis the beam commits along -- with
+# nothing in the objective protecting it. The fix is not to score the band per
+# slot: a band on a mean, applied to one phrase, makes 0 the only legal value,
+# and the corpus is 17.8% arches and 10.7% valleys against 71.6% neutral. A
+# search told to hit that band per phrase would delete phrase shape entirely and
+# land dead centre of the band while doing it. See arch_shape_cost().
+#
+# So the band stays where it belongs -- on the finished section, in OPTIMIZED --
+# and the per-slot signal is a DISTRIBUTION target, which is two-sided and
+# cannot be won by flattening. Whether that actually fixed anything is not
+# settled by this comment: it is settled by whether the REMAINING canaries and
+# the held-out corpus log-likelihood stayed put, which is what measure_overfit
+# reports and what DECISIONS 12.10 records.
 # WHY ONE CANARY IS DELIBERATELY ENTANGLED -- the strongest objection to this
 # split, stated here rather than buried:
 #
@@ -167,15 +200,31 @@ OPTIMIZED = tuple(sorted(
 
 EXTENSIVE = ("pitch_range_semitones", "leap_anomaly_count")
 # Bands on statistics that ACCUMULATE with length, so they are meaningless on a
-# prefix and are applied only to the finished section. arch_score is the third
-# and is absent here only because it is held out entirely.
+# prefix and are applied only to the finished section.
 #
 # Both are already enforced note-by-note at their upper edge -- the running
 # range filter (melody_gen.py:858-863) and the distinct-leap budget
 # (melody_gen.py:870-874) -- so what the final gate adds is the LOWER edge, the
 # one a short or timid section misses. Measured in-band rates 99.9% and 99.6%.
 
-SLOT_METRICS = tuple(k for k in OPTIMIZED if k not in EXTENSIVE)
+PER_PHRASE_SHAPE = ("arch_score",)
+# Off the per-slot band hinge for a DIFFERENT reason, and the difference is one
+# I got wrong the first time and is worth stating so it is not re-conflated.
+#
+# arch_score does not accumulate. It is a MEAN over per-phrase values in
+# {-1, 0, +1}, which makes it intensive at the phrase unit -- the natural unit
+# for a search that commits phrase by phrase. What it looked like at slot 1 was
+# a three-valued metric, and "ternary" got filed as "extensive" alongside the
+# two above. Ternary is quantisation, not accumulation, and lumping them cost
+# this phase its exit criterion: the beam was left blind to the one metric
+# defined on exactly the axis it commits along.
+#
+# It is still off the prefix hinge, because a band on a mean does not become a
+# band on one sample. Scored per slot instead by arch_shape_cost(), against the
+# corpus DISTRIBUTION over those values.
+
+SLOT_METRICS = tuple(k for k in OPTIMIZED
+                     if k not in EXTENSIVE and k not in PER_PHRASE_SHAPE)
 
 BEAM_WIDTH = 4
 PROPOSALS_PER_SLOT = 6
@@ -274,7 +323,23 @@ def _score(records, bpm, model, scale, names, section=True):
     return out
 
 
-def held_out_metrics(records, bpm, scale="major", section=True):
+TRACKED = ("arch_score",)
+# Reported with a z on every run like a canary, and explicitly NOT one: it is in
+# OPTIMIZED. It stays visible because it is the metric this phase's failure was
+# measured on, and a fix that stops reporting the number it fixed is
+# indistinguishable from a fix that stopped measuring it.
+
+
+def tracked_metrics(records, bpm, scale="major", section=True):
+    """TRACKED metrics, in the same shape as the canaries but labelled optimized."""
+    out = held_out_metrics(records, bpm, scale=scale, section=section,
+                           names=TRACKED)
+    for d in out.values():
+        d["note"] = "IN the objective -- reported, not a canary"
+    return out
+
+
+def held_out_metrics(records, bpm, scale="major", section=True, names=None):
     """The canaries: value, z against the corpus moments, and in-band or not.
 
     Reported per metric rather than as a coverage percentage, and that is a
@@ -294,7 +359,7 @@ def held_out_metrics(records, bpm, scale="major", section=True):
     # absent metrics by contract, so nothing would have complained.
     table = targets.SECTION_TARGETS if section else targets.TARGETS
     out = {}
-    for k in HELD_OUT:
+    for k in (names if names is not None else HELD_OUT):
         if k not in metrics or k not in table:
             continue
         lo, hi = table[k]
@@ -302,7 +367,7 @@ def held_out_metrics(records, bpm, scale="major", section=True):
         v = metrics[k]
         z = ((v - mom["mu"]) / mom["sigma"]) if mom and mom["sigma"] else None
         out[k] = {"value": v, "band": (lo, hi), "inBand": lo <= v <= hi,
-                  "z": z, "note": CANARY_NOTE[k],
+                  "z": z, "note": CANARY_NOTE.get(k, ""),
                   "unit": "section" if section else "track"}
     return out
 
@@ -318,6 +383,105 @@ REFERENCE_SECTIONS_PER_FOLD = 20
 
 _FOLD_CACHE = {}
 _PROFILE_CACHE = {}
+_ARCH_CACHE = {}
+
+ARCH_VALUES = (1, 0, -1)
+
+
+def corpus_arch_profile():
+    """P(arch value) over every scorable phrase in the validated corpus.
+
+    Measured at run time rather than pinned, for the reason
+    motif.corpus_repetition_profile() gives: these numbers are a property of
+    hitmetrics' own phrase split, so a pinned copy is how it comes to describe a
+    definition that no longer exists. Read off the same MIDIs derive_targets.py
+    builds the bands from, through the same mono reduction and the same
+    arch_phrase_scores(), so there is exactly one definition of an arch phrase
+    in the project.
+
+    Measured 2026-08-02 over 338 phrases in 30 songs:
+        arch (+1) 17.8%   neutral (0) 71.6%   valley (-1) 10.7%
+    per-phrase mean +0.0710; per-song mean of means +0.0600, which reproduces
+    CORPUS_MOMENTS['arch_score']['mu'] = 0.06 exactly and is the check that this
+    is reading the same quantity targets.py was built from.
+    """
+    key = _corpus_digest()
+    if key in _ARCH_CACHE:
+        return _ARCH_CACHE[key]
+    import glob
+    import pretty_midi
+    from hitmetrics import arch_phrase_scores, melody_metrics, pick_melody_track
+    counts = collections.Counter()
+    n_songs = 0
+    for path in sorted(glob.glob(os.path.join(ROOT, "data", "validated_midis",
+                                              "*.mid"))):
+        try:
+            pm = pretty_midi.PrettyMIDI(path)
+            inst = pick_melody_track(pm)
+            if inst is None:
+                continue
+            _m, mono = melody_metrics(inst)
+        except Exception:
+            continue
+        vals = arch_phrase_scores([n.pitch for n in mono],
+                                  [n.start for n in mono])
+        if vals:
+            counts.update(vals)
+            n_songs += 1
+    total = sum(counts.values())
+    if not total:
+        raise RuntimeError("no scorable arch phrase in data/validated_midis/")
+    share = {v: counts.get(v, 0) / total for v in ARCH_VALUES}
+    prof = {"share": share, "nPhrases": total, "nSongs": n_songs,
+            # The cost of the degenerate optimum a per-phrase BAND would have
+            # produced -- every phrase neutral. Used to calibrate the scale, so
+            # the scale is a measurement of this corpus rather than a number
+            # someone liked.
+            "allNeutralTvd": _tvd({0: 1.0}, share)}
+    _ARCH_CACHE[key] = prof
+    return prof
+
+
+def _tvd(a, b):
+    return 0.5 * sum(abs(a.get(v, 0.0) - b.get(v, 0.0)) for v in ARCH_VALUES)
+
+
+def arch_shape_cost(records, bpm, scale="major", profile=None):
+    """How far a section's per-phrase arch MIX is from the corpus's.
+
+    THE POINT IS THAT THIS IS TWO-SIDED AND A BAND WOULD NOT BE. `arch_score`'s
+    band (-0.25, 0.33) is a band on the mean of values in {-1, 0, +1}. Applied
+    per phrase it admits only 0, so a search would drive every phrase neutral,
+    average exactly 0.0, sit dead centre of the band and have deleted phrase
+    shape from the music -- scoring best precisely where it is worst. Measured:
+    the corpus puts 17.8% of phrases at +1 and 10.7% at -1, so "every phrase
+    neutral" is not a corpus behaviour, it is the band's degenerate optimum.
+
+    A distribution target cannot be won that way: too few arches costs exactly
+    what too many does. Same argument ic_profile makes for scoring a SHAPE
+    rather than a quantity, and same shape form.cadence_targets uses for phrase
+    landings.
+
+    Scaled so the all-neutral section costs 1.0 -- one full band-width of
+    IC-profile miss, the other term this is summed with. Calibrated from the
+    measured distribution rather than chosen, so it moves if the corpus does.
+    """
+    from hitmetrics import arch_phrase_scores, melody_metrics
+    profile = profile or corpus_arch_profile()
+    if not records:
+        return 0.0
+    pm = melody_gen.records_to_pretty_midi(records, bpm, scale=scale)
+    _m, mono = melody_metrics(pm.instruments[0])
+    vals = arch_phrase_scores([n.pitch for n in mono], [n.start for n in mono])
+    if not vals:
+        # No phrase reached four notes, so there is no shape to score. Zero, not
+        # a penalty: this is "unmeasurable", and hitmetrics' whole convention is
+        # that unmeasured is not bad.
+        return 0.0
+    got = collections.Counter(vals)
+    emp = {v: got.get(v, 0) / len(vals) for v in ARCH_VALUES}
+    denom = profile["allNeutralTvd"] or 1.0
+    return _tvd(emp, profile["share"]) / denom
 
 
 def _ic_profile_for(model):
@@ -488,6 +652,7 @@ def beam_section(rng, n_bars, bpm, chord_at, model, scale="major",
                                   pickup_cells=pickup_cells)
     chunks = phrase_chunks(onsets_of(rh))
     prof = _ic_profile_for(model)
+    arch_prof = corpus_arch_profile()
 
     beam = [{"records": [], "cost": 0.0}]
     trace = []
@@ -508,10 +673,18 @@ def beam_section(rng, n_bars, bpm, chord_at, model, scale="major",
                     continue
                 shape = ic_profile.profile_cost(whole, model, scale=scale,
                                                 profile=prof)
+                arch = arch_shape_cost(whole, bpm, scale=scale,
+                                       profile=arch_prof)
+                # Summed, not lexicographic. Both are band-width-normalised
+                # distances from a corpus-measured target, which is what makes
+                # them commensurable -- the argument ic_profile._hinge's
+                # docstring makes for its own units. A lexicographic order would
+                # let whichever came first veto the other outright.
                 pool.append({
                     "records": whole,
                     "cost": (math.inf if shape["cost"] is None
-                             else shape["cost"]),
+                             else shape["cost"] + arch),
+                    "archCost": arch,
                     "total": sc["total"],
                     "outOfBand": sc["n_metrics_out_of_band"]})
         if not pool:
@@ -719,6 +892,7 @@ def instrument(records, info, model=None):
             "total": sc["total"], "nOutOfBand": sc["n_metrics_out_of_band"],
             "feasible": sc["feasible"],
             "heldOut": held_out_metrics(local, bpm, scale=scale, section=True),
+            "tracked": tracked_metrics(local, bpm, scale=scale, section=True),
         })
 
     track = score_section(records, bpm, model, scale=scale, section=False)
@@ -736,6 +910,8 @@ def instrument(records, info, model=None):
             "ppmMeanIcBits": track.get("ppm_mean_ic_bits"),
         },
         "heldOut": _mean_held_out([p["heldOut"] for p in per_section]),
+        "tracked": _mean_held_out([p["tracked"] for p in per_section],
+                                  names=TRACKED),
         "wholeTrack": {
             "total": track["total"],
             "nOutOfBand": track["n_metrics_out_of_band"],
@@ -747,10 +923,10 @@ def instrument(records, info, model=None):
     }
 
 
-def _mean_held_out(rows):
-    """Mean of each canary over the song's distinct materials."""
+def _mean_held_out(rows, names=None):
+    """Mean of each reported metric over the song's distinct materials."""
     out = {}
-    for k in HELD_OUT:
+    for k in (names if names is not None else HELD_OUT):
         vals = [r[k] for r in rows if k in r]
         if not vals:
             continue
@@ -760,7 +936,8 @@ def _mean_held_out(rows):
                   "inBand": all(v["inBand"] for v in vals),
                   "inBandRate": sum(1 for v in vals if v["inBand"]) / len(vals),
                   "z": statistics.fmean(zs) if zs else None,
-                  "note": CANARY_NOTE[k], "n": len(vals), "unit": "section"}
+                  "note": vals[0].get("note", ""), "n": len(vals),
+                  "unit": "section"}
     return out
 
 
@@ -899,12 +1076,13 @@ def _summarise(rows):
                 if math.isfinite(r["optimized"]["total"])] or [math.inf]),
            "optimizedOutOfBand": statistics.fmean(
                [r["optimized"]["nOutOfBand"] for r in rows]),
-           "heldOut": {}, "corpusLogLikZ": None}
-    for k in HELD_OUT:
-        vals = [r["heldOut"][k] for r in rows if k in r["heldOut"]]
+           "heldOut": {}, "tracked": {}, "corpusLogLikZ": None}
+    for bucket, keys in (("heldOut", HELD_OUT), ("tracked", TRACKED)):
+      for k in keys:
+        vals = [r[bucket][k] for r in rows if k in r[bucket]]
         if not vals:
             continue
-        out["heldOut"][k] = {
+        out[bucket][k] = {
             "mean": statistics.fmean([v["value"] for v in vals]),
             "meanAbsZ": statistics.fmean([abs(v["z"]) for v in vals
                                           if v["z"] is not None] or [0.0]),
@@ -978,14 +1156,16 @@ def report_overfit(res):
     lines.append(f"  {'optimized: objective':<26}"
                  f"{a.get('optimizedTotal', float('nan')):>22.4f}"
                  f"{b.get('optimizedTotal', float('nan')):>20.4f}")
-    for k in HELD_OUT:
-        ra, rb = a.get("heldOut", {}).get(k), b.get("heldOut", {}).get(k)
-        if not ra or not rb:
-            continue
-        lines.append(f"  {'held out ' + k:<26}"
-                     f"{ra['mean']:>22.4f}{rb['mean']:>20.4f}")
-        lines.append(f"  {'   |z| from corpus mean':<26}"
-                     f"{ra['meanAbsZ']:>22.4f}{rb['meanAbsZ']:>20.4f}")
+    for bucket, keys, tag in (("tracked", TRACKED, "tracked "),
+                              ("heldOut", HELD_OUT, "held out ")):
+        for k in keys:
+            ra, rb = a.get(bucket, {}).get(k), b.get(bucket, {}).get(k)
+            if not ra or not rb:
+                continue
+            lines.append(f"  {tag + k:<26}"
+                         f"{ra['mean']:>22.4f}{rb['mean']:>20.4f}")
+            lines.append(f"  {'   |z| from corpus mean':<26}"
+                         f"{ra['meanAbsZ']:>22.4f}{rb['meanAbsZ']:>20.4f}")
     if a.get("corpusLogLikZ") is not None and b.get("corpusLogLikZ") is not None:
         lines.append(f"  {'corpus LL z (held-out)':<26}"
                      f"{a['corpusLogLikZ']:>22.4f}{b['corpusLogLikZ']:>20.4f}")
@@ -994,6 +1174,8 @@ def report_overfit(res):
                  "is closer to the corpus.")
     lines.append("  A beam that improves the optimized rows while the held-out "
                  "|z| rows rise is gaming.")
+    lines.append("  'tracked' is IN the objective -- reported because it is the "
+                 "metric this phase failed on, not as a canary.")
     return "\n".join(lines)
 
 

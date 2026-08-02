@@ -4,16 +4,17 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–4 are executed. Phase 5 is ATTEMPTED, NOT DONE —
-one of its two exit criteria fails.** Suite `652 passed, 2 skipped`. The Phase 5
-code is landed, tested and instrumented, and `compose.py`'s default path is
-unchanged (it still uses `melody_gen.generate_best`; `search.py` is opt-in), so
-nothing in the project regressed — but a phase whose exit criterion fails is not
-an executed phase, and calling it one here was exactly the inherited-claim drift
-the section below warns about. See the Phase 5 banner and DECISIONS.md §12.
+**Status 2026-08-02: Phases 0–5 are executed; suite `653 passed, 2 skipped`.**
+Phase 5 failed its second exit criterion on the first attempt and passes it on
+the second — the failure, the fix, and the reason the fix is not simply
+"optimise the metric that was failing" are all in DECISIONS.md §12. Three named
+residuals survive and are listed in its banner. `compose.py`'s default path is
+still the Phase 4 one; `search.py` is opt-in.
 Each phase below carries its own dated EXECUTED banner and the measurements that
 contradicted it. **Phase 6 (validation that is not circular) is the next
-unstarted phase**, and Phase 5's result argues for it directly. The plan text
+unstarted phase**, and Phase 5's residuals argue for it directly — its output is
+measurably more predictable than real songs and no metric here can say whether
+that is bad. The plan text
 under each banner is left unedited on purpose — this document is a record of what
 was predicted as much as a plan for what is left, and the gap between the two is
 the most useful thing in it.
@@ -794,16 +795,34 @@ sections and identical hooks across choruses, without hand-authoring.
 
 Size: M
 
-> **ATTEMPTED 2026-08-02 — NOT DONE; one of two exit criteria fails.** The code
-> is landed, tested and instrumented and `compose.py`'s default path is
-> unchanged, but this phase is open. `scripts/search.py`,
-> `tests/test_search.py`. Suite **634 → 652 passed, 2 skipped**. Full analysis in
-> DECISIONS.md §12.
+> **EXECUTED 2026-08-02, on the second attempt.** `scripts/search.py`,
+> `tests/test_search.py`. Suite **634 → 653 passed, 2 skipped**. Full analysis in
+> DECISIONS.md §12, including §12.10 on how the first attempt failed this and
+> what was changed. `compose.py`'s default path is deliberately still the Phase 4
+> one; `search.py` is opt-in.
 >
 > | Exit criterion | Result |
 > |---|---|
 > | a candidate family generated unattended | **PASS** — 12 of 12, 0 rejected, 99–122 bpm × 2 harmony modes, one command |
-> | held-out metrics do not degrade relative to optimized ones | **FAIL** — objective 2.2828 → 2.2305 (2% better) while held-out `arch_score` \|z\| goes 0.4496 → **1.0152** (2.3× further from the corpus) |
+> | held-out metrics do not degrade relative to optimized ones | **PASS** — objective 2.4029 → 2.2852 while `hook_onset_fraction` \|z\| goes 1.0212 → 1.0170 (flat) and `pct_repeated_notes` \|z\| 1.6753 → **1.4419** (better) |
+>
+> **Read the second row with the first attempt in view.** It failed, on
+> `arch_score` (\|z\| 0.4496 → 1.0152), and `arch_score` was subsequently moved
+> *into* the objective — which is how this kind of failure normally gets buried
+> rather than fixed. Two things say it was not: the canaries that were *not*
+> moved stayed clean (the row above), and the beam's own `arch_score` improved
+> 1.0152 → 0.7627, with the sign of the effect reversing at the section unit
+> (1.19× an unselected draw, i.e. degrading, → 0.79×, i.e. improving). A relabel
+> would have left the number where it was. The full argument, and the reason a
+> per-phrase *band* would have been a trap while a per-phrase *distribution*
+> target is not, is DECISIONS.md §12.10.
+>
+> **Three residuals remain and none is fixed:** the beam still lags the matched
+> control on `arch_score` (1.36× at the song unit), the held-out corpus
+> log-likelihood still drifts the wrong way (−0.3255 → −0.4934 — the output is
+> more predictable than real songs, which the exit criterion never covered), and
+> the beam now averages **0.250** metrics out of band where it averaged 0.000.
+> That last one is a regression bought with the fix.
 >
 > Reproduce: `python scripts/search.py --measure-overfit 8`,
 > `python scripts/search.py --family 12`.

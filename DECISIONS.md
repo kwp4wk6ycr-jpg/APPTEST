@@ -1161,3 +1161,102 @@ Three findings, one of them a correction:
    0.303 and there is no floor. Contour separates just as cleanly (0.506 vs
    1.000), so nothing hinged on it — but the claim was stated before it was
    checked, which is the failure mode this file exists for.
+
+### 12.10 The fix, and the analytical error that caused the failure
+
+§12.6 recorded the beam degrading held-out `arch_score` while improving its
+objective. The diagnosis was greedy commitment; the *cause* was narrower and it
+was mine.
+
+**`arch_score` was misclassified as extensive.** `EXTENSIVE` is for bands on
+statistics that accumulate with length — `pitch_range_semitones` and
+`leap_anomaly_count` genuinely do. `arch_score` does not: it is a **mean over
+per-phrase values in {−1, 0, +1}**, which makes it *intensive at the phrase
+unit* — the exact unit a phrase-by-phrase beam commits along. What it looked
+like at slot 1 was three-valued, and ternary got filed as extensive. The result
+was that the beam was blind to the one metric defined precisely where it makes
+its decisions, and it drifted on it.
+
+**But the obvious fix is a trap, and the measurement caught it before the code
+did.** Scoring the band per slot fails: `(−0.25, 0.33)` is a band on the mean,
+so applied to one phrase it admits **only 0**. A search told to hit it per
+phrase drives every phrase neutral, averages exactly 0.0, lands dead centre of
+the band — and has deleted phrase shape from the music, scoring best exactly
+where it is worst. The corpus refuses that shape:
+
+| per-phrase value | count | share |
+|---|---|---|
+| arch (+1) | 60 | **17.8%** |
+| neutral (0) | 242 | **71.6%** |
+| valley (−1) | 36 | **10.7%** |
+
+338 phrases, 30 songs. Per-phrase mean +0.0710; per-song mean of means +0.0600,
+which reproduces `CORPUS_MOMENTS['arch_score']['mu']` exactly and is the check
+that this reads the same quantity `targets.py` was built from.
+
+**So the per-slot signal is a distribution target, not a band** —
+`arch_shape_cost()`, total variation distance from that mix, scaled so the
+all-neutral degenerate optimum costs 1.0 (one band-width of the IC-profile term
+it is summed with; calibrated from the measured distribution, not chosen). Two-
+sided: too few arches costs exactly what too many does, so it cannot be won by
+flattening. Same argument `ic_profile` makes for scoring a shape, same form
+`form.cadence_targets` uses for phrase landings. `hitmetrics.arch_phrase_scores`
+was extracted so there is one definition of an arch phrase, not two.
+
+#### Did it work? Partly, and the honest answer needs two numbers
+
+**Section unit, 16 seeds, |z| from the corpus mean:**
+
+| arm | before | after |
+|---|---|---|
+| no selection (1 draw) | 1.3071 | 1.3071 |
+| matched rejection, 12 draws | 1.2272 (0.94×) | **0.8889** (0.68×) |
+| beam w=2 k=2 | 1.2316 (0.94×) | 0.9130 (0.70×) |
+| beam w=3 k=4 | 1.5535 (**1.19× — degrading**) | **1.0280** (**0.79× — improving**) |
+
+**The sign reversed.** The beam went from 19% worse than doing nothing to 21%
+better.
+
+**Song unit, 8 seeds, matched arms:**
+
+| | before (rej → beam) | after (rej → beam) |
+|---|---|---|
+| optimized: metrics out of band | 0.000 → 0.000 | 0.000 → **0.250** |
+| optimized: objective | 2.2828 → 2.2305 | 2.4029 → 2.2852 |
+| `arch_score` \|z\| | 0.4496 → **1.0152** | 0.5627 → **0.7627** |
+| held out `hook_onset_fraction` \|z\| | 1.0149 → 1.0170 | 1.0212 → **1.0170** |
+| held out `pct_repeated_notes` \|z\| | 1.4602 → 1.3545 | 1.6753 → **1.4419** |
+| corpus log-lik z | −0.4072 → −0.5547 | −0.3255 → **−0.4934** |
+
+#### Why this is not "burying the failure by optimising the failing metric"
+
+That is the single most suspicious move available and it deserves the scrutiny,
+so the argument is stated rather than assumed. Two independent pieces of
+evidence:
+
+1. **The canaries that did not move stayed clean.** `hook_onset_fraction` and
+   `pct_repeated_notes` were held out before the change, are held out after it,
+   and the change did not touch them. If the blind spot had merely relocated, it
+   would relocate into these. It did not — one is flat and one improved. This is
+   the actual test, and it is now asserted in `tests/test_search.py` with a
+   bound that must not be widened to make it pass.
+2. **The music changed.** A pure relabel leaves `arch_score` where it was and
+   stops reporting it. Instead the beam's own arch \|z\| improved 1.0152 →
+   0.7627, and at the section unit the sign of the effect reversed. Same metric,
+   same seeds, same code path as the failure. `arch_score` is still reported on
+   every run as `tracked`, explicitly labelled *in the objective, not a canary*.
+
+#### Three residuals, none of them fixed
+
+* **The beam still lags the matched control on arch** — 0.7627 against 0.5627 at
+  the song unit (1.36×), 1.0280 against 0.8889 at the section unit (1.16×). Both
+  now beat doing nothing, so the drift is neutralised rather than eliminated.
+  Greedy commitment still costs something.
+* **The corpus log-likelihood still drifts the same way** — −0.3255 → −0.4934.
+  The beam's output remains more predictable than real songs are, and nothing in
+  this fix addressed that. It was never part of the exit criterion, which is a
+  fact about the criterion.
+* **A new regression, paid for the fix:** the beam now averages **0.250** metrics
+  out of band per section where it averaged 0.000. The arch-shape term sometimes
+  buys phrase shape with a band miss. That is a real trade and it is not
+  obviously the right one.

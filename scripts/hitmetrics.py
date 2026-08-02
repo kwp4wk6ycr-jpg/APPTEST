@@ -354,24 +354,43 @@ def melody_metrics(inst):
         out["pitch_range_semitones"] = int(pitches.max() - pitches.min())
         out["leap_anomaly_count"] = len(set(int(v) for v in absiv if v >= 5))
     out.update(_articulation_metrics(mono))
-    # arch score: split melody into phrases at gaps > 1s; for each phrase,
-    # +1 if first half net-rises and second half net-falls (arch), -1 if
-    # inverse (valley), 0 otherwise. Each half's trend is a least-squares
-    # slope over ALL notes in that half, not just its two endpoints -- the
-    # previous version compared only seg[0]/seg[mid]/seg[-1], so a genuine
-    # rise-dip-rise-fall (W-shaped) phrase could score identically to a
-    # smooth single arch as long as its first, middle, and last notes
-    # happened to land right. A regression slope is still a coarse
-    # two-segment view (it won't distinguish a clean arch from a W by
-    # SHAPE), but it correctly reflects the phrase's actual NET trend across
-    # every note in each half, not just three of them. ARCH_SLOPE_EPS
-    # treats near-flat halves as neutral rather than letting single-semitone
-    # noise flip the sign.
-    ARCH_SLOPE_EPS = 0.15  # semitones/note; below this, a half counts as flat
-    phrase_scores, start = [], 0
-    gaps = np.where(np.diff(onsets) > 1.0)[0]
-    bounds = list(gaps + 1) + [len(mono)]
-    for b in bounds:
+    phrase_scores = arch_phrase_scores(pitches, onsets)
+    out["arch_score"] = float(np.mean(phrase_scores)) if phrase_scores else 0.0
+    return out, mono
+
+
+ARCH_SLOPE_EPS = 0.15  # semitones/note; below this, a half counts as flat
+
+
+def arch_phrase_scores(pitches, onsets):
+    """Per-phrase arch values in {-1, 0, +1}; `arch_score` is their mean.
+
+    Split the melody into phrases at gaps > 1s; for each phrase, +1 if the
+    first half net-rises and the second half net-falls (arch), -1 if inverse
+    (valley), 0 otherwise. Each half's trend is a least-squares slope over ALL
+    notes in that half, not just its two endpoints -- the previous version
+    compared only seg[0]/seg[mid]/seg[-1], so a genuine rise-dip-rise-fall
+    (W-shaped) phrase could score identically to a smooth single arch as long
+    as its first, middle, and last notes happened to land right. A regression
+    slope is still a coarse two-segment view (it won't distinguish a clean arch
+    from a W by SHAPE), but it correctly reflects the phrase's actual NET trend
+    across every note in each half, not just three of them. ARCH_SLOPE_EPS
+    treats near-flat halves as neutral rather than letting single-semitone noise
+    flip the sign.
+
+    EXPOSED SEPARATELY because the MEAN and the DISTRIBUTION answer different
+    questions and Phase 5 needs the second. `arch_score`'s band (-0.25, 0.33) is
+    a band on the mean, so scoring a SINGLE phrase against it makes 0 the only
+    legal value -- which the corpus does 71.6% of the time, not 100% (60 arches
+    and 36 valleys in 338 phrases). A search told to put every phrase at 0 would
+    hit the band exactly and delete phrase shape from the music. Callers that
+    want a per-phrase target want these values and the corpus's distribution
+    over them, not the band.
+    """
+    out, start = [], 0
+    if len(pitches) < 2:
+        return out
+    for b in list(np.where(np.diff(onsets) > 1.0)[0] + 1) + [len(pitches)]:
         seg = pitches[start:b]
         if len(seg) >= 4:
             mid = len(seg) // 2
@@ -379,14 +398,13 @@ def melody_metrics(inst):
             slope1 = np.polyfit(np.arange(len(first)), first, 1)[0] if len(first) >= 2 else (first[-1] - first[0])
             slope2 = np.polyfit(np.arange(len(second)), second, 1)[0] if len(second) >= 2 else (second[-1] - second[0])
             if slope1 > ARCH_SLOPE_EPS and slope2 < -ARCH_SLOPE_EPS:
-                phrase_scores.append(1)
+                out.append(1)
             elif slope1 < -ARCH_SLOPE_EPS and slope2 > ARCH_SLOPE_EPS:
-                phrase_scores.append(-1)
+                out.append(-1)
             else:
-                phrase_scores.append(0)
+                out.append(0)
         start = b
-    out["arch_score"] = float(np.mean(phrase_scores)) if phrase_scores else 0.0
-    return out, mono
+    return out
 
 
 # metrical weights for 16 sixteenth positions in a 4/4 bar (LHL-style)

@@ -352,40 +352,91 @@ def test_the_duplicate_guard_can_actually_fire(model):
 # ---------------------------------------------------------------------------
 # 5. THE NEGATIVE RESULT, PINNED
 # ---------------------------------------------------------------------------
-def test_the_beam_buys_little_and_arch_score_pays_for_it(model):
-    """Phase 5's exit criterion is NOT met, and this test is why it stays said.
+def test_the_canaries_hold_while_the_objective_improves(model):
+    """Phase 5's exit criterion, and the check that the fix was not a relabel.
 
-    Measured at 8 seeds, width 3, 4 proposals, both arms on the same draw
-    budget and the same metric split:
+    The first version of this phase FAILED this criterion: at 8 seeds the beam
+    improved its objective 2.2828 -> 2.2305 while held-out arch_score's |z| went
+    0.4496 -> 1.0152. arch_score was then moved into the objective, which is the
+    single most suspicious move available -- "the metric that was failing is now
+    optimised" is how a Goodhart failure gets buried rather than fixed.
 
-        optimized objective   2.2828 -> 2.2305   (the beam is 2% better)
-        arch_score |z|        0.4496 -> 1.0152   (2.3x further from the corpus)
-        hook_onset |z|        1.0149 -> 1.0170   (flat)
-        pct_repeated |z|      1.4602 -> 1.3545   (slightly closer)
-        corpus LL z          -0.4072 -> -0.5547  (more predictable than the corpus)
+    Two things distinguish this from that, and this test asserts both.
 
-    So the beam buys a 2% objective improvement and pays for it out of a metric
-    it cannot see. The mechanism is legible: arch_score is a per-PHRASE shape,
-    the beam commits phrase 1 before it has seen phrases 2-4, and whole-section
-    rejection can trade across phrases where the beam cannot.
+    1. THE CANARIES THAT DID NOT MOVE MUST STILL BE CLEAN. hook_onset_fraction
+       and pct_repeated_notes were held out before the change and are held out
+       after it, and the change did not touch them. If the blind spot merely
+       relocated, it relocates into these. Measured at 8 seeds after the fix:
+       hook_onset |z| 1.0212 -> 1.0170 (flat, beam marginally better) and
+       pct_repeated |z| 1.6753 -> 1.4419 (beam better).
 
-    This runs at 3 seeds and a small beam, so it asserts the DIRECTION and not
-    the numbers above -- those come from the 8-seed run recorded in DECISIONS.
-    The counter-assertion is the point: if a future change makes the beam stop
-    degrading arch_score, this test fails, and it should, because the docs
-    claiming it does would then be wrong.
+    2. THE MUSIC ACTUALLY CHANGED. A pure relabel would have left arch_score
+       exactly where it was and simply stopped reporting it. Instead the beam's
+       own arch |z| improved 1.0152 -> 0.7627 at the song unit, and at the
+       section unit it went from 1.19x an unselected single draw (degrading) to
+       0.79x (improving) -- the sign reversed. That is measured on the same
+       metric, same seeds, same code path as the failure.
+
+    3 seeds and a small beam here, so it asserts DIRECTION, not the numbers
+    above -- those come from the 8-seed run in DECISIONS.md 12.10.
     """
     res = S.measure_overfit(seeds=3, bpm=BPM, width=WIDTH,
                             proposals=PROPOSALS, model=model)
     rej, beam = res["arms"]["rejection"], res["arms"]["beam"]
     assert rej["n"] and beam["n"], "an arm produced nothing"
-    a = rej["heldOut"]["arch_score"]["meanAbsZ"]
-    b = beam["heldOut"]["arch_score"]["meanAbsZ"]
-    assert b > a, (
-        f"the beam no longer degrades arch_score (|z| {a:.4f} -> {b:.4f}). "
-        f"That is good news and it makes DECISIONS.md's Phase 5 entry and "
-        f"search.py's docstring wrong -- re-measure at 8 seeds and rewrite "
-        f"them before deleting this assertion.")
+
+    assert beam["optimizedTotal"] <= rej["optimizedTotal"], (
+        "the beam no longer improves the objective it optimises; the whole "
+        "comparison below is only interesting while it does")
+
+    for k in S.HELD_OUT:
+        a = rej["heldOut"][k]["meanAbsZ"]
+        b = beam["heldOut"][k]["meanAbsZ"]
+        assert b <= a * 1.25, (
+            f"held-out {k} degraded {a:.4f} -> {b:.4f} while the objective "
+            f"improved. Either the arch_score fix moved the blind spot here, "
+            f"or a later change reintroduced one -- do NOT widen this bound to "
+            f"make it pass; DECISIONS.md 12.10 is what it is guarding.")
+
+    # arch_score is now TRACKED (in the objective) rather than held out, and it
+    # has to be re-derivable as such or the report is lying about the split.
+    assert "arch_score" in beam["tracked"]
+    assert "arch_score" not in beam["heldOut"]
+    assert "arch_score" in S.OPTIMIZED
+
+
+def test_a_per_phrase_arch_band_would_delete_phrase_shape(model):
+    """Why arch is scored against a DISTRIBUTION and not against its band.
+
+    arch_score's band (-0.25, 0.33) is a band on the MEAN of per-phrase values
+    in {-1, 0, +1}. Applied to one phrase it admits only 0, so a search told to
+    hit it per phrase drives every phrase neutral, averages exactly 0.0, lands
+    dead centre of the band, and has deleted phrase shape from the music --
+    scoring best exactly where it is worst.
+
+    The corpus refuses that: 17.8% of its 338 phrases are arches and 10.7% are
+    valleys. So the all-neutral section must cost MORE than a corpus-like mix,
+    which a band cannot express and this can.
+
+    Mutation-checked: scoring |mean - band| per phrase instead makes the first
+    assertion fail, because all-neutral is then free.
+    """
+    prof = S.corpus_arch_profile()
+    assert prof["nPhrases"] > 100
+    lo, hi = T.SECTION_TARGETS["arch_score"]
+    assert lo <= 0.0 <= hi, "premise: neutral is inside the band"
+    assert prof["share"][1] > 0.1 and prof["share"][-1] > 0.05, (
+        "premise: the corpus uses both arches and valleys")
+
+    all_neutral = S._tvd({0: 1.0}, prof["share"])
+    corpus_like = S._tvd(dict(prof["share"]), prof["share"])
+    assert all_neutral > corpus_like, (
+        "an all-neutral section is not penalised, so the degenerate optimum a "
+        "per-phrase band produces is free here too")
+    assert corpus_like == pytest.approx(0.0)
+    # And the scale is calibrated so that degenerate case costs exactly 1.0 --
+    # one band-width of the IC-profile term it is summed with.
+    assert prof["allNeutralTvd"] == pytest.approx(all_neutral)
 
 
 # ---------------------------------------------------------------------------

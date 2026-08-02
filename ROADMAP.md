@@ -4,9 +4,13 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `652 passed, 2 skipped`.**
-Phase 5 shipped with its exit criterion **failed** and the failure measured —
-see its banner and DECISIONS.md §12.
+**Status 2026-08-02: Phases 0–4 are executed. Phase 5 is ATTEMPTED, NOT DONE —
+one of its two exit criteria fails.** Suite `652 passed, 2 skipped`. The Phase 5
+code is landed, tested and instrumented, and `compose.py`'s default path is
+unchanged (it still uses `melody_gen.generate_best`; `search.py` is opt-in), so
+nothing in the project regressed — but a phase whose exit criterion fails is not
+an executed phase, and calling it one here was exactly the inherited-claim drift
+the section below warns about. See the Phase 5 banner and DECISIONS.md §12.
 Each phase below carries its own dated EXECUTED banner and the measurements that
 contradicted it. **Phase 6 (validation that is not circular) is the next
 unstarted phase**, and Phase 5's result argues for it directly. The plan text
@@ -790,7 +794,9 @@ sections and identical hooks across choruses, without hand-authoring.
 
 Size: M
 
-> **EXECUTED 2026-08-02 — and the exit criterion is NOT met.** `scripts/search.py`,
+> **ATTEMPTED 2026-08-02 — NOT DONE; one of two exit criteria fails.** The code
+> is landed, tested and instrumented and `compose.py`'s default path is
+> unchanged, but this phase is open. `scripts/search.py`,
 > `tests/test_search.py`. Suite **634 → 652 passed, 2 skipped**. Full analysis in
 > DECISIONS.md §12.
 >

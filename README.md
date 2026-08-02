@@ -283,8 +283,9 @@ Further limits, plain:
 
 ## What's next
 
-Phases 0–5 are executed, with Phase 5's second exit criterion **failed and
-measured** rather than quietly passed. **Phase 6 is the ear check**, which has
+Phases 0–4 are executed. **Phase 5 is attempted, not done** — its second exit
+criterion fails, measured rather than quietly passed, and `compose.py`'s default
+path is deliberately still the Phase 4 one. **Phase 6 is the ear check**, which has
 never happened, which every automated gate in this repo is explicitly not a
 substitute for, and which Phase 5's own result now argues for directly: a beam
 that improves its objective while drifting away from the corpus on a metric it

@@ -7,3 +7,5 @@ data/_qc_tmp/
 data/sheetsage/
 .hitlab_server.log
 .hitlab_server.pid
+scripts/_midirender
+data/ear_check/

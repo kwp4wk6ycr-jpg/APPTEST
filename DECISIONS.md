@@ -919,3 +919,207 @@ rendered MIDI and therefore does see swing. Over 10 generated sections,
 stay 10/10 in band at every ratio; **`dur_cv` drops to 9/10 at ratio 0.66**,
 because compressing the first half of each beat and expanding the second turns
 uniform durations bimodal.
+
+---
+
+## 12. Phase 5 — the search, and the negative result the instrument was built to find
+
+Phase 5 is beam search over phrase slots, plus the overfitting instrumentation
+the roadmap mandated "from day one so overfitting is visible immediately rather
+than in six months". It took one run. All figures **(measured)** on 2026-08-02,
+`scripts/search.py`, suite **634 → 651 passed, 2 skipped**.
+
+**Phase 5's exit criterion is not met, and that is the finding.** The criterion
+is "a candidate family generated unattended; held-out metrics do not degrade
+relative to optimized ones". The first half holds — 12 of 12 members, 0
+rejected, unattended. The second half does not.
+
+### 12.1 The seam is exact, and proving it took fixing a bug first
+
+A beam that commits phrase by phrase feeds each committed phrase back as
+`prefix`. That seam already existed for `motif.develop`'s tail variation, and it
+carries the PPM contexts, the previous pitch, the running range and the leap
+budget. What it did **not** carry correctly is phrase membership.
+
+`sample_pitches` sets `phrase_prev = chosen[-1][0] if n_prefix else None`, i.e.
+the prefix's last pitch is treated as being in the same phrase **unconditionally**
+— correct for a tail variation held mid-cell, wrong across a phrase rest. Over 40
+seeds, 33 put a strong beat immediately after a 12-bar section's first phrase
+rest, and the prefixed call leaked the previous phrase's last pitch into the NCT
+check on **33 of 33**, while the identical un-split call computes `None` at every
+one. A dissonance could be prepared or resolved across a gap `nct_classify`
+refuses to look over. Both calls return a legal melody, so nothing complained.
+
+Fixed by deriving `prefix_ends_phrase` with the same gap rule `ends_phrase` uses,
+so the two ends of a boundary cannot disagree. After the fix, **33/33 → 0/33**,
+and a width-1 single-proposal beam is **byte-identical** to an un-split call on
+4/4 seeds — which is the real proof, and is now the first test in
+`tests/test_search.py`.
+
+### 12.2 The shipped scorer faked four zeros, and the objective scored them
+
+`hitmetrics.melody_metrics` emitted a literal `0` for `pct_stepwise_or_repeat`,
+`pct_repeated_notes`, `mean_abs_interval` and `pitch_range_semitones` when there
+were no intervals — three lines below `_articulation_metrics`' own comment
+declaring the opposite convention ("Omit rather than emit a fake 0.0 -- same
+'skip, don't fake a value' convention drum_metrics() and dynamics_metrics()
+follow").
+
+`search_objective.band_hinge` skips **absent** metrics by contract and **scores**
+fake ones. On a one-note fragment that single `pct_stepwise_or_repeat`
+placeholder sat 8.01 sigma below its band floor and contributed **10.216 of a
+14.335 objective total — 71% of the objective, from a metric with no input.** The
+finished 72-note melody scored 2.671.
+
+Now omitted, `leap_anomaly_count` included for consistency. Nothing changes at
+full length: `analyze()` requires ≥8 melody notes, all five keys are present
+whenever `len(mono) ≥ 2`, and the composite already renormalises over metrics
+actually present. `track_v9.mid` still scores 0.88 and a generated song 0.989.
+The two tests that pinned the old behaviour were *characterization* tests — the
+footgun one's own comment called the all-zero dict "quietly returns an all-zero
+dict instead of ever surfacing 'there was no melody here'".
+
+### 12.3 Scoring a prefix against SECTION_TARGETS is length-confounded
+
+Three of the section bands are **extensive** statistics that accumulate with
+length, so a prefix is charged for being short. Measured over 24 seeds:
+
+| prefix | mean objective | sd | P(out of band): pitch_range | arch_score |
+|---|---|---|---|---|
+| k=3 | 8.463 | 9.923 | 0.92 | 0.00 |
+| k=10 | 3.533 | 0.992 | 0.50 | 0.25 |
+| k=50 | 2.709 | 0.152 | 0.00 | 0.58 |
+
+`arch_score` is the worst: with one phrase it is ternary `{-1, 0, +1}` and only
+`0` is inside the `(-0.25, 0.33)` band, so it contributes **0.700** of hinge cost
+at slot 1 against **0.056** at slot 4.
+
+Restricting the per-slot hinge to the intensive (rate-like) metrics removes
+**71%** of the confound — the slot-1-to-slot-4 mean gap falls **0.627 → 0.181**
+and `P(a slot-1 candidate beats a slot-4 one)` moves **0.304 → 0.399** against a
+length-neutral 0.500. Normalising cannot fix it: `r(len, total)` is only −0.265
+while the total's sd collapses **65×**, so there is no divisor. The extensive
+bands are applied once, on the finished section.
+
+Consequence for the beam: **rank cutoff, never value cutoff.** At a threshold of
+3.2 a fixed value prunes 62% of slot-1 and 6% of slot-4 candidates from the same
+generator.
+
+### 12.4 The metric split, and why one canary is deliberately entangled
+
+Over **960 candidates** (20 seeds × 48; n=40 gives the wrong answer — the same
+quantities read max|r| 0.32–0.35 there with leave-one-out R² as low as −11.5):
+
+| held out | max abs(r) vs any optimized signal | R² on all of them |
+|---|---|---|
+| `arch_score` | 0.098 (`ppm_mean_ic`) | 0.028 |
+| `hook_onset_fraction` | 0.097 (`mean_legato_ratio`) | 0.028 |
+| `pct_repeated_notes` | **0.563** (`mean_abs_interval`) | **0.382** |
+
+The five metrics the rhythm sampler accepts on (`onset_density`,
+`syncopation_index`, `dur_cv`, `mean_legato_ratio`, `pct_staccato`) are
+disqualified as canaries outright: 100% in band on all 960, because a draw that
+missed was rejected. A gauge whose needle is welded reads "safe".
+
+**The third canary is entangled on purpose, and this is the load-bearing
+argument.** A canary chosen for independence from everything the search touches
+is, by the same token, one the search has almost no lever on — the "instrument
+reads as safe when it is blind" failure re-entering through the door
+decorrelation opened. The evidence is in the split's own numbers: pushing
+selection from the 960-candidate pool to its top 2% moved the *clean* held-out
+composite by **−0.0104**, an effect **7× smaller** than the pool's own held-out
+sd of 0.0739. Goodharting bites when proxy and goal share a latent cause the
+search severs, and a canary with no shared latent cause cannot see that happen.
+So `pct_repeated_notes` is held out **because** it is entangled — its correlate
+stays optimized, and it is already the metric a shipped generated song misses,
+at 0.151 against `(0.19, 0.47)`. Its r is printed beside it on every run.
+
+### 12.5 The first A/B was confounded by its own control
+
+The obvious Phase 4 arm is `melody_gen.generate_best` — it is what `compose.py`
+ships. But it ranks on `n_metrics_out_of_band` against the **full**
+`SECTION_TARGETS`, so it is *optimizing* `arch_score` and `pct_repeated_notes`,
+two of the three canaries. An A/B between an arm that can see a held-out metric
+and one that cannot does not measure search structure; it measures which arm was
+allowed to look, **and it reports the honest arm as the one that games**:
+
+| | unmatched control | matched control |
+|---|---|---|
+| `arch_score` \|z\| rejection → beam | 0.299 → 1.015 (**3.4×**) | 0.450 → 1.015 (2.3×) |
+
+Roughly **40% of the apparent regression was the confound.** `search.py` now
+carries `rejection_section()`, which draws whole sections at the *same* draw
+budget and ranks them with the *same* objective and the *same* held-out set, so
+the only difference left is the thing under test.
+
+### 12.6 The result: the beam buys 2% and pays for it out of a blind spot
+
+8 seeds, width 3, 4 proposals, both arms matched:
+
+| | rejection (matched) | beam (Phase 5) |
+|---|---|---|
+| optimized: metrics out of band | 0.000 | 0.000 |
+| optimized: objective | 2.2828 | **2.2305** |
+| held out `arch_score` \|z\| | 0.4496 | **1.0152** |
+| held out `hook_onset_fraction` \|z\| | 1.0149 | 1.0170 |
+| held out `pct_repeated_notes` \|z\| | 1.4602 | 1.3545 |
+| corpus log-lik z (held-out folds) | −0.4072 | **−0.5547** |
+
+**A 2% objective improvement, bought with a 2.3× increase in `arch_score`'s
+distance from the corpus.** One canary degrades materially, one is flat, one
+improves slightly. The held-out log-likelihood moves the same way: the beam's
+output is *more* predictable than the corpus is, not less.
+
+The mechanism is legible and it is structural, not a tuning error.
+`arch_score` is a per-**phrase** shape; the beam commits phrase 1 before it has
+seen phrases 2–4, while whole-section rejection can trade a weak phrase against
+a strong one. Greedy commitment is the whole idea of a beam, so this is a cost of
+the method rather than of this implementation.
+
+Two things were tried and did not fix it:
+
+* **Ranking slots by the IC *profile* rather than the objective total.** With
+  every metric in band the hinge is 0 and the total reduces to "minimise mean
+  IC" — the trap `generate_best`'s docstring already records. Switching to
+  `ic_profile.profile_cost` (legitimate here only because a beam slot is a
+  *closed* phrase; on a truncated one the same cost swings by up to **2.44** on
+  identical music) moved `arch_score` \|z\| **1.0772 → 1.0152**. Kept, because it
+  is the more defensible ranking, but it is not the cause.
+* **Removing selection entirely.** At width 1 / 1 proposal the beam's
+  `arch_score` \|z\| is 1.3062 — identical to an unselected single draw. So the
+  chaining contributes nothing and **selection is the cause**, which is the
+  finding rather than a bug.
+
+### 12.7 What this does and does not license
+
+It does **not** license deleting the beam. It emits a candidate family
+unattended, it holds the hook identical by construction (Phase 4's criteria are
+re-derived from Phase 5 output and still pass), and it is the only path to
+"final note-level refinement with the hook locked". What it licenses is refusing
+to call Phase 5 done, and refusing to put a beam-searched track forward as
+better than a rejection-sampled one on this evidence.
+
+**The honest headline: at an equal draw budget, phrase-by-phrase beam search
+buys almost nothing over whole-section rejection sampling on this objective.**
+The roadmap's own framing is the right one — this is exactly the "search is
+gaming, visible immediately" signal the instrumentation was mandated to produce,
+and the instrument produced it on its first run against its own author's design.
+
+### 12.8 Two limits stated rather than fixed
+
+* **The corpus log-likelihood is not an independent canary and is reported as
+  one anyway, with the caveat attached.** `data/ppm_model.json` is trained on all
+  84 QC sections including the held-out 19 (558 of 558 holdout-unique order-4
+  contexts present; holdout IC 0.5841 against 0.6518 for its own training
+  sections — *no generalisation gap at all*), so the objective's PPM term is
+  in-sample. The instrument therefore scores against 5 disjoint fold models the
+  search never saw. But a held-out PPM still correlates **r = +0.9324** with the
+  in-sample term across 40 melodies. A flat held-out log-likelihood is not
+  evidence against gaming; the honest content is the +0.057 bits/note
+  generalisation gap it exposes.
+* **One fold is not an instrument.** The same 70-note candidate scores **2.5055
+  to 3.2971** bits across the five possible folds — 0.79 bits of pure fold noise,
+  larger than any plausible search effect — because the split is by song and a
+  fifth of this corpus is four songs, two of which are 62% of its notes. Hence
+  the 5-fold ensemble and a z against each fold's own measured reference, never
+  raw bits. A bigger single holdout is not the fix; there is no more corpus.

@@ -63,12 +63,31 @@ evidence that the results are good rather than merely legal.
   Theorytab publishes one tab per distinct section. Lengths, cadence landings,
   pickup and swing rates *are* corpus-derived. `python scripts/form.py
   --measure` prints the split.
-- **What is still missing is search and evidence.** Sections are chosen by
-  rejection sampling against the band gate, not by the beam search Phase 5
-  specifies, and no human has listened to the output. Expect the first
-  candidates to be plausible and boring — that is the documented failure mode
-  of corpus-statistical generation, and no amount of metric satisfaction
-  fixes it.
+- **There is a search, and it does not yet earn its place.**
+  [`scripts/search.py`](scripts/search.py) is the Phase 5 beam: it commits
+  phrase by phrase (only at real phrase boundaries — anywhere else the sampler
+  fabricates a phrase ending), ranks by rank-within-slot rather than by any
+  fixed threshold, and emits a **candidate family of 12 unattended** across the
+  corpus tempo band and both harmony modes.
+
+  Its other exit criterion **fails, and the failure is the point.** Against a
+  *matched* control at the same draw budget, the beam improves the objective
+  2.2828 → 2.2305 (2%) while held-out `arch_score` moves 0.4496 → **1.0152** |z|
+  away from the corpus, and held-out corpus log-likelihood goes to −0.55 — the
+  output is *more* predictable than real songs are. The mechanism is structural:
+  `arch_score` is a per-phrase shape and a beam commits phrase 1 before seeing
+  phrases 2–4, where whole-section rejection can trade across them. Removing
+  selection entirely restores the baseline, so selection is the cause.
+
+  The roadmap asked for held-out instrumentation "from day one so overfitting is
+  visible immediately rather than in six months". It took one run, and it caught
+  its own author's design. See [`DECISIONS.md`](DECISIONS.md) §12 — including
+  the first version of that A/B, which was confounded by its own control and
+  overstated the effect by ~40%.
+- **What is still missing is evidence.** No human has listened to any of this.
+  Expect the candidates to be plausible and boring — that is the documented
+  failure mode of corpus-statistical generation, and no amount of metric
+  satisfaction fixes it.
 
   A generated song scores **composite 0.989 with both constraints passing**,
   and that number is worth exactly what this repo has always said such numbers
@@ -109,6 +128,7 @@ python scripts/hitmetrics.py data/track_v9.mid
 
 # What a search would optimize (NOT a quality score -- see search_objective.py)
 python scripts/search_objective.py data/track_v9.mid
+# -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
 
 # Generate a melody from the corpus models (rhythm first, then pitch)
 python scripts/melody_gen.py --bars 8 --seed 3 --out-midi /tmp/mel.mid
@@ -118,15 +138,31 @@ python scripts/ic_profile.py --measure
 
 # Which chord loops does the corpus actually use, and how idiomatic are they?
 python scripts/harmony_gen.py --bars 4
-# -> INFEASIBLE: mono_overlap_share -- a constraint is not tradeable
+# -> corpus: 14 distinct 4-bar diatonic major loops from 36 windows
+# -> selected (idiomatic, best of 36): IV-I-V-vi -- 2.017 bits/transition
 
 # Compose a WHOLE SONG: form, harmony, melody, development.
 python scripts/compose.py --seed 0 --out /tmp/song.mid
 # -> EXIT CRITERIA
 # ->   literal repeats note-identical   2/2   PASS
 # ->   hook occurrences (shipped scorer) 3  vs 3 literal-repeat slots   PASS
-# ->   Verse variant 1: similarity 0.896 (contour 0.793)  cells: rhythm_keptx3 ...
+# ->   Verse variant 1: similarity 0.948 (contour 0.896)  cells: literalx5 rhythm_keptx2
 # Both criteria are re-derived from the notes, not from the code path taken.
+
+# Phase 5: beam search over phrase slots, with the overfitting instrument.
+# Prints optimized score, held-out score and corpus log-likelihood every run.
+python scripts/search.py --seed 0 --width 3 --proposals 4 --out /tmp/searched.mid
+# ->   optimized   mean total 2.3673   0.00 of 12 metrics out of band
+# ->   held out    arch_score 0.083  z +0.12  100% in band   <- the canary
+# ->   corpus LL   2.971 bits/note over 5 held-out folds, z -0.29
+# One seed is not the result: the degradation below is a mean over 8.
+
+# A candidate FAMILY, not one winner (Phase 5 asks for 12-18)
+python scripts/search.py --family 12 --out-dir /tmp/family
+# -> CANDIDATE FAMILY  12 of 12 requested, 12 attempts, 0 rejected
+
+# Does the beam game its own objective? (it does -- see DECISIONS.md 12.6)
+python scripts/search.py --measure-overfit 8
 
 # What can and cannot be sampled from this corpus, and the cadence landings
 python scripts/form.py --measure
@@ -146,7 +182,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 427 passed, 2 skipped
+pytest tests/ -q                              # 651 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -180,6 +216,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `ic_profile.py` | **The deviation engine.** Measures the corpus's own per-phrase information-content shape and scores a candidate against it. Constrains *where* surprise lives, not how much. |
 | `harmony_gen.py` | Samples a chord loop: proposes from the QC corpus's observed loops, selects with the Chordonomicon bigram prior, realises through the `voice_leading` DP. |
 | `compose.py` | **The composer.** Whole songs: form → harmony → melody → development. A repeat is a function of its statement, not a second draw. Reports both Phase 4 exit criteria, re-derived from the output. |
+| `search.py` | **The search.** Phase 5 beam over phrase slots (cutting only where the sampler already sees a phrase end), the OPTIMIZED/HELD-OUT metric split, the 5-fold held-out-PPM log-likelihood, and the candidate family. Reports the three Phase 5 numbers on every run — including when they say the beam is gaming. |
 | `form.py` | The song plan: section sequence (convention — the corpus has no playback order, and says so), lengths, and per-section-type cadence targets (corpus-measured). |
 | `motif.py` | The transformation algebra, weighted by what the corpus does. Four devices implemented; inversion, retrograde and augmentation/diminution omitted **by measurement** — all 0.0%. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |
@@ -244,11 +281,18 @@ Further limits, plain:
 
 ## What's next
 
-Phases 0–4 are executed. **Phase 5 is search**: beam search over phrase slots
-with the hook locked, emitting a candidate family rather than one winner, with
-held-out-metric instrumentation from day one so overfitting is visible
-immediately. **Phase 6 is the ear check**, which has never happened and which
-every automated gate in this repo is explicitly not a substitute for.
+Phases 0–5 are executed, with Phase 5's second exit criterion **failed and
+measured** rather than quietly passed. **Phase 6 is the ear check**, which has
+never happened, which every automated gate in this repo is explicitly not a
+substitute for, and which Phase 5's own result now argues for directly: a beam
+that improves its objective while drifting away from the corpus on a metric it
+cannot see is precisely the situation no further metric can adjudicate.
+
+The open engineering items, smallest first: note-level refinement (the
+hook-locking half is already satisfied by construction), a diversity guard for
+the family that has been shown able to fail — it has rejected 0 of 12 so far —
+and a search that beats whole-section rejection sampling at an equal draw
+budget, which this one does not.
 
 [`ROADMAP.md`](ROADMAP.md) has the phased plan (fitness-function fixes →
 package layout → a real generative core → form/motif → search →

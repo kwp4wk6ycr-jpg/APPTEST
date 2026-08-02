@@ -1,7 +1,17 @@
 # Roadmap: measurement framework → composer
 
-**Written 2026-07-25, after a full-tree audit. Nothing in this document has been
-executed.** The tree is at commit `4ef7ffd`, suite green (`319 passed, 1 skipped`).
+**Written 2026-07-25, after a full-tree audit, when nothing in it had been
+executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
+skipped`).
+
+**Status 2026-08-02: Phases 0–5 are executed; suite `651 passed, 2 skipped`.**
+Phase 5 shipped with its exit criterion **failed** and the failure measured —
+see its banner and DECISIONS.md §12.
+Each phase below carries its own dated EXECUTED banner and the measurements that
+contradicted it. Phase 5 (search) is the next unstarted phase. The plan text under
+each banner is left unedited on purpose — this document is a record of what was
+predicted as much as a plan for what is left, and the gap between the two is the
+most useful thing in it.
 
 The end goal is **a composer**: a system that generates original material from
 corpus-derived models, not a scorer that grades hand-written material.
@@ -779,6 +789,86 @@ sections and identical hooks across choruses, without hand-authoring.
 
 Size: M
 
+> **EXECUTED 2026-08-02 — and the exit criterion is NOT met.** `scripts/search.py`,
+> `tests/test_search.py`. Suite **634 → 651 passed, 2 skipped**. Full analysis in
+> DECISIONS.md §12.
+>
+> | Exit criterion | Result |
+> |---|---|
+> | a candidate family generated unattended | **PASS** — 12 of 12, 0 rejected, 99–122 bpm × 2 harmony modes, one command |
+> | held-out metrics do not degrade relative to optimized ones | **FAIL** — objective 2.2828 → 2.2305 (2% better) while held-out `arch_score` \|z\| goes 0.4496 → **1.0152** (2.3× further from the corpus) |
+>
+> Reproduce: `python scripts/search.py --measure-overfit 8`,
+> `python scripts/search.py --family 12`.
+>
+> **This is the instrumentation working, not the instrumentation failing.** The
+> plan below asked for held-out reporting "from day one so overfitting is
+> visible immediately rather than in six months". It took one run, and what it
+> caught was this phase's own design.
+>
+> ### The headline
+>
+> **At an equal draw budget, phrase-by-phrase beam search buys almost nothing
+> over whole-section rejection sampling on this objective, and what little it
+> buys it takes out of a metric it cannot see.** One canary degrades materially,
+> one is flat, one improves slightly; held-out corpus log-likelihood moves to
+> −0.55, i.e. the beam's output is *more* predictable than the corpus is.
+>
+> The mechanism is structural rather than a tuning error: `arch_score` is a
+> per-**phrase** shape, and a beam commits phrase 1 before it has seen phrases
+> 2–4, where whole-section rejection can trade a weak phrase against a strong
+> one. Greedy commitment is the whole idea of a beam. Removing selection
+> entirely (width 1, one proposal) puts `arch_score` \|z\| back to 1.3062 —
+> identical to an unselected single draw — so **selection is the cause**, and the
+> phrase-chaining seam contributes nothing.
+>
+> ### Measurement contradicted the plan five more times; see DECISIONS.md §12
+>
+> * **The first A/B was confounded by its own control.** The obvious Phase 4 arm
+>   (`melody_gen.generate_best`) ranks against the *full* `SECTION_TARGETS`, so
+>   it optimises two of the three canaries. Run that way it reported a 3.4×
+>   regression; matched, it is 2.3×. ~40% of the apparent effect was the
+>   experiment.
+> * **"Scored by the Phase-2 objective" cannot be taken literally per slot.**
+>   Three section bands are *extensive* statistics that accumulate with length,
+>   so a prefix is charged for being short — `arch_score` alone contributes 0.700
+>   of hinge cost at slot 1 against 0.056 at slot 4. Restricting the per-slot
+>   hinge to the intensive metrics removes 71% of the confound, and normalising
+>   cannot fix it (`r(len, total)` = −0.265 while the sd collapses 65×).
+> * **The shipped scorer faked four zeros** and the objective scored them: one
+>   placeholder was 71% of a fragment's whole objective total. Fixed in
+>   `hitmetrics.py`; nothing changes at full length.
+> * **A latent bug in the prefix seam.** `phrase_prev` leaked across phrase
+>   rests on 33 of 33 measured seeds, letting a dissonance be prepared over a gap
+>   `nct_classify` refuses to look across. Fixed in `melody_gen.py`; a width-1
+>   beam is now byte-identical to an un-split call.
+> * **"Corpus log-likelihood" was not available as a third number.**
+>   `data/ppm_model.json` is trained on all 84 QC sections including the
+>   held-out 19 — it shows *no* generalisation gap (0.5841 holdout vs 0.6518
+>   train) — so the objective's PPM term is in-sample. Reporting it back would
+>   restate the objective. The instrument now uses 5 disjoint fold models, and
+>   states plainly that even those correlate r = +0.93 with the term the search
+>   optimises, so a flat held-out log-likelihood is *not* evidence against gaming.
+>
+> ### ⏳ Still open in Phase 5
+>
+> * **The beam does not yet earn its place.** It ships because it emits the
+>   family, holds the hook identical by construction, and is the only path to
+>   note-level refinement — not because it composes better. Nothing here
+>   licenses putting a beam-searched track forward as better than a
+>   rejection-sampled one.
+> * **Note-level local refinement is not implemented.** The hook-locking half of
+>   that clause is satisfied by construction (the beam runs at the material
+>   level, so there is no stage that could unlock it), but the refinement itself
+>   is absent.
+> * **The family's diversity guard has never fired.** 0 of 12 members were
+>   rejected as duplicates, so `DIVERSITY_MIN` is either correctly loose or
+>   untested. It is a guard that has not yet been shown able to fail —
+>   DECISIONS.md guardrail #7.
+> * **No human has heard any of it.** Phase 6.
+>
+> The original plan follows, unedited.
+
 - Generate K candidates per phrase slot.
 - **Beam search** over phrase-by-phrase decisions, scored by the Phase-2 objective,
   hard constraints as filters.
@@ -966,11 +1056,21 @@ Phase 0–2 clears.
 
 Run from the repo root. `.venv/bin/python` or system `python3` both work.
 
-**A1 — baseline: suite and documented scores**
+> **These snippets are the PRE-PHASE-0 baseline (2026-07-25) and several no longer
+> run.** Phase 1.1 collapsed `targets_v3`–`v10` into the generated `targets.py`, so
+> every `--targets targets_v10` below now raises `ModuleNotFoundError`, and the
+> suite counts are three phases stale. They are kept because they are the evidence
+> for what Phase 0 found, not because they are current checks — the current ones
+> live in `README.md`'s Quickstart, which is re-verified against the scripts on
+> every doc-sync commit. A document that warns against inherited claims that
+> silently stopped being true should say when its own did.
+
+**A1 — baseline: suite and documented scores** *(as of 2026-07-25; both lines are
+now stale — the suite is `634 passed, 2 skipped` and the `--targets` module is gone)*
 ```bash
-.venv/bin/python -m pytest tests/ -q                  # expect: 319 passed, 1 skipped
+.venv/bin/python -m pytest tests/ -q                  # then: 319 passed, 1 skipped
 .venv/bin/python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10 | tail -3
-# expect COMPOSITE 0.922, NOT the 0.960 claimed in START_HERE/README
+# then: COMPOSITE 0.922, NOT the 0.960 claimed in START_HERE/README
 ```
 
 **A2 — the phantom drum bug (Phase 0.1)**

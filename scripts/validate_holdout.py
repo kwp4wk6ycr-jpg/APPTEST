@@ -250,7 +250,8 @@ def print_report(rows, summary, label, holdout_label):
     print("-" * 100)
     for m, r in rows.items():
         if r["n"] == 0:
-            print(f"{m:26} {f'{r[chr(98)+chr(97)+chr(110)+chr(100)][0]}-{r[chr(98)+chr(97)+chr(110)+chr(100)][1]}':>16} "
+            lo, hi = r["band"]
+            print(f"{m:26} {f'{lo}-{hi}':>16} "
                   f"{'(not in holdout)':>22} {'--':>8} {'--':>8}")
             continue
         flag = ""
@@ -286,24 +287,99 @@ def print_report(rows, summary, label, holdout_label):
               f"{', '.join(summary['excluded_constraints'])}")
 
 
+def weight_share(metrics):
+    """Share of the suite's scored weight the summarised metrics carry.
+
+    The headline has to state its own coverage of the suite or it repeats the
+    composite's sin one level up. A calibration figure over 13 metrics is not a
+    statement about 28, and "58% coverage" with no denominator reads as though
+    it were.
+    """
+    try:
+        from targets import WEIGHTS
+    except ImportError:
+        return None
+    total = sum(WEIGHTS.values())
+    if not total:
+        return None
+    return sum(WEIGHTS.get(m, 0.0) for m in metrics) / total
+
+
+def headline(summary, n_holdout, holdout_label):
+    """The number ROADMAP 6.1 asks to replace the composite with.
+
+    WHY THIS AND NOT THE COMPOSITE. A composite says "this track sits inside
+    bands built from a corpus"; when the track was hand-tuned against those
+    bands, as the 1.000 demo was, it says only that a loop closed. Coverage asks
+    the opposite question and the bands cannot influence the answer: given songs
+    the bands were NOT derived from, does each band actually contain the
+    fraction of them it claims to? A [p20, p80] band claims 60%. Everything
+    else here is that comparison.
+
+    It is not a quality score and must never be read as one. A band file that
+    covered 60% of every holdout metric exactly would be perfectly calibrated
+    and would still say nothing about whether the songs inside it are good.
+    """
+    share = weight_share(summary["metrics_summarised"])
+    return {
+        "coverage": summary["mean_coverage"],
+        "nominal": summary["nominal_coverage"],
+        "calibrationError": summary["calibration_error"],
+        "nMetrics": summary["n_metrics_summarised"],
+        "weightShare": share,
+        "nHoldout": n_holdout,
+        "holdout": holdout_label,
+    }
+
+
+def print_headline(h):
+    share = ("" if h["weightShare"] is None
+             else f" = {h['weightShare']:.0%} of scored weight")
+    print(f"HOLDOUT COVERAGE  {h['coverage']:.0%}  "
+          f"(a [p20,p80] band claims {h['nominal']:.0%})")
+    print(f"CALIBRATION ERROR {h['calibrationError']*100:.0f} pts  "
+          f"(mean |coverage - {h['nominal']:.0%}|; lower is better)")
+    print(f"  over {h['nMetrics']} corpus-grounded, non-confounded "
+          f"metrics{share},")
+    print(f"  against {h['nHoldout']} out-of-sample songs ({h['holdout']}).")
+    print(f"  This is a CALIBRATION figure, not a quality score: it says the "
+          f"bands describe")
+    print(f"  songs they were not built from. It does not say those songs, or "
+          f"any generated")
+    print(f"  song inside the bands, are good.")
+
+
 def load_holdout(args):
     if args.persong:
         with open(args.persong) as fh:
             return json.load(fh), os.path.basename(args.persong)
     if args.midi_dir:
         return score_midi_dir(args.midi_dir), os.path.basename(args.midi_dir.rstrip("/"))
+    # Default: the shipped re-scored holdout. The MIDIs it came from live under
+    # data/sheetsage/, which is gitignored (1,291 files), so the per-song JSON
+    # is the only durable record and the headline has to be reproducible from a
+    # clean clone without it.
+    default = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "reports", "holdout_2016_2020_persong.json")
+    if os.path.exists(default):
+        with open(default) as fh:
+            return json.load(fh), os.path.basename(default)
     raise SystemExit("Must supply --persong or --midi-dir")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--targets", required=True,
-                    help="targets module name (e.g. targets_v8) or .py path")
+    ap.add_argument("--targets", default="targets",
+                    help="targets module name or .py path (default: the "
+                         "canonical targets.py)")
+    ap.add_argument("--headline", action="store_true",
+                    help="print only the ROADMAP 6.1 headline: holdout "
+                         "coverage and calibration error")
     ap.add_argument("--targets2", default=None,
                     help="a second targets file to compare head-to-head on the "
                          "same holdout")
-    src = ap.add_mutually_exclusive_group(required=True)
+    src = ap.add_mutually_exclusive_group(required=False)
     src.add_argument("--persong", help="pre-scored per-song JSON "
                      "(corpus_stats.py --json output or reports/era*_persong.json)")
     src.add_argument("--midi-dir", help="directory of MIDI to score on the fly")
@@ -320,12 +396,16 @@ if __name__ == "__main__":
         targets = load_targets(tname)
         rows, summary = validate(targets, persong,
                                  args.include_confounded, args.include_non_corpus)
-        print_report(rows, summary, tname, f"{holdout_label} (n={len(persong)})")
+        if args.headline:
+            print_headline(headline(summary, len(persong), holdout_label))
+        else:
+            print_report(rows, summary, tname, f"{holdout_label} (n={len(persong)})")
         return rows, summary
 
     rows, summary = run(args.targets)
     out = {"targets": args.targets, "holdout": holdout_label,
-           "n_holdout": len(persong), "rows": rows, "summary": summary}
+           "n_holdout": len(persong), "rows": rows, "summary": summary,
+           "headline": headline(summary, len(persong), holdout_label)}
 
     if args.targets2:
         rows2, summary2 = run(args.targets2)

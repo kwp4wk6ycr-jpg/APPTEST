@@ -4,7 +4,7 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `653 passed, 2 skipped`.**
+**Status 2026-08-02: Phases 0–5 are executed; suite `655 passed, 2 skipped`.**
 Phase 5 failed its second exit criterion on the first attempt and passes it on
 the second — the failure, the fix, and the reason the fix is not simply
 "optimise the metric that was failing" are all in DECISIONS.md §12. Three named
@@ -928,9 +928,31 @@ do not degrade relative to optimized ones.
 
 Size: S per pass, but runs continuously from Phase 0
 
-- **6.1 Holdout coverage replaces composite score as the headline number.** Composite
-  1.000 is a circular artifact. Report coverage / calibration error against the
-  226-song holdout instead.
+- **6.1 Holdout coverage replaces composite score as the headline number.**
+  ✅ **DONE 2026-08-02.** `python scripts/validate_holdout.py --headline` is the
+  number, and it is now the first section of the README:
+  **coverage 58% against the 60% a [p20,p80] band claims, calibration error 12
+  points**, over 13 corpus-grounded metrics (55% of scored weight) against 147
+  out-of-sample 2016-2020 songs.
+
+  Two corrections found while doing it. **The holdout is 147 songs, not the 226
+  this line claimed** — `data/sheetsage/midis_2016_2020` has 147 and always did.
+  And **the stored scoring was stale**: `reports/era2016_2020_persong.json` was
+  scored in July with a hitmetrics that predated `dur_cv`, `mean_legato_ratio`,
+  `pct_staccato`, `mono_overlap_share` and `hook_onset_fraction`, so validating
+  against it silently summarised 9 metrics and called the result a headline. The
+  holdout is re-scored with the current scorer and committed as
+  `reports/holdout_2016_2020_persong.json` so the number reproduces from a clean
+  clone — the MIDIs themselves are gitignored.
+
+  Worst-calibrated band: `tempo_bpm` at **27%** — `(99, 122)` holds barely a
+  quarter of real 2016-2020 chart songs. A test pins that it is the *only* band
+  more than 25 points off nominal, because the aggregate alone is a guard that
+  barely fires: mutation-checked, breaking one band entirely moves mean coverage
+  only 0.577 → 0.541.
+
+  Original plan, unedited: Composite 1.000 is a circular artifact. Report
+  coverage / calibration error against the 226-song holdout instead.
 - **6.2 The ear check finally happens.** ✅ **DONE 2026-08-02 for 6 of 30 songs.**
   `scripts/ear_check.py` builds the clips and the sheet; verdict recorded in
   `data/qc_report.md`. The six lowest-confidence transcriptions came back *"pretty

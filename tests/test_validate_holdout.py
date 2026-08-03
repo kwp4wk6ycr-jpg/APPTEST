@@ -23,8 +23,10 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import validate_holdout as V
 
@@ -134,3 +136,82 @@ if __name__ == "__main__":
         fn()
         print(f"  ok  {fn.__name__}")
     print(f"\nall {len(fns)} validate_holdout tests passed")
+
+
+# ---------------------------------------------------------------------------
+# ROADMAP 6.1 -- the headline number
+# ---------------------------------------------------------------------------
+HOLDOUT_JSON = os.path.join(REPO, "reports", "holdout_2016_2020_persong.json")
+
+
+@pytest.mark.skipif(not os.path.exists(HOLDOUT_JSON),
+                    reason="re-score with --midi-dir data/sheetsage/midis_2016_2020")
+def test_the_headline_number_is_calibration_not_composite():
+    """ROADMAP 6.1: holdout coverage replaces composite score as the headline.
+
+    Pinned because the whole point of the replacement is that this number cannot
+    be moved by tuning against it -- the holdout is 147 songs no band in
+    targets.py was derived from. If a future edit to targets.py moves coverage,
+    that is a real change in how well the bands describe unseen music and it
+    must not pass silently.
+
+    Bounds are deliberately loose (a band, not a value): the claim under test is
+    "the bands are honestly calibrated", not a specific decimal. Re-derived
+    2026-08-02: coverage 0.5772, calibration error 0.1168, 13 metrics.
+    """
+    import json
+    with open(HOLDOUT_JSON) as fh:
+        persong = json.load(fh)
+    assert len(persong) == 147, "the 2016-2020 holdout is 147 songs"
+    rows, summary = V.validate(V.load_targets('targets'), persong)
+    h = V.headline(summary, len(persong), "test")
+
+    assert 0.45 <= h["coverage"] <= 0.72, (
+        f"holdout coverage moved to {h['coverage']:.3f}; a [p20,p80] band "
+        f"claims 0.60. Outside this range the bands no longer describe music "
+        f"they were not built from -- re-measure before adjusting the bound.")
+    assert h["calibrationError"] <= 0.20, (
+        f"calibration error rose to {h['calibrationError']:.3f}")
+    assert h["nMetrics"] >= 10, (
+        f"only {h['nMetrics']} metrics carry a corpus expectation on this "
+        f"holdout; the headline is thinner than it reads")
+    # The headline must state its own coverage of the suite, or it repeats the
+    # composite's sin one level up.
+    assert h["weightShare"] is not None and 0.4 <= h["weightShare"] <= 0.7
+
+    # AND THE AGGREGATE ALONE IS A GUARD THAT BARELY FIRES. Mutation-checked:
+    # replacing pct_stepwise_or_repeat's band with (0.999, 1.0) -- driving that
+    # metric's coverage to zero -- moves mean coverage only 0.5772 -> 0.5411 and
+    # calibration error 0.1168 -> 0.1529, both still inside the bounds above,
+    # because a mean over 13 metrics divides any single break by 13. So the
+    # sensitive assertion is per-metric: exactly one band is badly calibrated
+    # today, and it is named. A second one appearing is a regression.
+    bad = {m: r["coverage"] for m in summary["metrics_summarised"]
+           for r in [rows[m]] if abs(r["coverage"] - 0.60) > 0.25}
+    assert set(bad) == {"tempo_bpm"}, (
+        f"badly-calibrated bands changed: {sorted(bad)}. Only tempo_bpm was "
+        f"more than 25 points off nominal at 2026-08-02 -- its (99, 122) band "
+        f"holds 27% of real 2016-2020 chart songs. Anything else here is a new "
+        f"regression; do not add it to this set without measuring why.")
+
+
+@pytest.mark.skipif(not os.path.exists(HOLDOUT_JSON),
+                    reason="needs the re-scored holdout")
+def test_the_holdout_scoring_is_not_stale():
+    """The per-song JSON must carry the metrics the CURRENT scorer emits.
+
+    reports/era2016_2020_persong.json was scored in July with a hitmetrics that
+    predated dur_cv, mean_legato_ratio, pct_staccato, mono_overlap_share and
+    hook_onset_fraction -- 21 metrics against today's set. Validating against it
+    silently summarised 9 metrics instead of 13 and called the result a headline.
+    A stale holdout is worse than no holdout: it looks like evidence.
+    """
+    import json
+    with open(HOLDOUT_JSON) as fh:
+        persong = json.load(fh)
+    got = set(persong[0]["metrics"])
+    for m in ("dur_cv", "mean_legato_ratio", "pct_staccato",
+              "mono_overlap_share", "hook_onset_fraction"):
+        assert m in got, (
+            f"{m} missing from the holdout scoring; re-run "
+            f"validate_holdout.py --midi-dir data/sheetsage/midis_2016_2020")

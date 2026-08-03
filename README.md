@@ -16,6 +16,45 @@ corpus-derived models. See [`ROADMAP.md`](ROADMAP.md) for the plan to get
 there and [`DECISIONS.md`](DECISIONS.md) for the hard-won findings behind
 every number below.
 
+## The headline number
+
+**Holdout coverage 58%** against the 60% a `[p20, p80]` band claims, at a
+**calibration error of 12 points**, over 13 corpus-grounded metrics (55% of the
+suite's scored weight) measured against **147 out-of-sample songs** from
+2016–2020 that no band in `targets.py` was derived from.
+
+```bash
+python scripts/validate_holdout.py --headline
+```
+
+This replaces composite score as the number to quote, per ROADMAP 6.1, and the
+reason is that a composite cannot answer the question. It asks "does this track
+sit inside bands built from a corpus" — and when the track was hand-tuned
+against those bands, as the 1.000 demo was, a perfect score says only that a
+loop closed. Coverage asks the opposite, and the bands cannot influence the
+answer: *given songs the bands were never shown, does each band contain the
+fraction of them it advertises?*
+
+**Read it for what it is.** 58% against a nominal 60% means the bands are
+honestly calibrated — they describe music they were not built from. It is
+**not** a quality score, and a perfectly calibrated band file would still say
+nothing about whether the songs inside it are any good. It also covers 55% of
+the weight, not all of it: the 12 drum and dynamics metrics have no corpus data
+at all, and three more are excluded as length-confounded (a holdout of
+single-section excerpts against a corpus of full songs).
+
+The worst-calibrated band is `tempo_bpm` at **27%** coverage — `(99, 122)`
+contains barely a quarter of real 2016–2020 chart songs, which is a finding
+about that band and not about the songs.
+
+For contrast, the number this replaces: a generated song scores **composite
+0.989 with both constraints passing**, and it is worth what this repo has always
+said such numbers are worth. It covers 66% of the suite's weight; five of the
+metrics it covers are in band *by construction* rather than by search; and the
+rest were rejection-sampled against the same bands being reported. It says
+**legal**, not good. Composite 1.000 was called a circular artifact in
+[`DECISIONS.md`](DECISIONS.md) §4 and 0.989 earns no more trust.
+
 ## Current state — read this before trusting anything else
 
 Measurement, analysis, generation and search all work. The composer writes whole
@@ -107,18 +146,13 @@ real songs are*, which is the one thing no metric here can adjudicate.
   corpus-statistical generation, which no amount of metric satisfaction fixes,
   and which Phase 5's own held-out log-likelihood is already hinting at.
 
-  A generated song scores **composite 0.989 with both constraints passing**,
-  and that number is worth exactly what this repo has always said such numbers
-  are worth. Read it with three caveats: it covers **66% of the suite's
-  weight**, because the 12 drum and dynamics metrics are structurally absent
-  from a melody-and-chords pipeline (correctly omitted since Phase 0.1, as
-  they are for every corpus song); five of the metrics it does cover are in
-  band *by construction* rather than by search; and the remainder were
-  rejection-sampled against the same bands being reported. It says **legal**,
-  not good. The one metric off band is `pct_repeated_notes` at 0.151 against
-  (0.19, 0.47) — the generator repeats notes less than the corpus does.
-  Composite 1.000 was called a circular artifact in
-  [`DECISIONS.md`](DECISIONS.md) §4 and 0.989 earns no more trust.
+  A generated song scores **composite 0.989 with both constraints passing**.
+  That is not the headline number any more (see the top of this file) and it is
+  worth what this repo has always said such numbers are worth: it covers 66% of
+  the suite's weight, five of the metrics it covers are in band *by
+  construction* rather than by search, and the rest were rejection-sampled
+  against the same bands being reported. It says **legal**, not good.
+
 - **The legacy composer is still there and is still hand-authored.**
   [`scripts/compose_v9.py`](scripts/compose_v9.py) is six hardcoded
   `(pitch, beat)` tables and a fixed 12-entry section list; it remains the
@@ -200,7 +234,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 653 passed, 2 skipped
+pytest tests/ -q                              # 655 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -294,8 +328,9 @@ Further limits, plain:
   cross-check.
 - **Circularity is live out-of-sample.** A composite of 1.000 means a track
   sits inside every band built from the same process — not that it sounds
-  like a hit. Re-measured against a 147-song out-of-sample holdout, **0 of
-  147** real chart hits reach the hand-tuned demo's score. See
+  like a hit. Re-measured against the 147-song out-of-sample holdout, **0 of
+  147** real chart hits reach the hand-tuned demo's score. That holdout is now
+  the project's headline number instead (see the top of this file). See
   [`DECISIONS.md`](DECISIONS.md) for the full analysis and why **holdout
   coverage / calibration error**, not composite score, is the proposed
   replacement headline number.

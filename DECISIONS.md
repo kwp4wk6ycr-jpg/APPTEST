@@ -76,11 +76,19 @@ transcription's fidelity to the actual recording. A transcriber who heard the
 chorus a third too low would produce a tab whose published stats agree with
 our MIDI perfectly.
 
-**The ear-check has never been done.** `data/qc_report.md` says `UNVERIFIED BY
-EAR` in its own heading, and a regression test forbids `[x]` from appearing
-there. A 6-song listening queue is staged; start with `Golden`, which has 47%
-off-grid note durations. Treat the corpus as provisional until someone
-listens.
+**The ear-check was done for 6 of 30 songs on 2026-08-02, and the other 24
+remain unheard.** The six lowest-confidence songs were clipped by
+`scripts/ear_check.py` and played against their recordings; the reviewer's
+verdict was *"these all sound pretty right no obvious systematic transcription
+errors"*, recorded verbatim in `data/qc_report.md` with its hedge intact.
+
+That retires the worst version of this risk — a *systematic* transcription
+failure would have shown up first in exactly those six, and did not. It does not
+retire the risk. It is one listener, one pass, one section per song, not a
+note-level audit, and it says nothing about the 24 songs nobody has heard. A
+regression test still forbids `[x]` in the report and still asserts the corpus
+is UNVERIFIED BY EAR, because it is. Treat `targets.py` as resting on six songs
+of direct evidence and 24 of machine cross-check.
 
 ---
 

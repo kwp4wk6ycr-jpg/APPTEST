@@ -99,10 +99,13 @@ real songs are*, which is the one thing no metric here can adjudicate.
   first A/B was confounded by its own control and overstated the effect by ~40%,
   and a "regression" reported in §12.10 turned out to be a metric becoming
   visible rather than the music getting worse (§12.11).
-- **What is still missing is evidence.** No human has listened to any of this.
-  Expect the candidates to be plausible and boring — that is the documented
-  failure mode of corpus-statistical generation, and no amount of metric
-  satisfaction fixes it.
+- **What is still missing is evidence about the GENERATED output.** The corpus
+  ear-check above covers six *corpus* transcriptions; **nobody has listened to a
+  single generated song.** That is a different gate (ROADMAP 6.3, a blind A/B of
+  candidates against corpus songs) and it has not been attempted. Expect the
+  candidates to be plausible and boring — the documented failure mode of
+  corpus-statistical generation, which no amount of metric satisfaction fixes,
+  and which Phase 5's own held-out log-likelihood is already hinting at.
 
   A generated song scores **composite 0.989 with both constraints passing**,
   and that number is worth exactly what this repo has always said such numbers
@@ -277,13 +280,18 @@ the band is a full-track claim. Both are now `reported`.
 
 Further limits, plain:
 
-- **The ear-check is unverified.** No song in the corpus has been confirmed
-  by listening against its recording. `data/qc_report.md`'s automated
-  cross-validation proves the *conversion pipeline* is faithful to the
+- **The ear-check is partial: 6 songs of 30, done 2026-08-02.** The six
+  lowest-confidence transcriptions were played against their recordings and
+  came back with no error found — verdict and its hedge recorded verbatim in
+  `data/qc_report.md`. Run it yourself with `python scripts/ear_check.py
+  --build --audio`. This matters because `data/qc_report.md`'s automated
+  cross-validation can only prove the *conversion pipeline* is faithful to the
   Theorytab transcription; it cannot prove the transcription matches the
-  recording, because Hooktheory's own published stats come from the same
-  crowd source (`qc_theorytab.py:809-816` states this itself). A 6-song
-  priority listening queue is staged, not completed.
+  recording, since Hooktheory's published stats come from the same crowd source
+  (`qc_theorytab.py:809-816` states this itself). **The other 24 songs have
+  still never been heard**, and six songs is evidence about six songs — so
+  `targets.py` rests on six songs of direct evidence and 24 of machine
+  cross-check.
 - **Circularity is live out-of-sample.** A composite of 1.000 means a track
   sits inside every band built from the same process — not that it sounds
   like a hit. Re-measured against a 147-song out-of-sample holdout, **0 of

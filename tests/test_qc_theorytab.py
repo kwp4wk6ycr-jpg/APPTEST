@@ -326,8 +326,30 @@ def test_previously_name_rejected_songs_are_admitted():
 
 @pytest.mark.skipif(not os.path.exists(CROSSVAL), reason="run scripts/qc_theorytab.py first")
 def test_ear_check_boxes_are_not_silently_ticked():
-    """The corpus is unverified by ear. Nothing in the pipeline may ever mark it
-    verified without a human actually listening."""
+    """Nothing in the pipeline may ever mark the corpus verified without a human
+    actually listening.
+
+    On 2026-08-02 a human actually listened -- to the six lowest-confidence
+    songs, which is what `scripts/ear_check.py` cuts. So this guard now defends
+    two things rather than one, and the second is the one that will rot:
+
+    1. No ticked checkbox, ever. The 434-checkbox revision of this report is why
+       the rule exists, and prose beats a checkbox for a verdict that needs a
+       hedge in it.
+    2. The report must still say the corpus is UNVERIFIED BY EAR, because 24 of
+       its 30 songs have never been heard. Six reviewed songs is evidence about
+       six songs. The failure this asserts against is the natural next edit:
+       someone reads "ear check: done" in a commit log and promotes a partial
+       review to a clean bill of health for the whole corpus.
+
+    If the remaining 24 are ever reviewed, delete the second assertion and say
+    so in DECISIONS.md -- do not weaken it to keep a green suite.
+    """
     report = open(os.path.join(REPO, "data", "qc_report.md")).read()
     assert "[x]" not in report.lower()
     assert "UNVERIFIED BY EAR" in report
+    # The recorded verdict must survive too: a later edit that drops it turns
+    # the line above back into a claim nobody checked.
+    assert "Recorded verdict" in report, (
+        "the 2026-08-02 ear-check verdict has been removed from qc_report.md; "
+        "it is the only direct evidence any of this corpus matches a recording")

@@ -53,12 +53,59 @@ full derivation and before/after diff.
 
 _None — all songs passed hard gates._
 
-## Ear-check status: **OUTSTANDING — this corpus is UNVERIFIED BY EAR**
+## Ear-check status: **PARTIAL — 6 of 30 reviewed 2026-08-02; the other 24 are UNVERIFIED BY EAR**
 
 README guardrail #1 requires verifying transcriptions *by ear*, not just by gate
-metrics. **That verification has not been performed for any song in this corpus.**
-Every statistic below, and every target derived from `data/validated_midis/`, rests
-on machine cross-checks alone.
+metrics. As of 2026-08-02 that has been done for **the six lowest-confidence
+songs and no others.** Every statistic below, and every target derived from
+`data/validated_midis/`, still rests on machine cross-checks alone for the
+remaining 24.
+
+### Recorded verdict — 6 lowest-confidence songs, 2026-08-02
+
+Reviewer: repository owner. Method: `python scripts/ear_check.py --build
+--audio`, which clips one section per song (the chorus where there is one) and
+renders melody+chords+bass to audio; each clip played against the commercial
+recording at the linked timestamp. Roughly three minutes of listening.
+
+| # | Song | Artist | Confidence | Verdict |
+|---|---|---|---|---|
+| 1 | What Was I Made For? | Billie Eilish | 0.52 | no error found |
+| 2 | Golden | HUNTR/X | 0.53 | no error found |
+| 3 | Too Sweet | Hozier | 0.60 | no error found |
+| 4 | Stick Season | Noah Kahan | 0.64 | no error found |
+| 5 | Pink Pony Club | Chappell Roan | 0.64 | no error found |
+| 6 | Exes | Tate McRae | 0.65 | no error found |
+
+**Reviewer's words, verbatim, because the hedge in them is load-bearing:**
+*"these all sound pretty right no obvious systematic transcription errors"*.
+
+**What this establishes.** The specific defects the automated flags pointed at
+were looked for and not found: no octave or third displacement, no rhythm
+flattened onto the grid, no missing or foreign sections, in the six songs where
+the machine checks were weakest. A *systematic* transcription failure — the
+failure mode that would invalidate every band in `targets.py` at once — is now
+substantially less likely, because the six songs most likely to exhibit it do
+not.
+
+**What it does not establish, and none of this is pedantry:**
+
+- **It is not a note-level audit.** "Pretty right" is a judgement about the tune,
+  not a claim that every note matches. A single wrong note inside an otherwise
+  correct chorus survives this check.
+- **It is 6 songs of 30.** The other 24 have still never been heard. They are
+  higher-confidence by the automated measures, which is a reason to expect them
+  to be fine and is not evidence that they are.
+- **It is one listener, one pass, one section per song.** No second opinion, and
+  sections other than the clipped one were not reviewed at all.
+- **It cannot detect a *shared* error.** If Hooktheory's transcriber community
+  systematically simplifies syncopation, six songs by six different transcribers
+  could all sound "pretty right" and all be smoothed the same way. The check is
+  against memory of the record, not against a score.
+
+The corpus is therefore **better supported than it was and still not
+verified**. Treat `targets.py` as resting on six songs of direct evidence and 24
+of machine cross-check.
 
 A previous revision of this report emitted 434 per-note `[ ]` checkboxes here and
 described them as MANDATORY. **All 434 were left unchecked** — the gate was declared

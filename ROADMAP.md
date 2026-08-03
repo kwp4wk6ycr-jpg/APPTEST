@@ -931,13 +931,22 @@ Size: S per pass, but runs continuously from Phase 0
 - **6.1 Holdout coverage replaces composite score as the headline number.** Composite
   1.000 is a circular artifact. Report coverage / calibration error against the
   226-song holdout instead.
-- **6.2 The ear check finally happens.** Open across every handoff to date. Make it
-  small enough to actually run: **6 songs × 30 seconds, one sitting.** Start with
-  `Golden` (47% off-grid note durations — a real rhythm-reading smell). Until this
-  happens the corpus is provisional regardless of how many gates pass: every
-  automated gate cross-checks Hooktheory's published stats against a transcription
-  derived from the same crowd source, so agreement there is **not** independent
-  evidence about the recording. `qc_theorytab.py:809-816` says this itself.
+- **6.2 The ear check finally happens.** ✅ **DONE 2026-08-02 for 6 of 30 songs.**
+  `scripts/ear_check.py` builds the clips and the sheet; verdict recorded in
+  `data/qc_report.md`. The six lowest-confidence transcriptions came back *"pretty
+  right, no obvious systematic transcription errors"* — which retires the worst
+  version of the risk (a systematic failure would have surfaced first in exactly
+  those six) without retiring the risk: one listener, one pass, one section per
+  song, not a note-level audit, and **24 songs still unheard**. The corpus is
+  better supported than it was and is still not verified; a regression test keeps
+  `UNVERIFIED BY EAR` in the report because it remains true of the remainder.
+  Original plan, unedited: make it small enough to actually run — **6 songs ×
+  30 seconds, one sitting** — starting with `Golden` (47% off-grid note durations
+  — a real rhythm-reading smell). Until this happens the corpus is provisional
+  regardless of how many gates pass: every automated gate cross-checks
+  Hooktheory's published stats against a transcription derived from the same
+  crowd source, so agreement there is **not** independent evidence about the
+  recording. `qc_theorytab.py:809-816` says this itself.
 - **6.3 Listening protocol for generated output.** Blind A/B of candidates against
   corpus songs on a fixed scale. The only Goodhart defence that does not itself
   depend on a metric.

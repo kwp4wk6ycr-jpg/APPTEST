@@ -1028,6 +1028,18 @@ Size: S per pass, but runs continuously from Phase 0
   sections against borrowed's +1 and applied's +2** — the dominant exclusion is
   a bar with no chord, not a degree. DECISIONS.md §13.4.
 
+  **Fourth piece done 2026-08-04: edge rests, and a limitation bigger than any
+  of them.** Every chord rest in the corpus is a section's first event or its
+  last — harmony entering a bar late or dropping out at the end, never a hole
+  mid-loop. Trimming those edges (re-basing the bar grid ONLY for sections
+  actually trimmed; doing it unconditionally cost a loop while gaining sections)
+  took usable sections **30 → 38**, windows **36 → 54**, distinct loops
+  **14 → 17**, losing none. It also showed only 27 sections yield a window at
+  all, from **six songs, one of them 44% of the population**. That is a
+  plausible source of the "recognisable style" remark in round 1, and it is not
+  fixable in code — it needs more qc-passed corpus. A test pins the current
+  diversity so it cannot silently narrow. DECISIONS.md §13.5.
+
   Building it found three ways the test would have measured rendering instead of
   music, each enough to score 6/6 without hearing anything: the two sides shipped
   **different instruments** (corpus voice+piano against generated synth

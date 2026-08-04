@@ -78,12 +78,51 @@ def test_labelling_by_degree_alone_scores_at_the_unseen_floor(prior):
 # 2. The corpus loop population.
 # ---------------------------------------------------------------------------
 def test_corpus_yields_recognisable_major_loops(loops):
+    """The mined loops must be ordinary pop progressions.
+
+    This used to pin the single most common loop to ("I","ii","vi","IV"). That
+    is a fragile thing to assert -- recovering the edge-rest sections moved the
+    top to IV-V-I-vi on a margin of two windows -- and a brittle assertion
+    invites being 'fixed' by updating the expected value, which would let a real
+    corruption of the mining through. What matters is that the top loop is a
+    rotation of one of the progressions pop actually uses.
+    """
     assert loops, "no 4-bar diatonic major loop mined from the corpus"
     top = loops.most_common(1)[0][0]
-    assert top == ("I", "ii", "vi", "IV"), top
+
+    def rotations(seq):
+        return {tuple(seq[i:] + seq[:i]) for i in range(len(seq))}
+
+    known = set()
+    for base in (["I", "V", "vi", "IV"], ["I", "ii", "vi", "IV"],
+                 ["I", "iii", "vi", "IV"], ["vi", "IV", "I", "V"],
+                 ["I", "vi", "IV", "V"]):
+        known |= rotations(base)
+    assert top in known, top
     for loop in loops:
         assert len(loop) == 4
         assert all(lbl.upper() in HG.ROMAN for lbl in loop)
+
+
+def test_the_loop_vocabulary_rests_on_a_handful_of_songs(loops):
+    """A limitation worth failing on if it silently worsens.
+
+    Only 6 songs contribute ANY 4-bar window, and the most-represented one
+    supplies 44% of them. Every generated song's harmony is therefore drawn from
+    a distribution whose mass is largely one artist -- which is a plausible part
+    of why a listener reported the generator having a recognisable 'style' in
+    round 1 of the blind A/B, independent of chord quality or rhythm.
+
+    Asserting the population is at least as diverse as it is today, so a change
+    that narrows it further has to be deliberate.
+    """
+    total = sum(loops.values())
+    assert total >= 54, total
+    assert len(loops) >= 17, len(loops)
+    share = loops.most_common(1)[0][1] / total
+    assert share < 0.35, (
+        f"the single most common loop is {share:.1%} of the population; "
+        f"the vocabulary has narrowed")
 
 
 def test_mode_filter_actually_filters():
@@ -558,3 +597,72 @@ def test_a_borrowed_slot_changes_the_loops_degree():
     assert all(l in HG.BORROWED_LABELS for l in labels)
     assert [HG._degree_of_any(l) for l in labels] == [
         HG.BORROWED_LABELS[l] for l in labels]
+
+
+# ---------------------------------------------------------------------------
+# Edge rests
+# ---------------------------------------------------------------------------
+def test_edge_rests_are_trimmed_and_interior_rests_still_reject():
+    """Every chord rest in the qc-passed major corpus is a section's first event
+    or its last -- harmony entering a bar late, or dropping out at the end.
+    Rejecting the whole section for one threw away 8 sections of loop
+    vocabulary, more than borrowed (+1) and applied (+2) combined.
+
+    A rest in the MIDDLE is a hole in the loop rather than an edge, and there is
+    no evidence in this corpus for what to do with one, so it still disqualifies
+    the section.
+    """
+    import json
+    with open(HG.CORPUS_PATH) as fh:
+        data = json.load(fh)
+    edge = interior = 0
+    for sec in data["sections"].values():
+        if not sec.get("qcPassed"):
+            continue
+        if ((sec.get("keys") or [{}])[0].get("scale") or "major") != "major":
+            continue
+        m = (sec.get("meters") or [{}])[0]
+        if (m.get("beatUnit") or 1) != 1 or (m.get("numBeats") or 4) != 4:
+            continue
+        chs = list(sec.get("chords") or [])
+        for i, c in enumerate(chs):
+            if not c.get("isRest"):
+                continue
+            if i == 0 or i == len(chs) - 1:
+                edge += 1
+            else:
+                interior += 1
+    assert edge == 8, edge
+    assert interior == 0, (
+        f"{interior} interior rests appeared -- the trim's premise no longer "
+        f"holds and corpus_loops needs a decision about holes in a loop")
+
+
+def test_trimming_edge_rests_is_strictly_additive():
+    """Recovering sections must not disturb the loops already being mined.
+
+    An earlier version re-based EVERY section to its first chord rather than
+    only the ones whose leading rest was removed. That silently shifted 12
+    rest-free sections whose harmony also starts on bar 1, and the loop
+    vocabulary went 14 -> 13: a loop was lost while sections were being gained.
+    """
+    loops = HG.corpus_loops(bars=4, mode="major")
+    got = {"-".join(lp) for lp in loops}
+    before = {"I-ii-vi-IV", "I-iii-vi-IV", "I-vi-I-IV", "IV-I-V-vi",
+              "IV-I-iii-vi", "IV-V-I-vi", "IV-V-IV-V", "IV-V-vi-ii",
+              "IV-iii-IV-V", "IV-iii-IV-iii", "V-IV-V-IV", "ii-ii-ii-ii",
+              "vi-I-IV-I", "vi-IV-V-I"}
+    assert not (before - got), sorted(before - got)
+    assert len(got) > len(before), (len(got), len(before))
+    assert sum(loops.values()) > 36, sum(loops.values())
+
+
+def test_a_leading_rest_rebases_the_bar_grid():
+    """The leading rests occupy all of bar 0 with the first chord on bar 1.
+
+    Without the re-base the section's windows sit one bar off the loop it plays,
+    and `all(win)` drops the first window outright because bar 0 is empty. This
+    checks the three loops that only appear once the grid is corrected.
+    """
+    got = {"-".join(lp) for lp in HG.corpus_loops(bars=4, mode="major")}
+    assert {"IV-V-vi-I", "vi-V-iii-IV", "vi-iii-IV-V"} <= got, sorted(got)

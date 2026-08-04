@@ -165,8 +165,17 @@ def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
 
     A section contributes a loop for each aligned `bars`-bar window in which
     every bar has at least one sounding chord and every chord is diatonic (no
-    borrowed/applied). Windows are non-overlapping so one long section cannot
-    dominate the population with `n_bars` near-identical shifts of itself.
+    borrowed/applied). Leading and trailing rests are trimmed first; an interior
+    rest still disqualifies the section. Windows are non-overlapping so one long
+    section cannot dominate the population with `n_bars` near-identical shifts of
+    itself.
+
+    THAT GUARD IS ABOUT SECTIONS AND THERE IS NO EQUIVALENT FOR SONGS. Only 27
+    sections yield a window at all, and they come from six songs -- chappell-roan
+    alone is 44% of the population and the top two are 68%. So the loop
+    vocabulary this returns is far narrower than the corpus's 30 songs suggests,
+    and every generated song's harmony is drawn from it. See DECISIONS §13.5;
+    the remedy is more qc-passed corpus, not a change here.
 
     ONE CHORD PER BAR IS A CHOICE HERE, NOT A PROPERTY OF THE CORPUS. 12.7% of
     qc-passed major 4/4 bars carry more than one chord, and this function keeps
@@ -198,13 +207,45 @@ def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
         unit = meters[0].get("beatUnit") or 1
         if unit != 1 or num != beats_per_bar:
             continue          # a 12/8 loop is not a 4/4 loop; skip, don't fake
+        chords = list(sec.get("chords") or [])
+        # EDGE RESTS ARE TRIMMED, INTERIOR RESTS STILL REJECT THE SECTION.
+        # Every chord rest in the qc-passed major corpus -- all 8 of them, in 8
+        # different sections -- is either the first event or the last, never in
+        # between: a section whose harmony enters a bar late, or drops out at
+        # the end. Rejecting the whole section for one of those threw away 8
+        # sections of loop vocabulary, more than borrowed (+1) and applied (+2)
+        # combined, and none of it for a reason to do with the progression.
+        # A rest in the MIDDLE is a different thing -- a hole in the loop -- and
+        # still disqualifies the section, because there is no evidence here for
+        # what to do with one.
+        trimmed_lead = False
+        while chords and chords[0].get("isRest"):
+            chords.pop(0)
+            trimmed_lead = True
+        while chords and chords[-1].get("isRest"):
+            chords.pop()
+        if not chords:
+            continue
+        # Re-base to where the harmony actually starts, but ONLY for a section
+        # whose leading rest was just removed. Those rests occupy the whole of
+        # bar 0 with the first chord on bar 1, so keeping the original numbering
+        # would leave bar 0 empty and slide every non-overlapping window one bar
+        # off the loop the section really plays.
+        #
+        # Re-basing unconditionally is tempting and wrong. 12 rest-free sections
+        # also have their first chord on bar 1 -- harmony entering late with no
+        # rest event written -- and shifting those too would change the loop
+        # vocabulary every earlier result was computed against, as a silent
+        # passenger on a rest fix. Whether they should be re-based as well is a
+        # real question and an unmeasured one; it is recorded, not answered.
+        base = int((chords[0]["beat"] - 1) // num) if trimmed_lead else 0
         per_bar = {}
         ok = True
-        for ch in sec.get("chords") or []:
+        for ch in chords:
             if ch.get("isRest") or ch.get("borrowed") or ch.get("applied"):
                 ok = False
                 break
-            bar = int((ch["beat"] - 1) // num)      # chords are 1-based on disk
+            bar = int((ch["beat"] - 1) // num) - base  # chords are 1-based on disk
             root = ch.get("root")
             if root is None or not 1 <= root <= 7:
                 ok = False

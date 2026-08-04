@@ -148,7 +148,7 @@ real songs are*, which is the one thing no metric here can adjudicate.
   That is expensive, because almost all the generative machinery in this repo is
   melodic — the 8-viewpoint PPM, the NCT resolution grammar, the motif algebra,
   the IC-profile shaping, and all of Phase 5's beam search. Harmony *was*, at the
-  time of the test, one of 14 four-bar diatonic loops, repeated unchanged, one
+  time of the test, one of 14 four-bar diatonic loops (17 now — §13.5), repeated unchanged, one
   chord per bar, in **triads only** — against a corpus where **35.7% of chord
   events are sevenths or extensions** and 17.8% of the chord prior's mass is
   non-diatonic and excluded. (Three of those four have since been addressed;
@@ -189,6 +189,18 @@ real songs are*, which is the one thing no metric here can adjudicate.
   Secondary dominants stay out because the renderer does not tonicize: `V/V` and
   a plain `ii` are the same three pitches, so emitting one would move the
   chord-prior score without changing a note. §13.4.
+
+  **The bigger finding is what none of that touches.** Sizing the corpus filter
+  showed the dominant exclusion was never a degree — it was **rests**, and every
+  rest in the corpus is a section's first event or its last, harmony entering a
+  bar late or dropping out at the end. Trimming those edges took usable sections
+  **30 → 38** and 4-bar windows **36 → 54**, losing no existing loop. But it also
+  revealed that only 27 of those sections yield a window at all, and they come
+  from **six songs — one of which is 44% of the population, two of which are
+  68%**. Every generated song's harmony is drawn from that. A six-song
+  vocabulary is a plausible reading of the round-1 remark that the output has
+  *"a style from old versions of the app"*, and no amount of seventh-chord
+  calibration addresses it. The fix is corpus, not code. §13.5.
 
   A generated song scores **composite 0.989 with both constraints passing**.
   That is not the headline number any more (see the top of this file) and it is

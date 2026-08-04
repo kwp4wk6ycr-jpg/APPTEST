@@ -1666,3 +1666,68 @@ reads as a repeated chord and skips the preparation requirement.
 
 **Unverified by ear, like §13.1.** Composite and `n_unique_chords` cannot see
 mixture any better than they could see sevenths.
+
+### 13.5 Edge rests, and the six songs the harmony actually comes from
+
+§13.4 sized the corpus filter and found the dominant exclusion was not a degree
+at all: **rests blocked +8 sections against borrowed's +1 and applied's +2.**
+This closes that.
+
+**Every chord rest in the qc-passed major corpus is a section's first event or
+its last.** All 8 of them, in 8 different sections, none in between:
+
+    5 leading   bar 0 beat 0, harmony enters on bar 1
+    3 trailing  the final bar, harmony drops out
+
+That is not a hole in a progression, it is a section boundary. Rejecting the
+whole section for one threw away 8 sections of loop vocabulary for a reason
+having nothing to do with the chords. Edge rests are now trimmed; an INTERIOR
+rest still disqualifies the section, because it genuinely is a hole in the loop
+and this corpus contains no evidence about what to do with one. A test asserts
+the interior count is still zero, so the premise fails loudly if it stops
+holding.
+
+Result, strictly additive:
+
+    usable sections   30 -> 38     4-bar windows   36 -> 54  (+50%)
+    distinct loops    14 -> 17     loops lost      none
+
+#### The re-base that had to be scoped
+
+Leading rests occupy all of bar 0, so the loop starts on bar 1 and keeping the
+original numbering slides every non-overlapping window one bar off the
+progression the section plays. So the grid is re-based to the first sounding
+chord — **but only for a section whose leading rest was actually removed.**
+
+Re-basing unconditionally was the first implementation and it was wrong in a way
+worth recording: 12 rest-free sections also have their first chord on bar 1, and
+shifting those too took the vocabulary from 14 distinct loops to **13**. Loops
+were being lost while sections were being gained — an unmeasured change riding
+as a silent passenger on a measured one. The scoped version loses nothing.
+
+#### What this exposed, which matters more than the fix
+
+Only **27 of the 38** usable sections yield a single 4-bar window, and they come
+from **6 songs**:
+
+    chappell-roan               24 windows   44.4%
+    huntr-x                     13           24.1%
+    shaboozey                    7           13.0%
+    taylor-swift                 5            9.3%
+    post-malone-morgan-wallen    4            7.4%
+    rose-bruno-mars              1            1.9%
+
+**Every generated song's harmony is drawn from a distribution where one artist
+is 44% of the mass and two are 68%.** The corpus is 30 songs; six of them decide
+what chords the generator can write.
+
+This reframes §13. The blind A/B has been read as "the harmony is missing
+colour" — triads, no mixture, one chord per bar — and three of those have now
+been addressed. But a six-song loop vocabulary is a different defect entirely,
+and it is consistent with the round-1 remark that the output has *"a style from
+old versions of the app"*: a recognisable style is what a near-degenerate
+vocabulary produces, and no amount of seventh-chord calibration touches it.
+
+Not fixed here, because the fix is not code. It needs more qc-passed sections,
+which is a corpus job. Recorded with a test that fails if the population ever
+narrows further, so this cannot quietly get worse while looking like progress.

@@ -1480,6 +1480,189 @@ it stays that way until a second blind A/B is run.
 
 Sevenths were the largest single gap and are not the only one. Untouched:
 **non-diatonic degrees** (17.8% of the chord prior's mass, still excluded),
-**harmonic rhythm** (one chord per bar, fixed), **inversions** (the corpus
-sidecars record 0, so there is nothing to fit), **extensions** (5.4%), and the
-fact that one loop repeats unchanged for a whole section.
+**harmonic rhythm** (one chord per bar, fixed -- addressed in 13.3),
+**inversions** (the corpus sidecars record 0, so there is nothing to fit),
+**extensions** (5.4%), and the fact that one loop repeats unchanged for a whole
+section.
+
+### 13.2 Round 2 of the blind A/B, and the instrument wearing out
+
+4 of 4 correct, exact binomial **p = 0.062**. Two of the six pairs went
+unanswered, and a short sheet is a weaker test rather than a cleaner one, so the
+p-value is reported at n=4 and not padded out to n=6.
+
+A perfect score that misses p<0.05 is not the same event as a near-chance score
+that misses it, and `listen_ab.py` used to report both with one sentence
+("Not distinguishable at this sample size"). At n=4 the floor is 0.5^4 = 0.062,
+so no listener however good can clear 0.05 — the sheet is too short to prove
+what the listener demonstrated. That branch is now split, because reading 4/4 as
+"no difference detected" would have been the most flattering possible misreading
+of the generator's position.
+
+**The reasons changed, and that is the actual result.** Round 1: five of six
+cited HARMONY, none cited melody. Round 2, verbatim: *"i recognize the melody"*,
+*"i recognize the melody"*, *"i recognize A from another test"*. Three of four
+answers are RECOGNITION, and recognition carries no information about generation
+quality whatsoever — the corpus side is famous chart material (Flowers, Houdini,
+Exes, Training Season) and knowing the song is a discriminator that would work
+against a perfect generator.
+
+So the A/B in its current form is close to exhausted as an instrument. Once
+harmony stopped being the free tell, the listener fell back on a cue the test
+was never meant to offer. A round 3 that means anything needs corpus clips the
+listener cannot name — deeper cuts, or non-hook sections, or transposition. That
+is a change to the harness, not to the generator, and it is not made here.
+
+Round 2 does NOT establish that sevenths helped. It is consistent with them
+having helped, having done nothing, or having helped while something else got
+worse. §13.1's status is unchanged: implemented, corpus-calibrated, unverified.
+
+### 13.3 Harmonic rhythm, and a one-bar rotation that shipped
+
+**The generator played one chord per bar because a `setdefault` was throwing
+away the evidence that it should not.** `corpus_loops()` claimed in its
+docstring to skip sections whose bars carry more than one chord. It did no such
+thing: it kept the bar's first chord and silently dropped the rest — 46 of 306
+events, **15.0%**. The docstring described a filter nobody had implemented, and
+the dropped events were invisible to every downstream number.
+
+Measured on the qc-passed major 4/4 corpus: **12.7%** of 260 bars carry more
+than one chord, across **10 of 30** sections.
+
+**The obvious model is wrong, and the corpus says so at p=0.0001.** Flipping a
+12.7% coin per bar predicts 10.1 split-free sections; there are **20**. Monte
+Carlo, N=200,000: P(>= 20 split-free | independent bars) = **0.0001**. Splitting
+is a section-level habit — *i-had-some-help* does it in all three of its
+sections (57%, 50%, 57%) while two thirds of the corpus never does it at all. A
+pooled rate would have given every generated song a little syncopation and no
+song a lot, which is the one shape the corpus never takes.
+
+So the model is two-level: P(section splits) = 10/30, then P(bar splits |
+splitting section) = 33/93, with the onset pattern drawn from the five shapes
+observed — `(0,2)` x13, `(0,1.5,3.5)` x12, `(0,1.5)` x5, `(0,3)` x2,
+`(0,1.5,3)` x1.
+
+**Rearticulation needed its own number.** Of 46 within-bar transitions, 8
+(17.4%) restate the same degree. The bigram prior gives self-transitions a mean
+of 1.3%, so drawing the second chord from it would emit them 13x too rarely —
+P(>= 8 | prior) = **1.4e-07**. A chord restruck on beat 3 is a rhythmic event
+and the prior only ever saw harmonic ones.
+
+Emitted: pooled bar split rate **11.9%** against the corpus's 12.7%, pattern mix
+within 5 points on every shape. The section-level rate reads 28.7% against
+33.3%, which is arithmetic rather than error — a 4-bar loop at the 35.5% bar
+rate shows no split at all 17% of the time, so 0.333 x 0.827 = 0.276 is what a
+correct sampler emits at this length. It is inside the corpus figure's own 95%
+CI of [0.165, 0.502]; 10 of 30 has a standard error of 8.6 points. Not tuned up
+to close the gap, because dividing by a manifestation probability fits a
+correction to n=30.
+
+#### The bug this uncovered
+
+`loop[bar % len(loop)]` cannot express two chords in one bar. Replacing it with
+a time-indexed schedule meant touching both readers — the melody's `chord_at`
+and the voicing — and that is when a **shipped** defect became visible.
+
+For a pickup bar, `compose()` rotated the melody's `chord_at` back one bar so
+the loop lands under the arrival rather than under the anacrusis. `voice_loop()`
+was never told. **On every pickup section the melody was written against
+IV-I-V-vi while vi-IV-I-V sounded underneath it** — a different chord in every
+single bar.
+
+    pickup sections                                    9 of 36   = 25%
+    bars in them where melody and chords disagreed     114 of 114 = 100%
+
+A quarter of all sections, every bar. Nothing raised, because both halves were
+independently self-consistent; only comparing them shows it. The rotation is now
+recorded as `harmonyOffset` on the section and both readers consume it, so there
+is no path that rotates one without the other.
+
+This is a plausible contributor to §13's finding that the ear picked harmony
+every time — but it is not established as the cause, and the sevenths change is
+confounded with it. Neither can be credited until a round 3 on a harness whose
+corpus clips are unrecognisable.
+
+#### Determinism, nearly lost
+
+The passing-chord draw iterated `diatonic_labels()`, which returns a **set**.
+Set order over strings varies with PYTHONHASHSEED, so seed 11 composed 473, 474
+and 477 notes on three consecutive runs of identical code. `search.family()`
+states that a caller re-running with the same seed must get the same family or
+the ear gate is comparing different things — this would have quietly broken
+that. Now sorted by degree, with a test that shuffles the label order and
+asserts the draw is unchanged.
+
+### 13.4 Non-diatonic degrees: mixture emitted, secondary dominants refused
+
+The 17.8% figure that motivated this pointed at the wrong thing twice.
+
+**First, the prior overstates it.** `excluded_prior_mass()` puts 17.8% of
+unigram mass on `II`/`bIII`/`bVI`/`bVII`/`other`, and the arithmetic is right,
+but `chord_prior_2020s.json` pools major and minor songs — its unigram carries
+`i`, `iv`, `v`, `III` and `VII` beside `I` and `IV`. In a minor-key song bIII,
+bVI and bVII are *diatonic*. Reading a major-key borrowing rate off that counts
+ordinary minor-key writing as mixture. Measured mode-correctly on qc-passed
+major 4/4 sections instead: **13 of 481 chord events (2.70%)**, every one of
+them a minor iv, in two songs. The rate is taken from there; the *choice* of
+which borrowed chord suits a context is left to the prior, which has full
+bigram coverage (16 in, 16 out) for each label.
+
+**Second, non-diatonic degrees are not what the corpus filter is mostly losing.**
+`corpus_loops()` rejects a whole section for one offending chord. Sized:
+
+    qc-passed major 4/4 sections                45
+    currently usable                            30
+    allow borrowed        -> 31   (+1)
+    allow applied         -> 32   (+2)
+    allow rests           -> 38   (+8)   <-- the actual gate
+    allow all three       -> 45  (+15)
+
+**Rests** — a bar with no chord — block more than twice as many sections as
+borrowed and applied combined. That is a harmonic-rhythm question, not a degree
+question, and it is not addressed here; recording it so the next pass aims at
+the right thing.
+
+#### What is emitted
+
+`bIII`, `bVI`, `bVII` and `iv` as mode mixture, verified to spell the chords
+they name in a major key with tonic C: Eb-G-Bb, Ab-C-Eb, Bb-D-F, F-Ab-C, each
+differing from the diatonic chord on the same degree. Emitted at 2.7% against
+the corpus's 2.70%. Mixture is a *substitution* — bVII sits on degree 7 where
+the V it replaced sat on 5 — so `sample_loop` now reports `diatonicLoop`
+alongside `loop`, keeping `corpusCount` and `meanBits` attributable to a
+progression that was actually observed rather than to one the sampler invented.
+
+Borrowed is sampled BEFORE quality, because it can change which degree a slot
+holds and quality is conditioned on degree. The other order would condition on
+the degree the slot was about to stop having.
+
+#### What is refused, and why that is not conservatism
+
+`II` is the single largest excluded label at 6.2% of prior mass, and it stays
+excluded. `hookpad_to_midi.py` does not model tonicization — it prints
+
+    WARNING: chord has 'applied'=5 (secondary function); rendering as a plain
+    diatonic/borrowed chord on the written root
+
+and `chord_pc_factors()` matches that deliberately so analysis agrees with what
+sounds. Measured: degree 2 with `applied=5` returns [2, 5, 9] — D F A, a plain
+ii — where V/V in C is D F# A. **A generated applied chord would be a diatonic
+triad wearing a label.** It would move the chord-prior score without changing
+one pitch, which is Goodharting the metric by construction. Doing it properly
+means teaching the renderer to tonicize, which changes how the corpus itself is
+rendered and analysed. A test asserts the two spellings are still identical, so
+this exclusion fails loudly if that ever changes.
+
+#### The seam this needed
+
+`chord_at(bar, beat)` returned `(degree, type)` and `melody_gen._chord_record()`
+hardcoded `chordBorrowed: None`. A borrowed iv and a diatonic IV share a root
+and a type and differ by one pitch class, so mixture would have reached the
+accompaniment and never the melody — the pickup bug of §13.3 in a second place,
+found this time before it shipped rather than after. The contract is now a
+3-tuple, optional so existing callers are untouched, and `prev_prepared` in the
+NCT rules compares `chordBorrowed` too: without it, IV followed by a borrowed iv
+reads as a repeated chord and skips the preparation requirement.
+
+**Unverified by ear, like §13.1.** Composite and `n_unique_chords` cannot see
+mixture any better than they could see sevenths.

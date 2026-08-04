@@ -139,7 +139,11 @@ def test_sampling_is_deterministic_for_a_seed(loops, prior):
 # ---------------------------------------------------------------------------
 def test_chord_at_passes_only_the_degree_and_cycles():
     at = HG.chord_at_for_loop(["I", "ii", "vi", "IV"])
-    assert [at(b, 0) for b in range(5)] == [(1, 5), (2, 5), (6, 5), (4, 5), (1, 5)]
+    # (degree, quality, borrowed) -- the third element carries mode mixture,
+    # which is None for every diatonic loop.
+    assert [at(b, 0) for b in range(5)] == [(1, 5, None), (2, 5, None),
+                                            (6, 5, None), (4, 5, None),
+                                            (1, 5, None)]
 
 
 def test_generated_melody_over_a_sampled_loop_still_meets_everything(loops, prior):
@@ -241,8 +245,8 @@ def test_quality_reaches_both_the_melody_and_the_accompaniment():
     loop = ["V"]
     tri = HG.chord_at_for_loop(loop)(0, 0)
     sev = HG.chord_at_for_loop(loop, [HG.SEVENTH])(0, 0)
-    assert tri == (5, HG.TRIAD)
-    assert sev == (5, HG.SEVENTH)
+    assert tri == (5, HG.TRIAD, None)
+    assert sev == (5, HG.SEVENTH, None)
     from nct_classify import chord_pc_factors
     rec = lambda t: {"chordRootSd": 5, "chordType": t, "chordInversion": 0,
                      "chordBorrowed": None, "chordApplied": None}
@@ -264,3 +268,293 @@ def test_omitting_quality_still_yields_triads():
     """Every pre-existing caller passes no quality and must be unaffected."""
     f = HG.chord_at_for_loop(["IV", "I", "V", "vi"])
     assert {f(b, 0)[1] for b in range(4)} == {HG.TRIAD}
+
+
+# ---------------------------------------------------------------------------
+# Harmonic rhythm
+# ---------------------------------------------------------------------------
+def test_harmonic_rhythm_is_two_level_not_a_pooled_coin():
+    """The pooled 12.7% per-bar rate is REJECTED by the corpus at p=0.0001.
+
+    20 of 30 sections carry no split bar at all where an independent-bar model
+    predicts 10.1, so the profile must expose a section-level rate distinct from
+    the bar-level one. A single pooled number would give every song a little
+    syncopation and no song a lot -- the one shape the corpus never takes.
+    """
+    p = HG.corpus_harmonic_rhythm()
+    assert p["nSplitSections"] == 10 and p["nSections"] == 30
+    assert p["nSplitBars"] == 33 and p["nBars"] == 260
+    # The conditional bar rate must be well above the pooled rate, or the two
+    # levels have collapsed back into one and the clustering is gone.
+    pooled = p["nSplitBars"] / p["nBars"]
+    assert p["barSplitRate"] > pooled * 2.3, (
+        f"barSplitRate {p['barSplitRate']:.3f} is not meaningfully above the "
+        f"pooled {pooled:.3f} -- the section level has stopped doing anything")
+
+
+def test_non_splitting_sections_are_byte_identical_to_one_chord_per_bar():
+    """The majority outcome (20 of 30 corpus sections) must not change at all."""
+    rng = random.Random(0)
+    rhythm = HG.sample_harmonic_rhythm(rng, 4, section_splits=False)
+    assert rhythm == [HG.WHOLE_BAR] * 4
+    loop = ["IV", "I", "V", "vi"]
+    sched = HG.chord_schedule(loop, rhythm=rhythm)
+    assert len(sched) == 4
+    assert [e["beat"] for e in sched] == [0.0] * 4
+    assert [e["durBeats"] for e in sched] == [4.0] * 4
+    assert [e["label"] for e in sched] == loop
+
+
+def test_a_split_bar_actually_produces_two_sounding_chords():
+    """Guard against the schedule existing but never reaching the voicing."""
+    loop = ["IV", "I", "V", "vi"]
+    rhythm = [(0.0, 2.0), HG.WHOLE_BAR, HG.WHOLE_BAR, HG.WHOLE_BAR]
+    sched = HG.chord_schedule(loop, rhythm=rhythm, rng=random.Random(1))
+    assert len(sched) == 5, "the split bar did not add an event"
+    voiced = HG.voice_loop(loop, [], bpm=108, bars=4, schedule=sched)
+    assert len(voiced) == 5
+    starts = sorted(s for s, _e, _p in voiced)
+    spb = 60.0 / 108
+    assert abs(starts[1] - 2 * spb) < 1e-6, "second chord is not on beat 3"
+
+
+def test_melody_sees_the_chord_sounding_at_that_beat():
+    """chord_at must be time-aware, not bar-indexed.
+
+    This is the failure that would be silent: the melody would resolve its
+    non-chord-tones against a chord that stopped sounding on beat 2 and nothing
+    downstream would raise.
+    """
+    loop = ["IV", "I", "V", "vi"]
+    # rearticulation_rate=0.0 forces the second chord to be a DIFFERENT degree.
+    # Without that this test passes under a bar-indexed chord_at whenever the
+    # draw happens to rearticulate -- a guard that cannot fail, which is
+    # precisely what it is guarding against.
+    sched = HG.chord_schedule(loop, rhythm=[(0.0, 2.0)] + [HG.WHOLE_BAR] * 3,
+                              rng=random.Random(1), rearticulation_rate=0.0)
+    at = HG.chord_at_for_loop(loop, None, sched)
+    first, second = sched[0], sched[1]
+    assert first["degree"] != second["degree"], "test set-up is degenerate"
+    assert at(0, 0.0)[0] == first["degree"]
+    assert at(0, 1.9)[0] == first["degree"]
+    assert at(0, 2.0)[0] == second["degree"]
+    assert at(0, 3.5)[0] == second["degree"]
+    # And with no schedule the old bar-indexed answer is unchanged.
+    plain = HG.chord_at_for_loop(loop)
+    assert {plain(0, b)[0] for b in (0.0, 1.9, 2.0, 3.5)} == {4}
+
+
+def test_within_bar_rearticulation_is_not_drawn_from_the_bigram_prior():
+    """8 of 46 within-bar transitions repeat the degree (17.4%); the prior gives
+    self-transitions a mean of 1.3%, so drawing from it would emit them 13x too
+    rarely -- P(>=8 | prior) = 1.4e-07. A chord restruck on beat 3 is a rhythmic
+    event and the prior only ever saw harmonic ones."""
+    p = HG.corpus_harmonic_rhythm()
+    assert p["nTransitions"] == 46
+    assert 0.10 < p["rearticulationRate"] < 0.30
+    prior = HG.load_prior()
+    mean_self = sum((prior["bigram"].get(l) or {}).get(l, 0.0)
+                    / (sum((prior["bigram"].get(l) or {}).values()) or 1)
+                    for l in HG.diatonic_labels("major")) / 7
+    assert p["rearticulationRate"] > mean_self * 5, (
+        "rearticulation has collapsed to the prior's self-transition rate")
+    # And the sampler honours it: forced to 1.0, every extra chord repeats.
+    sched = HG.chord_schedule(["IV"], rhythm=[(0.0, 2.0)], rng=random.Random(0),
+                              rearticulation_rate=1.0)
+    assert sched[0]["label"] == sched[1]["label"] == "IV"
+    # Forced to 0.0, none do.
+    sched = HG.chord_schedule(["IV"], rhythm=[(0.0, 2.0)], rng=random.Random(0),
+                              rearticulation_rate=0.0)
+    assert sched[0]["label"] != sched[1]["label"]
+
+
+def test_emitted_split_rate_tracks_the_corpus():
+    draws = [HG.sample_harmonic_rhythm(random.Random(s), 4) for s in range(400)]
+    bars = sum(len(d) for d in draws)
+    splits = sum(1 for d in draws for b in d if len(b) > 1)
+    rate = splits / bars
+    assert 0.08 <= rate <= 0.18, (
+        f"emitted pooled split rate {rate:.3f}; corpus pooled is 0.127")
+
+
+def test_corpus_loops_still_flattens_and_says_so():
+    """The flattening is deliberate now, but it must stay a HEAD-of-bar choice.
+
+    If this ever starts emitting one loop entry per chord event, the loop stops
+    being a four-bar backbone and the schedule is doing the job twice.
+    """
+    loops = HG.corpus_loops(bars=4)
+    assert loops, "no loops read from the corpus"
+    assert all(len(lp) == 4 for lp in loops), (
+        "corpus_loops returned a loop that is not one label per bar")
+
+
+def test_voicing_honours_the_same_offset_the_melody_was_written_against():
+    """compose() rotates chord_at by one bar for a pickup; the voicing must
+    rotate too.
+
+    This shipped broken. On every pickup section the melody was harmonised
+    against IV-I-V-vi while vi-IV-I-V sounded underneath it -- a different chord
+    in every bar, on roughly a third of all sections. Nothing raised, because
+    both halves were independently self-consistent.
+    """
+    loop = ["IV", "I", "V", "vi"]
+    at = HG.chord_at_for_loop(loop)
+    straight = HG.voice_loop(loop, [], bpm=108, bars=4, offset=0)
+    rotated = HG.voice_loop(loop, [], bpm=108, bars=4, offset=-1)
+    assert [p for _s, _e, p in rotated] != [p for _s, _e, p in straight], (
+        "offset had no effect on the voicing -- the bug is back")
+    # Bar b of the rotated voicing must spell the chord the melody sees at b.
+    from nct_classify import chord_pc_factors
+    for b, (_s, _e, pitches) in enumerate(rotated):
+        deg, qual, bor = at(b - 1, 0.0)
+        rec = {"chordRootSd": deg, "chordType": qual,
+               "chordBorrowed": bor, "chordApplied": None}
+        want = {pc % 12 for pc, _f in chord_pc_factors(rec, "major")}
+        assert {p % 12 for p in pitches} == want, (
+            f"bar {b}: melody was written against degree {deg}, "
+            f"voicing spells {sorted({p % 12 for p in pitches})}")
+
+
+def test_passing_chords_do_not_depend_on_set_iteration_order():
+    """Determinism at a fixed seed, which this repo treats as load-bearing.
+
+    diatonic_labels() returns a SET, and the first version of _passing_degree
+    iterated it directly. Set order over strings varies with PYTHONHASHSEED, so
+    the weighted draw landed differently in every process: seed 11 composed 473,
+    474 and 477 notes on three consecutive runs of identical code.
+
+    Simulating the hazard rather than the symptom -- shuffling the label order
+    must not change the draw.
+    """
+    prior = HG.load_prior()
+    baseline = [HG._passing_degree(random.Random(k), "IV", prior)
+                for k in range(40)]
+    real = HG.diatonic_labels
+
+    for shuffle_seed in (1, 2, 3):
+        def shuffled(scale="major", _s=shuffle_seed):
+            labels = list(real(scale))
+            random.Random(_s).shuffle(labels)
+            return labels          # a LIST, in a deliberately wrong order
+        HG.diatonic_labels = shuffled
+        try:
+            got = [HG._passing_degree(random.Random(k), "IV", prior)
+                   for k in range(40)]
+        finally:
+            HG.diatonic_labels = real
+        assert got == baseline, (
+            f"label order {shuffle_seed} changed the draw -- "
+            f"_passing_degree is order-dependent again")
+
+
+# ---------------------------------------------------------------------------
+# Borrowed chords (mode mixture)
+# ---------------------------------------------------------------------------
+def test_borrowed_labels_realise_as_the_chords_they_name():
+    """bIII/bVI/bVII/iv must spell mixture, not the diatonic chord they sit on.
+
+    If chordBorrowed were dropped anywhere in the chain these would come back as
+    iii/vi/vii/IV and the whole feature would be a relabelling.
+    """
+    want = {"bIII": {3, 7, 10}, "bVI": {8, 0, 3},
+            "bVII": {10, 2, 5}, "iv": {5, 8, 0}}
+    for label, pcs in want.items():
+        rec = {"chordRootSd": HG.BORROWED_LABELS[label], "chordType": HG.TRIAD,
+               "chordBorrowed": HG.BORROWED_MODE, "chordApplied": None}
+        got = {pc % 12 for pc, _f in chord_pc_factors(rec, "major")}
+        assert got == pcs, (label, sorted(got), sorted(pcs))
+        # and it must DIFFER from the diatonic chord on the same degree
+        plain = dict(rec, chordBorrowed=None)
+        assert {pc % 12 for pc, _f in chord_pc_factors(plain, "major")} != pcs
+
+
+def test_borrowed_rate_comes_from_the_corpus_not_the_prior():
+    """The prior's 17.8% excluded mass pools major and minor songs.
+
+    In a minor-key song bIII, bVI and bVII are diatonic rather than borrowed, so
+    reading mixture off the prior counts ordinary minor-key writing as mixture.
+    The mode-correct figure is 13 of 481 major-key chord events.
+    """
+    c = HG.corpus_borrowed_rate()
+    assert c["nEvents"] == 481 and c["nBorrowed"] == 13
+    assert 0.02 < c["rate"] < 0.035
+    ex = HG.excluded_prior_mass(HG.load_prior(), "major")
+    assert ex["excludedMass"] > c["rate"] * 4, (
+        "the prior no longer overstates borrowing -- re-check which source "
+        "the rate should come from")
+    # The prior really does pool modes; that is why it cannot be used here.
+    assert {"i", "iv", "v"} <= set(HG.load_prior()["unigram"])
+
+
+def test_borrowed_reaches_the_melody_and_the_accompaniment_alike():
+    """The pickup bug's shape, guarded. A borrowed iv and a diatonic IV share a
+    root and a type, so a dropped flag is invisible except in the pitches."""
+    loop, borrowed = ["IV", "I", "bVII", "vi"], [None, None, "minor", None]
+    sched = HG.chord_schedule(loop, borrowed=borrowed)
+    at = HG.chord_at_for_loop(loop, None, sched)
+    voiced = HG.voice_loop(loop, [], bpm=108, bars=4, schedule=sched)
+    assert at(2, 0.0) == (7, HG.TRIAD, "minor")
+    for b, (_s, _e, pitches) in enumerate(voiced):
+        deg, qual, bor = at(b, 0.0)
+        rec = {"chordRootSd": deg, "chordType": qual,
+               "chordBorrowed": bor, "chordApplied": None}
+        want = {pc % 12 for pc, _f in chord_pc_factors(rec, "major")}
+        assert {p % 12 for p in pitches} == want, b
+    # bar 2 must actually sound Bb-D-F, not the diatonic vii
+    assert {p % 12 for p in voiced[2][2]} == {10, 2, 5}
+
+
+def test_melody_records_carry_the_borrowed_flag():
+    """melody_gen._chord_record() hardcoded chordBorrowed=None. If it still did,
+    the melody would be written against a major IV while a minor iv sounded."""
+    rec = MG._chord_record((4, HG.TRIAD, "minor"), 0, 0.0, 1.0, 1, 0, 0)
+    assert rec["chordBorrowed"] == "minor"
+    assert {pc % 12 for pc, _f in chord_pc_factors(rec, "major")} == {5, 8, 0}
+    # A 2-tuple still works, for every caller that predates mixture.
+    old = MG._chord_record((4, HG.TRIAD), 0, 0.0, 1.0, 1, 0, 0)
+    assert old["chordBorrowed"] is None
+
+
+def test_applied_chords_are_not_emitted_because_they_would_not_sound():
+    """II carries more prior mass than any other excluded label and is still
+    excluded, because the renderer does not tonicize -- hookpad_to_midi.py warns
+    and emits a plain chord on the written root, and chord_pc_factors matches it
+    on purpose. Emitting one would move the chord-prior score without changing a
+    single pitch.
+
+    This test exists to fail loudly if someone teaches the renderer to tonicize
+    and forgets that this exclusion was downstream of that limitation.
+    """
+    assert "II" not in HG.BORROWED_LABELS
+    v_of_v = {"chordRootSd": 2, "chordType": HG.TRIAD,
+              "chordBorrowed": None, "chordApplied": 5}
+    plain_ii = dict(v_of_v, chordApplied=None)
+    assert (chord_pc_factors(v_of_v, "major")
+            == chord_pc_factors(plain_ii, "major")), (
+        "applied chords now realise differently -- revisit BORROWED_LABELS")
+
+
+def test_emitted_borrowed_rate_tracks_the_corpus():
+    prior = HG.load_prior()
+    rate = HG.corpus_borrowed_rate()["rate"]
+    rng = random.Random(0)
+    n = tot = 0
+    for _ in range(4000):
+        _labels, flags = HG.sample_borrowed(rng, ["IV", "I", "V", "vi"],
+                                            prior=prior, rate=rate)
+        n += sum(1 for f in flags if f)
+        tot += len(flags)
+    assert abs(n / tot - rate) < 0.008, (n / tot, rate)
+
+
+def test_a_borrowed_slot_changes_the_loops_degree():
+    """Mixture is a substitution, not an annotation: bVII sits on degree 7 where
+    the V it replaced sat on 5. If the degree did not move, the flag would be
+    decorating a chord that never changed."""
+    labels, flags = HG.sample_borrowed(random.Random(0), ["IV", "I", "V", "vi"],
+                                       rate=1.0)
+    assert all(f == HG.BORROWED_MODE for f in flags)
+    assert all(l in HG.BORROWED_LABELS for l in labels)
+    assert [HG._degree_of_any(l) for l in labels] == [
+        HG.BORROWED_LABELS[l] for l in labels]

@@ -976,9 +976,9 @@ Size: S per pass, but runs continuously from Phase 0
 - **6.3 Listening protocol for generated output.** ✅ **RUN 2026-08-02: 6 of 6,
   p = 0.016 — the generated material is distinguishable, and five of six reasons
   given were HARMONY.** Not one cited melody. Full analysis in DECISIONS.md §13;
-  the short version is that the generator emits **triads only** while 35.7% of
-  real corpus chord events are sevenths or extensions, and excludes 17.8% of the
-  chord prior's mass as non-diatonic — while both harmony metrics
+  the short version is that the generator emitted **triads only** while 35.7% of
+  real corpus chord events are sevenths or extensions, and excluded 17.8% of the
+  chord prior's mass as non-diatonic (an overestimate — see §13.4) — while both harmony metrics
   (`mean_chord_surprise`, `n_unique_chords`) sit in band on the 147-song
   holdout, because neither can see chord *quality*. The next generative work
   belongs in `harmony_gen.py`, not in melody.
@@ -994,6 +994,39 @@ Size: S per pass, but runs continuously from Phase 0
   second blind A/B runs. DECISIONS.md §13.1. `python scripts/listen_ab.py --build --audio` cuts six blind
   pairs (one generated hook against one real chorus each) and
   `--score A B ...` grades them against an exact binomial.
+
+  **Round 2 ran 2026-08-03: 4 of 4, p = 0.062.** Perfect, and still short of
+  significance — the floor at n=4 is 0.5⁴, so the sheet is too short to prove
+  what the listener showed. The result is in the reasons: three of four were
+  *recognition* of the real song, none were harmony, where round 1 was five of
+  six harmony. Recognition is a discriminator that would beat a perfect
+  generator, so the harness needs corpus clips the listener cannot name before
+  round 3 means anything. DECISIONS.md §13.2.
+
+  **Second piece done 2026-08-03: harmonic rhythm.** 12.7% of corpus bars carry
+  more than one chord, and `corpus_loops()` had been dropping **15.0% of chord
+  events** through a `setdefault` while its docstring claimed to filter those
+  bars out. Modelled two-level — P(section splits) then P(bar splits | splitting
+  section) — because the pooled per-bar model is rejected at **p = 0.0001** (20
+  split-free sections observed, 10.1 expected). Rearticulation gets its own rate
+  (17.4%) because the bigram prior gives self-transitions 1.3%, p = 1.4e-07.
+  Emitted 11.9% against 12.7%.
+
+  Replacing `loop[bar % len(loop)]` with a time-indexed schedule exposed a
+  **shipped** bug: the pickup rotation reached the melody's `chord_at` and never
+  the voicing, so on **9 of 36 sections (25%), 114 of 114 bars (100%)** the
+  melody was written against a different chord from the one playing. Both
+  readers now consume a recorded `harmonyOffset`. DECISIONS.md §13.3.
+
+  **Third piece done 2026-08-03: mode mixture.** `bIII`, `bVI`, `bVII` and `iv`
+  are emitted at **2.7%** against the corpus's 2.70% — measured mode-correctly
+  on major sections, NOT from the prior's 17.8%, which pools minor-key songs
+  where those degrees are diatonic. Secondary dominants stay excluded on
+  purpose: the renderer does not tonicize, so `V/V` and a plain `ii` are the
+  same three pitches, and emitting one would move the chord-prior score without
+  changing a note. Sizing the corpus filter also found that **rests block +8
+  sections against borrowed's +1 and applied's +2** — the dominant exclusion is
+  a bar with no chord, not a degree. DECISIONS.md §13.4.
 
   Building it found three ways the test would have measured rendering instead of
   music, each enough to score 6/6 without hearing anything: the two sides shipped

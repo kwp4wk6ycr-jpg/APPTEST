@@ -306,11 +306,19 @@ def score(answers, out_dir):
         data = json.load(fh)
     key = data["key"]
     answers = [a.strip().upper() for a in answers]
-    if len(answers) != len(key):
-        raise SystemExit(f"expected {len(key)} answers, got {len(answers)}")
+    if len(answers) > len(key):
+        raise SystemExit(f"expected at most {len(key)} answers, "
+                         f"got {len(answers)}")
+    # A short sheet is scored at the length actually answered, NOT padded out to
+    # len(key). Padding would either invent answers or count unheard pairs as
+    # wrong, and both corrupt the p-value in the direction that flatters the
+    # test. n is what the listener heard; the unanswered pairs are reported as
+    # unanswered and excluded from the denominator.
+    key = key[:len(answers)]
     hits = [a == k for a, k in zip(answers, key)]
     n, correct = len(key), sum(hits)
     return {"n": n, "correct": correct, "accuracy": correct / n,
+            "unanswered": len(data["key"]) - n,
             "p": binomial_p(correct, n), "detail": [
                 {"pair": d["pair"], "answered": a, "real": k, "correct": h,
                  "corpusSong": d["corpusSong"], "generatedSeed": d["generatedSeed"]}
@@ -322,6 +330,9 @@ def report_score(s):
          f"({s['accuracy']:.0%}; chance is 50%)",
          f"  exact binomial p = {s['p']:.3f}  "
          f"(P of doing this well or better by guessing)", ""]
+    if s.get("unanswered"):
+        L.insert(2, f"  {s['unanswered']} pair(s) unanswered and excluded -- "
+                    f"a shorter sheet is a weaker test, not a cleaner one.")
     for d in s["detail"]:
         mark = "correct" if d["correct"] else "WRONG"
         L.append(f"  pair {d['pair']}: said {d['answered']}, real was "
@@ -331,6 +342,19 @@ def report_score(s):
     if s["p"] < 0.05:
         L.append("  The listener told them apart. That is the expected result and")
         L.append("  the useful content is in the 'gave it away' column, not here.")
+    elif s["correct"] == s["n"]:
+        # A perfect score that misses p<0.05 is NOT the same event as a
+        # near-chance score that misses it, and reporting them with one
+        # sentence reads as "no difference found" when the listener in fact
+        # made no mistakes. The floor at n is 0.5**n, so n=4 cannot clear 0.05
+        # however well anyone listens: this is the sheet being too short, not
+        # the generator being close.
+        L.append("  Perfect score, but %d pairs cannot reach p<0.05 -- the floor"
+                 % s["n"])
+        L.append("  at n=%d is %.3f. The listener made no mistakes; the SHEET is"
+                 % (s["n"], 0.5 ** s["n"]))
+        L.append("  too short to prove it. Do not read this as parity. Five")
+        L.append("  answered pairs would have cleared it (0.031).")
     else:
         L.append("  Not distinguishable at this sample size. Read that as 'no")
         L.append("  obvious difference was detected in n=%d pairs', NOT as parity"

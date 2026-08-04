@@ -54,10 +54,21 @@ CASE CARRIES QUALITY, AND GETTING THAT WRONG IS SILENT
     tagged with the mode they were mined from and only used for a generation in
     the same mode, since the same degree is a different chord in the other one.
 
-    The flat-root labels (`bIII`, `bVI`, `bVII`) and the prior's `other` bucket
-    are excluded: they need a `chordBorrowed` value a root degree alone cannot
-    give, and inventing one would put unverifiable chords into the generator.
-    excluded_prior_mass() reports exactly how much of the prior that costs.
+    The flat-root labels (`bIII`, `bVI`, `bVII`) are now EMITTED, as mode
+    mixture -- see BORROWED_LABELS. They were excluded on the grounds that they
+    need a `chordBorrowed` value a root degree alone cannot give, which was
+    true; the missing piece was the mapping, not the capability, and
+    chord_pc_factors() has always built them correctly once told the mode.
+    The rate comes from the corpus rather than from excluded_prior_mass(),
+    because the prior pools major and minor songs and in a minor key those three
+    degrees are diatonic -- see corpus_borrowed_rate().
+
+    Applied (secondary-dominant) chords and the prior's `other` bucket are still
+    excluded, and `II` is the largest single label in the prior that this module
+    will not write. That one is not a mapping gap: the renderer does not
+    tonicize, so an applied chord would sound identical to the diatonic chord on
+    the same root. See the note above BORROWED_LABELS.
+    excluded_prior_mass() reports exactly how much of the prior that still costs.
 """
 import argparse
 import collections
@@ -150,12 +161,25 @@ def excluded_prior_mass(prior=None, scale="major"):
 
 def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
                  mode="major"):
-    """Observed one-chord-per-bar loops, as tuples of degree Roman numerals.
+    """Observed per-bar chord BACKBONES, as tuples of degree Roman numerals.
 
     A section contributes a loop for each aligned `bars`-bar window in which
-    every bar has exactly one sounding chord and every chord is diatonic (no
+    every bar has at least one sounding chord and every chord is diatonic (no
     borrowed/applied). Windows are non-overlapping so one long section cannot
     dominate the population with `n_bars` near-identical shifts of itself.
+
+    ONE CHORD PER BAR IS A CHOICE HERE, NOT A PROPERTY OF THE CORPUS. 12.7% of
+    qc-passed major 4/4 bars carry more than one chord, and this function keeps
+    only the bar's FIRST chord -- 46 of 306 events (15.0%) do not appear in the
+    returned loops. That used to happen via a bare `setdefault` while the
+    docstring claimed multi-chord bars were skipped entirely; neither was true,
+    and the discarded events were invisible.
+
+    The flattening is retained deliberately: the loop is the harmonic BACKBONE
+    that repeats, and a passing chord on beat 3 is ornament on top of it, not a
+    fifth member of a four-bar loop. What changed is that the ornament is now
+    measured instead of dropped -- see corpus_harmonic_rhythm(), which reads the
+    same events this function discards.
 
     `mode` filters to sections in that mode and fixes the label case, because the
     same degree is a different chord in the other one.
@@ -185,7 +209,10 @@ def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
             if root is None or not 1 <= root <= 7:
                 ok = False
                 break
-            per_bar.setdefault(bar, label_for(root, mode))
+            # Explicit head-of-bar, so the 15% of events this drops is a stated
+            # policy with a name rather than a side effect of setdefault().
+            if bar not in per_bar:
+                per_bar[bar] = label_for(root, mode)
         if not ok or not per_bar:
             continue
         n_bars = max(per_bar) + 1
@@ -267,9 +294,29 @@ def sample_loop(rng, bars=4, loops=None, prior=None, prefer="idiomatic",
     else:
         best = min(picks, key=lambda lp: loop_score(lp, prior)["meanBits"])
     sc = loop_score(best, prior)
-    quality = sample_qualities(rng, list(best))
+    # Borrowed first: it can change WHICH degree a slot holds, and quality is
+    # conditioned on degree. Sampling quality first would condition on the
+    # degree the slot was about to stop having.
+    labels, borrowed = sample_borrowed(rng, list(best), prior=prior, mode=mode)
+    quality = sample_qualities(rng, labels)
+    rhythm = sample_harmonic_rhythm(rng, len(labels))
+    schedule = chord_schedule(labels, quality, rhythm, prior=prior, rng=rng,
+                              mode=mode, borrowed=borrowed)
     return {
-        "loop": list(best),
+        "loop": labels,
+        # The loop as the corpus had it, before mixture. Kept so corpusCount and
+        # meanBits below stay attributable to a progression that was actually
+        # observed rather than to one this function invented.
+        "diatonicLoop": list(best),
+        "borrowed": borrowed,
+        "nBorrowed": sum(1 for b in borrowed if b),
+        # Same reasoning as `quality` below: sampled here so every path that
+        # gets a loop gets its rhythm, and a caller that ignores it degrades to
+        # one chord per bar rather than to a KeyError.
+        "rhythm": rhythm,
+        "schedule": schedule,
+        "nChords": len(schedule),
+        "nSplitBars": sum(1 for r in rhythm if len(r) > 1),
         # Sampled here rather than by the caller so that every path which gets a
         # loop also gets its quality, and a caller that ignores it degrades to
         # triads instead of to a KeyError.
@@ -361,7 +408,7 @@ def sample_qualities(rng, loop, profile=None):
     by = profile["byDegree"]
     out = []
     for label in loop:
-        row = by.get(_degree_of(label))
+        row = by.get(_degree_of_any(label))
         out.append(TRIAD if not row
                    else (SEVENTH if rng.random() < row[SEVENTH] else TRIAD))
     return out
@@ -371,7 +418,337 @@ def _degree_of(label):
     return ROMAN.index(label.upper()) + 1
 
 
-def chord_at_for_loop(loop, qualities=None):
+# ---------------------------------------------------------------------------
+# Borrowed chords (mode mixture)
+# ---------------------------------------------------------------------------
+BORROWED_MODE = "minor"
+# Label -> the scale degree it is written on. All four are built by
+# chord_pc_factors() from the borrowed mode's scale, verified in a major key
+# with tonic C: bIII -> Eb G Bb, bVI -> Ab C Eb, bVII -> Bb D F, iv -> F Ab C.
+BORROWED_LABELS = {"bIII": 3, "iv": 4, "bVI": 6, "bVII": 7}
+
+# APPLIED (SECONDARY-DOMINANT) CHORDS ARE DELIBERATELY NOT HERE, and the reason
+# is that emitting them today would be a lie. `II` carries 6.2% of the chord
+# prior's unigram mass and is the single largest excluded label, but
+# hookpad_to_midi.py does not model tonicization -- it prints
+#
+#     WARNING: chord has 'applied'=5 (secondary function); rendering as a plain
+#     diatonic/borrowed chord on the written root
+#
+# and chord_pc_factors() matches it on purpose so analysis agrees with what
+# sounds. Measured: degree 2 with applied=5 returns [2, 5, 9] (D F A, a plain
+# ii) where V/V in C is D F# A. So a generated applied chord would be a
+# diatonic triad wearing a label -- it would move the chord-prior score without
+# changing a single pitch. Doing it properly means teaching the RENDERER to
+# tonicize, which changes how the corpus itself is rendered and analysed, and
+# that is a different change with its own verification burden.
+_BORROWED_CACHE = {}
+
+
+def corpus_borrowed_rate(path=CORPUS_PATH, beats_per_bar=4, mode="major",
+                         qc_only=True):
+    """How often a major-key section borrows, measured mode-correctly.
+
+    THE PRIOR OVERSTATES THIS AND MUST NOT BE USED FOR IT. excluded_prior_mass()
+    reports 17.8% of unigram mass on bIII/bVI/bVII/II/other, and the arithmetic
+    is right, but the prior pools major and minor songs -- its unigram carries
+    `i`, `iv`, `v`, `III` and `VII` alongside `I` and `IV`. In a minor-key song
+    bIII, bVI and bVII are diatonic, not borrowed, so attributing that mass to
+    major-key borrowing counts ordinary minor-key writing as mixture.
+
+    Measured on qc-passed major 4/4 sections instead: 13 of 481 chord events
+    (2.70%) are borrowed, and every one of them is a minor iv. n is small and
+    concentrated -- two songs -- so the RATE is taken from here and the CHOICE
+    of which borrowed chord fits a given context is left to the bigram prior,
+    which has full coverage (16 outgoing and 16 incoming transitions for each of
+    bIII, bVI and bVII).
+    """
+    key = (path, beats_per_bar, mode, qc_only)
+    if key in _BORROWED_CACHE:
+        return _BORROWED_CACHE[key]
+    with open(path) as fh:
+        data = json.load(fh)
+    total = borrowed = 0
+    by_degree = collections.Counter()
+    for sec in data["sections"].values():
+        if qc_only and not sec.get("qcPassed"):
+            continue
+        keys = sec.get("keys") or [{}]
+        if (keys[0].get("scale") or "major") != mode:
+            continue
+        meters = sec.get("meters") or [{}]
+        if ((meters[0].get("beatUnit") or 1) != 1
+                or (meters[0].get("numBeats") or beats_per_bar)
+                != beats_per_bar):
+            continue
+        for ch in sec.get("chords") or []:
+            total += 1
+            if ch.get("borrowed"):
+                borrowed += 1
+                by_degree[ch.get("root")] += 1
+    out = {"rate": borrowed / total if total else 0.0,
+           "nBorrowed": borrowed, "nEvents": total,
+           "byDegree": dict(by_degree)}
+    _BORROWED_CACHE[key] = out
+    return out
+
+
+def sample_borrowed(rng, loop, prior=None, rate=None, mode="major"):
+    """One borrowed-mode flag per chord in `loop`: BORROWED_MODE or None.
+
+    The rate comes from the corpus and the CHOICE from the prior. A slot that
+    borrows is relabelled to whichever of BORROWED_LABELS the bigram prior likes
+    best after the previous chord, so mixture lands where the corpus's
+    transition statistics say it belongs rather than uniformly at random.
+
+    Returns (labels, borrowed) -- the loop with substitutions applied, and the
+    parallel flags. The loop itself changes because a borrowed chord sits on a
+    different degree from the one it replaces.
+    """
+    prior = prior or load_prior()
+    if rate is None:
+        rate = corpus_borrowed_rate(mode=mode)["rate"]
+    labels, flags = list(loop), [None] * len(loop)
+    for i in range(len(labels)):
+        if rng.random() >= rate:
+            continue
+        prev = labels[i - 1] if i else labels[-1]
+        row = prior["bigram"].get(prev) or {}
+        best = max(sorted(BORROWED_LABELS),
+                   key=lambda lbl: row.get(lbl, 0.0))
+        labels[i], flags[i] = best, BORROWED_MODE
+    return labels, flags
+
+
+def _degree_of_any(label):
+    """Degree for a diatonic OR borrowed label."""
+    if label in BORROWED_LABELS:
+        return BORROWED_LABELS[label]
+    return ROMAN.index(label.upper()) + 1
+
+
+# ---------------------------------------------------------------------------
+# Harmonic rhythm
+# ---------------------------------------------------------------------------
+WHOLE_BAR = (0.0,)
+_RHYTHM_CACHE = {}
+
+
+def corpus_harmonic_rhythm(path=CORPUS_PATH, beats_per_bar=4, mode="major",
+                           qc_only=True):
+    """How often a bar carries more than one chord, and where the extra ones go.
+
+    THE MODEL IS TWO-LEVEL BECAUSE A ONE-LEVEL MODEL IS REJECTED AT p=0.0001.
+    Pooled, 33 of 260 qc-passed major 4/4 bars split (12.7%), and the obvious
+    thing to do is flip a 12.7% coin per bar. That is wrong, and measurably:
+
+        sections with no split bar at all   observed 20 of 30
+                                            expected 10.08 under independent bars
+        P(>= 20 split-free | independent)   0.0001  (Monte Carlo, N=200,000)
+
+    Splitting clusters by section. 20 of 30 sections never do it; the 10 that do
+    split 35.5% of their bars, and 'i-had-some-help' does it in all three of its
+    sections (57%, 50%, 57%) -- a song-level habit, not a per-bar accident.
+    Sampling one pooled rate would give every generated song a little
+    syncopation and no song a lot, which is the one shape the corpus never
+    takes.
+
+    So: P(this section splits at all) = 10/30, and then P(this bar splits |
+    section splits) = 33/93, with the onset pattern drawn from what those bars
+    actually did.
+
+    REARTICULATION IS SEPARATE FROM THE PRIOR, for the same kind of reason. Of
+    46 within-bar transitions, 8 (17.4%) repeat the same degree. The bigram
+    prior gives self-transitions a mean of 1.3%, so drawing the second chord
+    straight from it would produce that 13x too rarely -- P(>= 8 | prior) =
+    1.4e-07. A chord restruck on beat 3 is a rhythmic event, and the prior only
+    ever saw harmonic ones.
+
+    n is small and stated: 30 sections, 260 bars, 33 splits, 46 within-bar
+    transitions. The pattern vocabulary below is thin enough to name in full.
+    """
+    key = (path, beats_per_bar, mode, qc_only)
+    if key in _RHYTHM_CACHE:
+        return _RHYTHM_CACHE[key]
+    with open(path) as fh:
+        data = json.load(fh)
+    n_sections = n_split_sections = 0
+    split_bars = total_bars = 0
+    bars_in_split_sections = 0
+    patterns = collections.Counter()
+    rearticulations = transitions = 0
+    for sec in data["sections"].values():
+        if qc_only and not sec.get("qcPassed"):
+            continue
+        keys = sec.get("keys") or [{}]
+        if (keys[0].get("scale") or "major") != mode:
+            continue
+        meters = sec.get("meters") or [{}]
+        num = meters[0].get("numBeats") or beats_per_bar
+        if (meters[0].get("beatUnit") or 1) != 1 or num != beats_per_bar:
+            continue
+        per_bar, ok = collections.defaultdict(list), True
+        for ch in sec.get("chords") or []:
+            if ch.get("isRest") or ch.get("borrowed") or ch.get("applied"):
+                ok = False
+                break
+            root = ch.get("root")
+            if root is None or not 1 <= root <= 7:
+                ok = False
+                break
+            per_bar[int((ch["beat"] - 1) // num)].append(ch)
+        if not ok or not per_bar:
+            continue
+        n_sections += 1
+        sec_splits = 0
+        for chs in per_bar.values():
+            total_bars += 1
+            if len(chs) > 1:
+                split_bars += 1
+                sec_splits += 1
+                patterns[tuple(round((c["beat"] - 1) % num, 3) for c in chs)] += 1
+                for a, b in zip(chs, chs[1:]):
+                    transitions += 1
+                    rearticulations += int(a["root"] == b["root"])
+        if sec_splits:
+            n_split_sections += 1
+            bars_in_split_sections += len(per_bar)
+    if not total_bars:
+        raise RuntimeError(f"no {mode} {beats_per_bar}/4 bars in {path}")
+    out = {
+        "sectionSplitRate": n_split_sections / n_sections,
+        # Conditional on the section splitting at all. Dividing by total_bars
+        # here instead would silently rebuild the pooled rate the Monte Carlo
+        # above rejects.
+        "barSplitRate": (split_bars / bars_in_split_sections
+                         if bars_in_split_sections else 0.0),
+        "rearticulationRate": (rearticulations / transitions
+                               if transitions else 0.0),
+        "patterns": patterns,
+        "nSections": n_sections, "nSplitSections": n_split_sections,
+        "nBars": total_bars, "nSplitBars": split_bars,
+        "nTransitions": transitions,
+    }
+    _RHYTHM_CACHE[key] = out
+    return out
+
+
+def sample_harmonic_rhythm(rng, n_bars, profile=None, section_splits=None):
+    """Per-bar chord onset offsets, in beats from the bar line.
+
+    Returns `n_bars` tuples. A section that does not split returns all
+    WHOLE_BAR, which is byte-identical to the pre-harmonic-rhythm generator --
+    and it is the majority outcome (20 of 30 corpus sections), so most output
+    still looks exactly like it did.
+
+    `section_splits` forces the section-level draw, which is what makes this
+    testable: the two levels can be exercised independently.
+
+    The emitted SECTION rate reads 28.7% against the corpus's 33.3%, and that
+    gap is arithmetic rather than error: a 4-bar loop drawn at the 35.5% bar
+    rate shows no split at all 1 - 0.827 = 17% of the time, so 0.333 x 0.827 =
+    0.276 is what a correct sampler should emit at this length. It is also well
+    inside the corpus figure's own 95% CI of [0.165, 0.502] -- 10 of 30 has a
+    standard error of 8.6 points. It is NOT tuned up to close the gap, because
+    dividing the rate by a manifestation probability would fit a correction to
+    n=30 and make the section rate depend on loop length.
+    """
+    profile = profile or corpus_harmonic_rhythm()
+    if section_splits is None:
+        section_splits = rng.random() < profile["sectionSplitRate"]
+    if not section_splits:
+        return [WHOLE_BAR] * n_bars
+    pats = list(profile["patterns"].elements())
+    out = []
+    for _ in range(n_bars):
+        if pats and rng.random() < profile["barSplitRate"]:
+            out.append(tuple(rng.choice(pats)))
+        else:
+            out.append(WHOLE_BAR)
+    return out
+
+
+def _passing_degree(rng, current, prior, mode="major"):
+    """The next chord inside a bar, drawn from the bigram prior without self.
+
+    Self-transition is handled by the caller at the measured 17.4%, so it is
+    removed here rather than left in at the prior's 1.3% and double-counted.
+    """
+    # ORDER MATTERS AND diatonic_labels() IS A SET. Iterating it puts the
+    # candidates in an order that changes with PYTHONHASHSEED, so the weighted
+    # draw below lands somewhere different in every process: seed 11 composed
+    # 473, 474 and 477 notes on three consecutive runs. Determinism is
+    # load-bearing here -- search.family() states that a caller re-running with
+    # the same seed must get the same family or the ear gate is comparing
+    # different things. Sorted by degree, which is stable and musically ordered.
+    diat = sorted((l for l in diatonic_labels(mode)
+                   if l.upper() != current.upper()), key=_degree_of)
+    row = prior["bigram"].get(current) or {}
+    w = [max(row.get(l, 0.0), PRIOR_FLOOR) for l in diat]
+    tot = sum(w)
+    if tot <= 0:
+        return rng.choice(diat)
+    r, acc = rng.random() * tot, 0.0
+    for label, weight in zip(diat, w):
+        acc += weight
+        if r <= acc:
+            return label
+    return diat[-1]
+
+
+def chord_schedule(loop, qualities=None, rhythm=None, n_bars=None, prior=None,
+                   rng=None, beats_per_bar=4, mode="major",
+                   quality_profile=None, rearticulation_rate=None,
+                   borrowed=None):
+    """(bar, beat, durBeats, degree, quality) for every chord that sounds.
+
+    This is the representation that replaces `loop[bar % len(loop)]`. That
+    expression cannot express two chords in one bar -- it is not a lookup that
+    needed extending, it is a lookup whose key was the wrong type. Everything
+    downstream (the melody's chord_at, the voicing DP) now reads the schedule.
+
+    With no `rhythm` the result is exactly one event per bar covering the whole
+    bar, so every existing caller gets what it got before.
+    """
+    n_bars = n_bars or len(loop)
+    quals = list(qualities) if qualities else [TRIAD] * len(loop)
+    if rhythm is None:
+        rhythm = [WHOLE_BAR] * n_bars
+    if any(len(r) > 1 for r in rhythm):
+        prior = prior or load_prior()
+        rng = rng or random.Random(0)
+        quality_profile = quality_profile or corpus_quality_profile()
+        if rearticulation_rate is None:
+            rearticulation_rate = corpus_harmonic_rhythm(
+                beats_per_bar=beats_per_bar, mode=mode)["rearticulationRate"]
+    out = []
+    bor_flags = list(borrowed) if borrowed else [None] * len(loop)
+    for bar in range(n_bars):
+        label = loop[bar % len(loop)]
+        qual = quals[bar % len(quals)]
+        bor = bor_flags[bar % len(bor_flags)]
+        onsets = list(rhythm[bar % len(rhythm)]) or [0.0]
+        ends = onsets[1:] + [float(beats_per_bar)]
+        for k, (beat, end) in enumerate(zip(onsets, ends)):
+            if k:
+                if rng.random() >= rearticulation_rate:
+                    # A passing chord is drawn diatonically: the borrowed rate
+                    # was measured on chords the corpus WRITES, and inventing
+                    # mixture on the ornament as well would emit it at a rate
+                    # nobody measured.
+                    label = _passing_degree(rng, label, prior, mode)
+                    bor = None
+                    row = quality_profile["byDegree"].get(_degree_of_any(label))
+                    qual = (TRIAD if not row else
+                            (SEVENTH if rng.random() < row[SEVENTH] else TRIAD))
+            out.append({"bar": bar, "beat": float(beat),
+                        "durBeats": float(end) - float(beat),
+                        "degree": _degree_of_any(label), "label": label,
+                        "quality": qual, "borrowed": bor})
+    return out
+
+
+def chord_at_for_loop(loop, qualities=None, schedule=None):
     """The `chord_at(bar, beat)` callable melody_gen.generate() expects.
 
     The degree comes from the loop and the quality from `qualities`, defaulting
@@ -382,17 +759,40 @@ def chord_at_for_loop(loop, qualities=None):
     which is exactly the freedom the corpus's 30.3% of sevenths gives a
     songwriter.
     """
-    degrees = [_degree_of(lbl) for lbl in loop]
+    degrees = [_degree_of_any(lbl) for lbl in loop]
     quals = list(qualities) if qualities else [TRIAD] * len(degrees)
-    return lambda bar, beat: (degrees[int(bar) % len(degrees)],
-                              quals[int(bar) % len(quals)])
+    if not schedule:
+        return lambda bar, beat: (degrees[int(bar) % len(degrees)],
+                                  quals[int(bar) % len(quals)], None)
+    # With a schedule the melody must see the chord sounding AT that beat, not
+    # the one that happens to head the bar. Getting this wrong is silent: the
+    # melody would resolve its non-chord-tones against a chord that stopped
+    # sounding on beat 2, and nothing downstream would raise.
+    n_bars = max(e["bar"] for e in schedule) + 1
+    by_bar = collections.defaultdict(list)
+    for e in schedule:
+        by_bar[e["bar"]].append(e)
+    for evs in by_bar.values():
+        evs.sort(key=lambda e: e["beat"])
+
+    def chord_at(bar, beat):
+        evs = by_bar[int(bar) % n_bars]
+        hit = evs[0]
+        for e in evs:
+            if e["beat"] <= beat + 1e-9:
+                hit = e
+            else:
+                break
+        return hit["degree"], hit["quality"], hit.get("borrowed")
+    return chord_at
 
 
 # ---------------------------------------------------------------------------
 # Realisation
 # ---------------------------------------------------------------------------
 def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
-               bars=None, beats_per_bar=4, qualities=None):
+               bars=None, beats_per_bar=4, qualities=None, schedule=None,
+               offset=0):
     """Realise a loop with the voice_leading DP, under the generated melody.
 
     The DP is the whole reason Phase 3.3a mattered: it now knows about
@@ -402,17 +802,36 @@ def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
     spb = 60.0 / bpm
     n_bars = bars or (max(r["bar"] for r in melody_records) + 1
                       if melody_records else len(loop))
+    # `offset` rotates the progression against the bar line, and it exists
+    # because compose() rotates the MELODY's chord_at for a pickup bar. Both
+    # sides must rotate or the section is written against chords that never
+    # sound -- see the harmonyOffset note in compose.section_records().
+    if schedule:
+        # Tile the schedule out to n_bars: a 4-bar schedule under an 8-bar
+        # section repeats, exactly as the loop did.
+        span = max(e["bar"] for e in schedule) + 1
+        by_bar = collections.defaultdict(list)
+        for e in schedule:
+            by_bar[e["bar"]].append(e)
+        plan = [dict(e, bar=b)
+                for b in range(n_bars)
+                for e in by_bar[(b + offset) % span]]
+    else:
+        plan = [{"bar": b, "beat": 0.0, "durBeats": float(beats_per_bar),
+                 "degree": _degree_of_any(loop[(b + offset) % len(loop)]),
+                 "quality": (qualities[(b + offset) % len(qualities)]
+                             if qualities else TRIAD),
+                 "borrowed": None}
+                for b in range(n_bars)]
     events = []
-    for bar in range(n_bars):
-        degree = _degree_of(loop[bar % len(loop)])
-        qual = (qualities[bar % len(qualities)] if qualities else TRIAD)
-        rec = {"chordRootSd": degree, "chordType": qual,
-               "chordBorrowed": None, "chordApplied": None}
+    for e in plan:
+        rec = {"chordRootSd": e["degree"], "chordType": e["quality"],
+               "chordBorrowed": e.get("borrowed"), "chordApplied": None}
         pcf = chord_pc_factors(rec, scale)
         # Root first: voice_progression treats pitches[0] as the root.
         pitches = [tonic_midi + pcf[0][0]] + [tonic_midi + pc for pc, _ in pcf[1:]]
-        start = bar * beats_per_bar * spb
-        events.append([start, start + beats_per_bar * spb, pitches])
+        start = (e["bar"] * beats_per_bar + e["beat"]) * spb
+        events.append([start, start + e["durBeats"] * spb, pitches])
     melody = [(( r["bar"] * beats_per_bar + r["beatInBar"]) * spb,
                ((r["bar"] * beats_per_bar + r["beatInBar"]) + r["durBeats"]) * spb,
                tonic_midi + note_pitch(r, scale)) for r in melody_records]

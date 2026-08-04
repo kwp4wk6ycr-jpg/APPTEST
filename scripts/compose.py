@@ -277,7 +277,9 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
         mid = s["materialId"]
         loop = loops[mid]["loop"]
         quality = loops[mid].get("quality")
-        chord_at = harmony_gen.chord_at_for_loop(loop, quality)
+        schedule = loops[mid].get("schedule")
+        borrowed = loops[mid].get("borrowed")
+        chord_at = harmony_gen.chord_at_for_loop(loop, quality, schedule)
         cadence = (form.cadence_targets(s["cadence"], cad_profile)
                    if cadence_on else None)
 
@@ -286,9 +288,19 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
         # offset is applied to chord_at rather than to the records, so the
         # section's bar numbering (which the form, the motif cells and the
         # placement all share) is untouched.
-        if s["pickup"]:
+        #
+        # THE SHIFT MUST REACH THE ACCOMPANIMENT TOO. It did not: chord_at was
+        # rotated here and render()'s voice_loop() went on playing the loop from
+        # bar 0, so on every pickup section the melody was written against
+        # IV-I-V-vi while vi-IV-I-V sounded underneath it -- a different chord in
+        # every bar. `harmonyOffset` is recorded on the section so the two
+        # cannot drift apart again; there is now no path that rotates one
+        # without the other.
+        harmony_offset = -1 if s["pickup"] else 0
+        if harmony_offset:
             base_chord_at = chord_at
-            chord_at = lambda bar, beat, _f=base_chord_at: _f(bar - 1, beat)
+            chord_at = lambda bar, beat, _f=base_chord_at, _o=harmony_offset: (
+                _f(bar + _o, beat))
 
         if s["variant"] == 0:
             recs, info = section_generator(
@@ -312,6 +324,10 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
 
         placed.extend(motif.retime(recs, s["startBar"]))
         sec_info.append({**s, "loop": loop, "quality": quality,
+                         "schedule": schedule, "borrowed": borrowed,
+                         "nBorrowed": loops[mid].get("nBorrowed", 0),
+                         "harmonyOffset": harmony_offset,
+                         "nSplitBars": loops[mid].get("nSplitBars", 0),
                          "meanBits": loops[mid]["meanBits"],
                          "dev": dev, "nNotes": len(recs)})
 
@@ -365,7 +381,8 @@ def render(records, info, tonic_midi=60, with_chords=True):
         local = [{**r, "bar": r["bar"] - s["startBar"]} for r in local]
         voiced = harmony_gen.voice_loop(
             s["loop"], local, bpm=info["bpm"], tonic_midi=tonic_midi,
-            scale=info["scale"], bars=s["bars"], qualities=s.get("quality"))
+            scale=info["scale"], bars=s["bars"], qualities=s.get("quality"),
+            schedule=s.get("schedule"), offset=s.get("harmonyOffset", 0))
         off = s["startBar"] * 4 * spb
         for start, end, pitches in voiced:
             for p in pitches:
@@ -510,11 +527,27 @@ def report(records, info, m):
             extra = f"  {d['outOfBand']} metrics out of band"
         pu = "^" if s.get("pickup") else " "
         q = s.get("quality") or []
-        shown = "-".join(lbl + ("7" if i < len(q) and q[i] == harmony_gen.SEVENTH
-                                else "")
-                         for i, lbl in enumerate(s["loop"]))
+        sched = s.get("schedule")
+        if sched:
+            # Render the schedule, not the loop, or a split bar is invisible in
+            # the report while being audible in the MIDI.
+            per_bar = collections.defaultdict(list)
+            for e in sched:
+                per_bar[e["bar"]].append(e)
+            # '|' is the bar line and ' ' separates chords inside a bar. Using
+            # '-' for both (as the loop-only rendering does) makes 'IV V V-V'
+            # unreadable the moment a bar splits.
+            shown = "|".join(
+                " ".join(e["label"] + ("7" if e["quality"] == harmony_gen.SEVENTH
+                                       else "")
+                         for e in sorted(per_bar[b], key=lambda e: e["beat"]))
+                for b in sorted(per_bar))
+        else:
+            shown = "-".join(
+                lbl + ("7" if i < len(q) and q[i] == harmony_gen.SEVENTH else "")
+                for i, lbl in enumerate(s["loop"]))
         out.append(f"  bar {s['startBar']:3d}{pu} {s['label']:<12} {s['bars']:2d}b  "
-                   f"{shown:<18} {d['kind']:<10}{extra}")
+                   f"{shown:<26} {d['kind']:<10}{extra}")
     out.append("")
     ok, tot = m["literalRepeatsIdentical"]
     out.append(f"EXIT CRITERIA")

@@ -709,13 +709,21 @@ def _candidate_pitches(win_lo, win_hi, scale):
 
 
 def _chord_record(chord, bar, beat, dur, sd, infl, octave):
-    """One aligned record in the 0-based convention (see module docstring)."""
+    """One aligned record in the 0-based convention (see module docstring).
+
+    `chord` is (degree, type) or (degree, type, borrowed). The third element
+    must be carried: chord_pc_factors() builds a borrowed chord from the
+    borrowed mode's scale, so dropping it here would have the MELODY written
+    against a major IV while a minor iv sounded underneath -- the same two-
+    readers-disagree failure the pickup rotation shipped with.
+    """
     root, ctype = chord[0], chord[1]
+    borrowed = chord[2] if len(chord) > 2 else None
     return {
         "sd": sd, "inflection": infl, "pc": None, "octave": octave,
         "bar": bar, "beatInBar": beat, "durBeats": dur, "isRest": False,
         "chordRootSd": root, "chordType": ctype, "chordInversion": 0,
-        "chordBorrowed": None, "chordApplied": None,
+        "chordBorrowed": borrowed, "chordApplied": None,
         "intervalAboveChordRoot": (None if root is None else (sd - root) % 7),
         "isChordTone": None, "chordFactor": None,
     }
@@ -726,7 +734,10 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
                    temperature=SAMPLING_TEMPERATURE, cadence=None, prefix=None):
     """Choose a pitch for every onset. `onsets` is a list of
     {'bar', 'beatInBar', 'durBeats'}; `chord_at(bar, beat)` returns
-    (chordRootSd, chordType).
+    (chordRootSd, chordType) or (chordRootSd, chordType, chordBorrowed).
+    The third element is optional so every existing caller keeps working, but a
+    caller that emits mode mixture MUST supply it -- a borrowed iv and a
+    diatonic IV share a root and a type and differ by a pitch class.
 
     `cadence` is an optional {'weights': {degree: share}, 'strength': float}
     from form.cadence_targets(), applied at phrase-final onsets only. None
@@ -1070,9 +1081,14 @@ def _admissible_on_beat(pitch, prev_pitch, rec, chord_at, nxt, chosen,
     if prev_pitch is not None and chosen:
         prev_rec = chosen[-1][2]
         prev_pcf = chord_pc_factors(prev_rec, scale)
+        # chordBorrowed is part of the chord's identity here: IV and a borrowed
+        # iv share a root and a type but not a pitch-class set, so leaving it
+        # out would call that a repeated chord and skip the preparation rule.
         prev_prepared = (
-            (prev_rec.get("chordRootSd"), prev_rec.get("chordType"))
-            != (rec.get("chordRootSd"), rec.get("chordType"))
+            (prev_rec.get("chordRootSd"), prev_rec.get("chordType"),
+             prev_rec.get("chordBorrowed"))
+            != (rec.get("chordRootSd"), rec.get("chordType"),
+                rec.get("chordBorrowed"))
             and prev_pcf is not None
             and _member_factor(prev_pitch, prev_pcf) is not None)
     opts = resolution_options(pitch, prev_pitch, pcf, nxt_pcf,

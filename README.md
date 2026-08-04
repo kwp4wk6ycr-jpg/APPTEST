@@ -147,10 +147,13 @@ real songs are*, which is the one thing no metric here can adjudicate.
 
   That is expensive, because almost all the generative machinery in this repo is
   melodic — the 8-viewpoint PPM, the NCT resolution grammar, the motif algebra,
-  the IC-profile shaping, and all of Phase 5's beam search. Harmony is one of 14
-  four-bar diatonic loops, repeated unchanged, in **triads only** — against a
-  corpus where **35.7% of chord events are sevenths or extensions** and 17.8% of
-  the chord prior's mass is non-diatonic and excluded.
+  the IC-profile shaping, and all of Phase 5's beam search. Harmony *was*, at the
+  time of the test, one of 14 four-bar diatonic loops, repeated unchanged, one
+  chord per bar, in **triads only** — against a corpus where **35.7% of chord
+  events are sevenths or extensions** and 17.8% of the chord prior's mass is
+  non-diatonic and excluded. (Three of those four have since been addressed;
+  see below. The 17.8% figure is also an overestimate of what a major-key
+  generator is missing — §13.4.)
 
   And the metrics said harmony was fine: `mean_chord_surprise` (75% holdout
   coverage) and `n_unique_chords` (69%) are both in band, because both measure
@@ -164,6 +167,28 @@ real songs are*, which is the one thing no metric here can adjudicate.
   0.9912 → 0.9899, `n_unique_chords` unchanged to four decimals — which is the
   same blindness restated, so the change is **corpus-calibrated and unverified**
   until a second blind A/B runs. §13.1.
+
+  Round 2 ran: **4 of 4, p = 0.062** — a perfect score that cannot reach
+  significance because the floor at n=4 is 0.5⁴. The useful part is that the
+  *reasons* changed: three of four were recognition (*"i recognize the melody"*),
+  none were harmony. Recognition says nothing about generation quality — the
+  corpus side is famous chart material — so the harness is close to exhausted
+  and needs clips the listener cannot name. §13.2.
+
+  **Harmonic rhythm is now implemented**, and finding it uncovered two defects.
+  `corpus_loops()` had been silently discarding **15.0% of chord events** via a
+  `setdefault` while its docstring claimed to filter those bars out. And the
+  pickup rotation reached the melody but never the accompaniment: on **25% of
+  all sections, 100% of bars** had the melody written against a different chord
+  from the one sounding. Splitting is modelled two-level because the corpus
+  rejects the pooled one at **p = 0.0001**. §13.3.
+
+  **Mode mixture is now implemented** — `bIII`, `bVI`, `bVII`, `iv` at 2.7%
+  against the corpus's 2.70%, measured on major sections rather than from the
+  prior's 17.8% (which pools minor-key songs where those degrees are diatonic).
+  Secondary dominants stay out because the renderer does not tonicize: `V/V` and
+  a plain `ii` are the same three pitches, so emitting one would move the
+  chord-prior score without changing a note. §13.4.
 
   A generated song scores **composite 0.989 with both constraints passing**.
   That is not the headline number any more (see the top of this file) and it is

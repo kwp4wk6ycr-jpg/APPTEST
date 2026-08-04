@@ -267,8 +267,14 @@ def sample_loop(rng, bars=4, loops=None, prior=None, prefer="idiomatic",
     else:
         best = min(picks, key=lambda lp: loop_score(lp, prior)["meanBits"])
     sc = loop_score(best, prior)
+    quality = sample_qualities(rng, list(best))
     return {
         "loop": list(best),
+        # Sampled here rather than by the caller so that every path which gets a
+        # loop also gets its quality, and a caller that ignores it degrades to
+        # triads instead of to a KeyError.
+        "quality": quality,
+        "nSevenths": quality.count(SEVENTH),
         "corpusCount": loops[best],
         "nDistinctLoops": len(loops),
         "meanBits": sc["meanBits"],
@@ -279,25 +285,114 @@ def sample_loop(rng, bars=4, loops=None, prior=None, prefer="idiomatic",
     }
 
 
+SEVENTH = 7
+QUALITIES = (TRIAD, SEVENTH)
+# What the generator can currently emit. The corpus also uses 9ths (2.5%),
+# 11ths (2.8%) and one 13th, and chord_pc_factors() already realises 9ths --
+# they are left out because the measured mass is small and because adding a
+# colour the voice-leading rules have never been checked against is a different
+# change from adding the one that is 30.3% of the corpus.
+
+_QUALITY_CACHE = {}
+
+
+def corpus_quality_profile(path=None):
+    """P(chord quality | scale degree), measured from the validated corpus.
+
+    THE CONDITIONING IS THE POINT, and the corpus is emphatic about it. Sampling
+    sevenths at the pooled 30.3% rate would put them on iii as often as on ii,
+    and the corpus does the opposite -- measured over 1,408 chord events in 30
+    songs:
+
+        degree   n     P(7th)     degree   n     P(7th)
+          1     461    26.9%        5     210    36.2%
+          2     150    49.3%        6     151    27.8%
+          3      80    18.8%        7      58     5.2%
+          4     298    31.2%
+
+    ii takes a seventh nearly half the time and vii almost never -- a spread of
+    9.5x that a pooled rate erases entirely.
+
+    Restricted to QUALITIES and renormalised, so the 5.4% extension mass is
+    redistributed onto the triad/seventh split for that degree rather than
+    silently becoming triads. That slightly inflates sevenths (degree 7 reads
+    6.8% here against a true 5.2%); the alternative under-states colour on the
+    degrees that actually take it, and the distortion is stated rather than
+    absorbed.
+    """
+    import glob
+    key = path or "default"
+    if key in _QUALITY_CACHE:
+        return _QUALITY_CACHE[key]
+    pattern = path or os.path.join(ROOT, "data", "validated_midis", "*.chords.json")
+    counts = {}
+    for f in sorted(glob.glob(pattern)):
+        try:
+            events = json.load(open(f))
+        except (OSError, ValueError):
+            continue
+        for c in events:
+            d, t = c.get("root_degree"), c.get("type")
+            if d is None or t is None:
+                continue
+            counts.setdefault(int(d), collections.Counter())[int(t)] += 1
+    prof = {}
+    for d, row in counts.items():
+        kept = {q: row.get(q, 0) for q in QUALITIES}
+        tot = sum(kept.values())
+        prof[d] = ({q: kept[q] / tot for q in QUALITIES} if tot
+                   else {TRIAD: 1.0, SEVENTH: 0.0})
+    if not prof:
+        raise RuntimeError("no chord sidecars under data/validated_midis/")
+    _QUALITY_CACHE[key] = {"byDegree": prof,
+                           "n": sum(sum(r.values()) for r in counts.values())}
+    return _QUALITY_CACHE[key]
+
+
+def sample_qualities(rng, loop, profile=None):
+    """One quality per chord in `loop`, drawn from P(quality | degree).
+
+    Independent per chord on purpose: the corpus was not measured for
+    quality-to-quality dependence, and inventing a chain here would be asserting
+    a pattern nobody looked for. A degree the corpus never showed falls back to
+    a triad, which is the conservative direction.
+    """
+    profile = profile or corpus_quality_profile()
+    by = profile["byDegree"]
+    out = []
+    for label in loop:
+        row = by.get(_degree_of(label))
+        out.append(TRIAD if not row
+                   else (SEVENTH if rng.random() < row[SEVENTH] else TRIAD))
+    return out
+
+
 def _degree_of(label):
     return ROMAN.index(label.upper()) + 1
 
 
-def chord_at_for_loop(loop):
+def chord_at_for_loop(loop, qualities=None):
     """The `chord_at(bar, beat)` callable melody_gen.generate() expects.
 
-    Only the DEGREE is passed on: chord_pc_factors() re-derives the quality from
-    the generation's own scale, which is why the loop and the generation have to
-    agree on the mode."""
+    The degree comes from the loop and the quality from `qualities`, defaulting
+    to triads so every existing caller is unaffected. Passing the quality
+    through matters to the MELODY and not only to the accompaniment:
+    chord_pc_factors() makes the 7th a chord tone, so under a seventh chord the
+    sampler may write that degree on a strong beat without owing a resolution,
+    which is exactly the freedom the corpus's 30.3% of sevenths gives a
+    songwriter.
+    """
     degrees = [_degree_of(lbl) for lbl in loop]
-    return lambda bar, beat: (degrees[int(bar) % len(degrees)], TRIAD)
+    quals = list(qualities) if qualities else [TRIAD] * len(degrees)
+    return lambda bar, beat: (degrees[int(bar) % len(degrees)],
+                              quals[int(bar) % len(quals)])
 
 
 # ---------------------------------------------------------------------------
 # Realisation
 # ---------------------------------------------------------------------------
 def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
-               bars=None, beats_per_bar=4):
+               bars=None, beats_per_bar=4, qualities=None):
     """Realise a loop with the voice_leading DP, under the generated melody.
 
     The DP is the whole reason Phase 3.3a mattered: it now knows about
@@ -310,7 +405,8 @@ def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
     events = []
     for bar in range(n_bars):
         degree = _degree_of(loop[bar % len(loop)])
-        rec = {"chordRootSd": degree, "chordType": TRIAD,
+        qual = (qualities[bar % len(qualities)] if qualities else TRIAD)
+        rec = {"chordRootSd": degree, "chordType": qual,
                "chordBorrowed": None, "chordApplied": None}
         pcf = chord_pc_factors(rec, scale)
         # Root first: voice_progression treats pitches[0] as the root.

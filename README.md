@@ -159,6 +159,12 @@ real songs are*, which is the one thing no metric here can adjudicate.
   listening found what no amount of coverage or calibration could.
   See [`DECISIONS.md`](DECISIONS.md) §13.
 
+  **Sevenths are now implemented** and emitted at 28.8% against the corpus's
+  30.3%, conditioned on degree. The metric suite did not notice — composite
+  0.9912 → 0.9899, `n_unique_chords` unchanged to four decimals — which is the
+  same blindness restated, so the change is **corpus-calibrated and unverified**
+  until a second blind A/B runs. §13.1.
+
   A generated song scores **composite 0.989 with both constraints passing**.
   That is not the headline number any more (see the top of this file) and it is
   worth what this repo has always said such numbers are worth: it covers 66% of
@@ -247,7 +253,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 662 passed, 2 skipped
+pytest tests/ -q                              # 667 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py

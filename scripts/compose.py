@@ -276,7 +276,8 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
     for s in slots:
         mid = s["materialId"]
         loop = loops[mid]["loop"]
-        chord_at = harmony_gen.chord_at_for_loop(loop)
+        quality = loops[mid].get("quality")
+        chord_at = harmony_gen.chord_at_for_loop(loop, quality)
         cadence = (form.cadence_targets(s["cadence"], cad_profile)
                    if cadence_on else None)
 
@@ -310,7 +311,8 @@ def compose(seed=0, template=None, bpm=108, scale="major", model=None,
             dev = {"kind": "developed", **log}
 
         placed.extend(motif.retime(recs, s["startBar"]))
-        sec_info.append({**s, "loop": loop, "meanBits": loops[mid]["meanBits"],
+        sec_info.append({**s, "loop": loop, "quality": quality,
+                         "meanBits": loops[mid]["meanBits"],
                          "dev": dev, "nNotes": len(recs)})
 
     placed.sort(key=lambda r: (r["bar"] * 4 + r["beatInBar"]))
@@ -363,7 +365,7 @@ def render(records, info, tonic_midi=60, with_chords=True):
         local = [{**r, "bar": r["bar"] - s["startBar"]} for r in local]
         voiced = harmony_gen.voice_loop(
             s["loop"], local, bpm=info["bpm"], tonic_midi=tonic_midi,
-            scale=info["scale"], bars=s["bars"])
+            scale=info["scale"], bars=s["bars"], qualities=s.get("quality"))
         off = s["startBar"] * 4 * spb
         for start, end, pitches in voiced:
             for p in pitches:
@@ -507,8 +509,12 @@ def report(records, info, m):
         elif d["kind"] == "statement" and d.get("outOfBand") is not None:
             extra = f"  {d['outOfBand']} metrics out of band"
         pu = "^" if s.get("pickup") else " "
+        q = s.get("quality") or []
+        shown = "-".join(lbl + ("7" if i < len(q) and q[i] == harmony_gen.SEVENTH
+                                else "")
+                         for i, lbl in enumerate(s["loop"]))
         out.append(f"  bar {s['startBar']:3d}{pu} {s['label']:<12} {s['bars']:2d}b  "
-                   f"{'-'.join(s['loop']):<16} {d['kind']:<10}{extra}")
+                   f"{shown:<18} {d['kind']:<10}{extra}")
     out.append("")
     ok, tot = m["literalRepeatsIdentical"]
     out.append(f"EXIT CRITERIA")

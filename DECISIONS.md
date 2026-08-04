@@ -1417,3 +1417,69 @@ six said harmony" is five observations. The stated reasons are a hypothesis with
 strong convergent support from the vocabulary measurement above, not a measured
 effect size. A second listener, or a pair set where harmony is held constant and
 only melody varies, would test it properly.
+
+### 13.1 Sevenths, and why the metrics agreeing proves nothing
+
+Acting on §13: `harmony_gen` now samples chord QUALITY, not just degree.
+
+**The whole stack below the sampler was already ready**, which is this repo's
+oldest recurring finding in a new place. `nct_classify.chord_pc_factors()`
+returns four factors for `chordType=7` (and five for 9) and always has;
+`voice_leading.voice_progression()` voices a four-note chord correctly with no
+change (checked directly: G7 → [50, 53, 55, 59]). The only thing standing
+between this project and 30% of its corpus's harmony was `TRIAD = 5` written
+into `chord_at_for_loop()` and `voice_loop()` as a constant. The analyser had
+outrun the generator by two years of chord vocabulary.
+
+**Quality is conditioned on degree, because the corpus is emphatic that it
+must be.** Sampling at the pooled 30.3% would put sevenths on the leading-tone
+chord as often as on the supertonic:
+
+| degree | n | P(7th) | | degree | n | P(7th) |
+|---|---|---|---|---|---|---|
+| 1 | 461 | 26.9% | | 5 | 210 | 36.2% |
+| 2 | 150 | **49.3%** | | 6 | 151 | 27.8% |
+| 3 | 80 | 18.8% | | 7 | 58 | **5.2%** |
+| 4 | 298 | 31.2% | | | | |
+
+A 9.5× spread. `corpus_quality_profile()` measures it at run time from the same
+sidecars `derive_targets.py` uses, restricted to {triad, seventh} and
+renormalised — the 5.4% extension mass is redistributed rather than silently
+becoming triads, which slightly inflates sevenths on degree 7 (6.8% against a
+true 5.2%) and is stated rather than absorbed.
+
+**Result: the generator emits sevenths at 28.8% over 288 chord slots in 24
+songs, against the corpus's 30.3%.**
+
+#### The metrics did not notice, and that is the point
+
+Measured over 8 seeds, sevenths forced off against sevenths on:
+
+| | triads | sevenths |
+|---|---|---|
+| composite score | 0.9912 | 0.9899 |
+| `mean_chord_surprise` | 3.0416 | 2.9933 |
+| `n_unique_chords` | 4.0000 | **4.0000** |
+| `chromatic_chord_share` | 0.0000 | 0.0000 |
+| `pct_repeated_notes` | 0.1618 | 0.1575 |
+| `arch_score` | −0.0733 | +0.0222 |
+
+`n_unique_chords` is identical to four decimal places because it counts distinct
+chord *degrees*; adding a seventh to every one of them changes nothing it can
+see. This is §13's diagnosis reproducing on demand.
+
+**So this change has no metric evidence for it and cannot have any.** The defect
+was found by ear and the fix can only be confirmed by ear. A composite that
+moved 0.9912 → 0.9899 is not a regression and not an improvement; it is the
+suite being blind in exactly the way that made this necessary. Anyone reading
+this later should resist the temptation to cite the numbers above as validation
+— the honest status is **implemented, corpus-calibrated, and unverified**, and
+it stays that way until a second blind A/B is run.
+
+#### What is still missing from harmony
+
+Sevenths were the largest single gap and are not the only one. Untouched:
+**non-diatonic degrees** (17.8% of the chord prior's mass, still excluded),
+**harmonic rhythm** (one chord per bar, fixed), **inversions** (the corpus
+sidecars record 0, so there is nothing to fit), **extensions** (5.4%), and the
+fact that one loop repeats unchanged for a whole section.

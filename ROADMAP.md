@@ -4,7 +4,7 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `662 passed, 2 skipped`.**
+**Status 2026-08-02: Phases 0–5 are executed; suite `667 passed, 2 skipped`.**
 Phase 5 failed its second exit criterion on the first attempt and passes it on
 the second — the failure, the fix, and the reason the fix is not simply
 "optimise the metric that was failing" are all in DECISIONS.md §12. Three named
@@ -981,7 +981,17 @@ Size: S per pass, but runs continuously from Phase 0
   chord prior's mass as non-diatonic — while both harmony metrics
   (`mean_chord_surprise`, `n_unique_chords`) sit in band on the 147-song
   holdout, because neither can see chord *quality*. The next generative work
-  belongs in `harmony_gen.py`, not in melody. `python scripts/listen_ab.py --build --audio` cuts six blind
+  belongs in `harmony_gen.py`, not in melody.
+
+  **First piece done 2026-08-02: sevenths.** `harmony_gen` samples chord quality
+  conditioned on degree (ii 49.3%, vii 5.2% — a 9.5x spread a pooled rate would
+  erase) and emits them at **28.8%** against the corpus's 30.3%. The whole stack
+  below the sampler was already capable: `chord_pc_factors` has always returned
+  four factors for a seventh and `voice_progression` has always voiced them —
+  only a `TRIAD` constant stood in the way. **It has no metric evidence and
+  cannot have any** (composite 0.9912 → 0.9899, `n_unique_chords` unchanged to
+  four decimals), which is §13's finding reproducing; it is unverified until a
+  second blind A/B runs. DECISIONS.md §13.1. `python scripts/listen_ab.py --build --audio` cuts six blind
   pairs (one generated hook against one real chorus each) and
   `--score A B ...` grades them against an exact binomial.
 

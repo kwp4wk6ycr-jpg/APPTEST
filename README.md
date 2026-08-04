@@ -234,7 +234,7 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 655 passed, 2 skipped
+pytest tests/ -q                              # 662 passed, 2 skipped
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py
@@ -269,6 +269,8 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `harmony_gen.py` | Samples a chord loop: proposes from the QC corpus's observed loops, selects with the Chordonomicon bigram prior, realises through the `voice_leading` DP. |
 | `compose.py` | **The composer.** Whole songs: form → harmony → melody → development. A repeat is a function of its statement, not a second draw. Reports both Phase 4 exit criteria, re-derived from the output. |
 | `search.py` | **The search.** Phase 5 beam over phrase slots (cutting only where the sampler already sees a phrase end), the OPTIMIZED/HELD-OUT metric split, the 5-fold held-out-PPM log-likelihood, and the candidate family. Reports the three Phase 5 numbers on every run — including when they say the beam is gaming. |
+| `ear_check.py` | Phase 6.2: cuts the lowest-confidence corpus transcriptions into 30-second clips plus a listening sheet, so the corpus ear-check is small enough to actually run. Queue derived from `qc_crossval.json`, never typed out. |
+| `listen_ab.py` | Phase 6.3: blind A/B of generated hooks against real choruses, normalised so the rendering carries no information, scored against an exact binomial. |
 | `form.py` | The song plan: section sequence (convention — the corpus has no playback order, and says so), lengths, and per-section-type cadence targets (corpus-measured). |
 | `motif.py` | The transformation algebra, weighted by what the corpus does. Four devices implemented; inversion, retrograde and augmentation/diminution omitted **by measurement** — all 0.0%. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |

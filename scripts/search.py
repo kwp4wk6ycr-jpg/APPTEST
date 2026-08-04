@@ -320,6 +320,14 @@ def _score(records, bpm, model, scale, names, section=True):
         targets=_targets_subset(names, section=section))
     out["metrics"] = metrics
     out["unit"] = "section" if section else "track"
+    # arch_shape_cost needs exactly this monophonic reduction, so hand it back
+    # rather than making it render the same records a second time. Strictly less
+    # work, and MEASURABLY NOT THE BOTTLENECK: the Phase 5 A/B test moved 21.93 s
+    # -> 21.75 s, i.e. not at all. The cost is ic_profile.profile_cost, which
+    # re-runs PPM surprisal over the WHOLE prefix at every slot and is therefore
+    # quadratic in slot count. Kept because it is free and correct; noted because
+    # the obvious next optimisation is the wrong one.
+    out["mono"] = mono
     return out
 
 
@@ -446,7 +454,7 @@ def _tvd(a, b):
     return 0.5 * sum(abs(a.get(v, 0.0) - b.get(v, 0.0)) for v in ARCH_VALUES)
 
 
-def arch_shape_cost(records, bpm, scale="major", profile=None):
+def arch_shape_cost(records, bpm, scale="major", profile=None, mono=None):
     """How far a section's per-phrase arch MIX is from the corpus's.
 
     THE POINT IS THAT THIS IS TWO-SIDED AND A BAND WOULD NOT BE. `arch_score`'s
@@ -470,8 +478,9 @@ def arch_shape_cost(records, bpm, scale="major", profile=None):
     profile = profile or corpus_arch_profile()
     if not records:
         return 0.0
-    pm = melody_gen.records_to_pretty_midi(records, bpm, scale=scale)
-    _m, mono = melody_metrics(pm.instruments[0])
+    if mono is None:
+        pm = melody_gen.records_to_pretty_midi(records, bpm, scale=scale)
+        _m, mono = melody_metrics(pm.instruments[0])
     vals = arch_phrase_scores([n.pitch for n in mono], [n.start for n in mono])
     if not vals:
         # No phrase reached four notes, so there is no shape to score. Zero, not
@@ -674,7 +683,7 @@ def beam_section(rng, n_bars, bpm, chord_at, model, scale="major",
                 shape = ic_profile.profile_cost(whole, model, scale=scale,
                                                 profile=prof)
                 arch = arch_shape_cost(whole, bpm, scale=scale,
-                                       profile=arch_prof)
+                                       profile=arch_prof, mono=sc.get("mono"))
                 # Summed, not lexicographic. Both are band-width-normalised
                 # distances from a corpus-measured target, which is what makes
                 # them commensurable -- the argument ic_profile._hinge's

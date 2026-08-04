@@ -4,7 +4,7 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `655 passed, 2 skipped`.**
+**Status 2026-08-02: Phases 0–5 are executed; suite `662 passed, 2 skipped`.**
 Phase 5 failed its second exit criterion on the first attempt and passes it on
 the second — the failure, the fix, and the reason the fix is not simply
 "optimise the metric that was failing" are all in DECISIONS.md §12. Three named
@@ -817,7 +817,11 @@ Size: M
 > per-phrase *band* would have been a trap while a per-phrase *distribution*
 > target is not, is DECISIONS.md §12.10.
 >
-> **Two residuals remain and neither is fixed:** the beam still lags the matched
+> **Three residuals remain and none is fixed.** The beam's 2% objective win is
+> **a fact about the default form, not about the beam**: on the 4-section
+> `short` template it is measurably *worse* than the matched control (2.4914
+> against 2.4414 at 4 seeds), mechanism unexplained — DECISIONS.md §12.12. The
+> beam also still lags the matched
 > control on `arch_score` — 1.36× on \|z\| at the song unit, and 6 of 24 sections
 > outside the band against the control's 0 of 24, which are the same residual
 > seen twice: the control can select directly on `arch_score` across 12
@@ -969,9 +973,24 @@ Size: S per pass, but runs continuously from Phase 0
   Hooktheory's published stats against a transcription derived from the same
   crowd source, so agreement there is **not** independent evidence about the
   recording. `qc_theorytab.py:809-816` says this itself.
-- **6.3 Listening protocol for generated output.** Blind A/B of candidates against
-  corpus songs on a fixed scale. The only Goodhart defence that does not itself
-  depend on a metric.
+- **6.3 Listening protocol for generated output.** 🔧 **KIT BUILT 2026-08-02,
+  NOT YET RUN.** `python scripts/listen_ab.py --build --audio` cuts six blind
+  pairs (one generated hook against one real chorus each) and
+  `--score A B ...` grades them against an exact binomial. Nobody has listened
+  yet, so there is no result.
+
+  Building it found three ways the test would have measured rendering instead of
+  music, each enough to score 6/6 without hearing anything: the two sides shipped
+  **different instruments** (corpus voice+piano against generated synth
+  lead+strings); **1 of 6 generated clips had no harmony at all**, because
+  `compose.render` selects notes by absolute bar and `_hook_records` returns
+  section-local ones; and **file sizes separated perfectly** (real 356–373 KB,
+  generated 210–306 KB) because a 14-bar chorus at 122 BPM is shorter than a
+  30 s corpus clip. All three are now normalised away and guarded by tests.
+
+  Original plan, unedited: Blind A/B of candidates against corpus songs on a
+  fixed scale. The only Goodhart defence that does not itself depend on a
+  metric.
 - **6.4 The real dependent variable.** Already named in the README: 15-second
   hook-clip retention / skip rate as paid social. Replaces chart-proxy calibration
   with attention. Keep on the roadmap.

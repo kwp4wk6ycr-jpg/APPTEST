@@ -1306,3 +1306,29 @@ distribution term carries 1.1900 → 1.0028 while cutting band misses **5×**. B
 halves are load-bearing. The n=16 reading was noise, which is the second time in
 this phase a sample that felt adequate gave the opposite answer — the first was
 the n=40 correlation screen that needed n=960 (§12.4).
+
+### 12.12 The beam's objective advantage is not robust to form length
+
+Found by a test precondition failing, and worth more than the test was. Building
+Phase 6.3 pushed `test_the_canaries_hold_while_the_objective_improves` over the
+house runtime budget (21.9 s against ~15 s), so it was moved to the cheaper
+4-section `short` template — and the assertion "the beam improves the objective"
+immediately failed. Measured at 4 seeds, width 2, 2 proposals:
+
+| template | sections | rejection | beam | beam better? |
+|---|---|---|---|---|
+| `verse-chorus` (default) | 6 | 2.6059 | **2.5774** | yes |
+| `short` | 4 | 2.4414 | **2.4914** | **no** |
+
+So the 2% objective win recorded in §12.6 and §12.10 is a fact about the default
+form, not about the beam. On a shorter form the beam is *worse* than
+whole-section rejection at the same draw budget. The mechanism is not
+established — the `short` template differs in having two materials rather than
+three and no Bridge, and the Bridge is the one section that draws its harmony
+with `prefer="surprise"` — so this is recorded as measured and unexplained.
+
+**It was tempting to keep the default template and eat the runtime, which would
+have hidden this.** The test now asserts only the exit criterion (the canaries),
+states in a comment that it deliberately does not assert the objective
+advantage, and says why. A test that picks its own configuration until it passes
+is worse than no test.

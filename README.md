@@ -145,6 +145,16 @@ real songs are*, which is the one thing no metric here can adjudicate.
   reasons given were harmony ("the harmony is more pleasing", "even without a
   melody the chords just sound better"). **None cited melody.**
 
+  *Caveat added later, and it is a large one.* Auditing that kit found **five
+  cheap statistics that separated the two sides with no overlap** — all of them
+  consequences of `compose.render(..., tonic_midi=60)` pinning every generated
+  song to C while the corpus is in its original keys. "Pick the higher-sounding
+  one" scores 6/6 without hearing anything, so neither scored round establishes
+  that the listener was judging *music*. The stated reasons still point at
+  harmony and the harmony work stands on its own measurements, but the p-values
+  do not survive. Both sides are now register-normalised and a `tell_audit()`
+  runs at build time. DECISIONS.md §13.6.
+
   That is expensive, because almost all the generative machinery in this repo is
   melodic — the 8-viewpoint PPM, the NCT resolution grammar, the motif algebra,
   the IC-profile shaping, and all of Phase 5's beam search. Harmony *was*, at the
@@ -326,7 +336,7 @@ Support/Music Generation Lab/` (Finder-launched unsigned apps can't read
 | `compose.py` | **The composer.** Whole songs: form → harmony → melody → development. A repeat is a function of its statement, not a second draw. Reports both Phase 4 exit criteria, re-derived from the output. |
 | `search.py` | **The search.** Phase 5 beam over phrase slots (cutting only where the sampler already sees a phrase end), the OPTIMIZED/HELD-OUT metric split, the 5-fold held-out-PPM log-likelihood, and the candidate family. Reports the three Phase 5 numbers on every run — including when they say the beam is gaming. |
 | `ear_check.py` | Phase 6.2: cuts the lowest-confidence corpus transcriptions into 30-second clips plus a listening sheet, so the corpus ear-check is small enough to actually run. Queue derived from `qc_crossval.json`, never typed out. |
-| `listen_ab.py` | Phase 6.3: blind A/B of generated hooks against real choruses, normalised so the rendering carries no information, scored against an exact binomial. |
+| `listen_ab.py` | Phase 6.3: blind A/B of generated hooks against real choruses, normalised so the rendering carries no information (instruments, velocities, length, and register), audited at build time for statistics that separate the sides, scored against an exact binomial. |
 | `form.py` | The song plan: section sequence (convention — the corpus has no playback order, and says so), lengths, and per-section-type cadence targets (corpus-measured). |
 | `motif.py` | The transformation algebra, weighted by what the corpus does. Four devices implemented; inversion, retrograde and augmentation/diminution omitted **by measurement** — all 0.0%. |
 | `norm_model.py` | `P(scale-degree \| chord, metrical position)`, Dirichlet-smoothed, with deviation reporting. |

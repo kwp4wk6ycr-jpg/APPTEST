@@ -258,6 +258,11 @@ figures have not been re-run against the new metric set.)
    the code and confirm it goes red. The Phase 0 detectors were verified this
    way; `tests/test_voice_leading.py` had been collecting **zero** tests for
    its entire existence without anyone noticing.
+   **Make the mutation change the file's LENGTH, or bump its mtime.** Python
+   validates its bytecode cache on (size, mtime-in-whole-seconds), so a
+   same-length edit applied and reverted inside one second never lands and the
+   suite silently runs the unmutated code — which looks exactly like a guard
+   that cannot fail, and argues for deleting a good test (§13.8).
 8. **A metric reading a constant does not mean its quantity is constant.**
    Check the distribution underneath before concluding "no signal here" — the
    corpus was declared duration-degenerate for a year on the strength of a
@@ -1731,3 +1736,201 @@ vocabulary produces, and no amount of seventh-chord calibration touches it.
 Not fixed here, because the fix is not code. It needs more qc-passed sections,
 which is a corpus job. Recorded with a test that fails if the population ever
 narrows further, so this cannot quietly get worse while looking like progress.
+
+### 13.6 The fourth tell: the A/B was solvable without listening, again
+
+`--obscure` and a register normalisation, but the finding is the audit.
+
+Rounds 1 and 2 of the blind A/B produced 6/6 and 4/4. Both were read as
+evidence about the *music*. Auditing the round-2 kit afterwards — the kit was
+still on disk, so this is measurement, not reconstruction — found that **five
+cheap statistics separated the two sides with no overlap at all**, over six
+pairs:
+
+    statistic          real (n=6)     generated (n=6)   separation
+    melody top         68..74         65..67            perfect
+    chord top          63..76         57..60            perfect
+    chord bottom       46..51         36..45            perfect
+    melody median      62..69         60..64            6/6 within-pair
+    melody bottom      52..63         50..52            6/6 within-pair
+
+**"Pick the higher-sounding one" scores 6/6 without hearing a phrase.** All five
+follow from one line:
+
+    compose.render(records, info, tonic_midi=60)
+
+Every generated song is in C with its tonic pinned to middle C, and the melody
+window is tonic-relative, so generated melody **cannot** leave 50..67 by
+construction. The corpus is in its original keys: 10 distinct most-common pitch
+classes across 30 songs, melody medians spanning 57 to 78.
+
+#### This is the fourth time, and the pattern is the point
+
+The kit has now shipped four tells, each found by hand after the listener had
+already scored:
+
+    1  the instruments      synth lead (80) against a voice patch (53)
+    2  the missing harmony  1 of 6 generated clips had no chords at all
+    3  the file sizes       210-306 KB against 356-373 KB, no overlap
+    4  the register         five statistics, no overlap
+
+Three were fixed and written up as one-off blunders. They are not: they are one
+recurring failure, which is that **nobody checked whether the kit's answer was
+in its own numbers before handing it to a listener**. So the fix is not the
+transposition, it is `tell_audit()` — it runs at build time over every cheap
+statistic and prints any that separates the sides with no overlap.
+
+What it cannot do is stated in its own docstring: it checks the statistics
+someone thought to write down, and all four of these were invisible to the
+audit that existed when they shipped, because it did not exist. A clean report
+means "not solvable by these", never "not solvable".
+
+**And it reports its own null, because a free answer is cheap at small n.**
+Splitting 2n exchangeable values into two labelled groups of n, exactly 2 of the
+C(2n, n) splits separate perfectly, so one statistic separates by chance with
+probability 2/C(2n, n):
+
+    n=3   0.100        n=6   0.0022
+    n=4   0.029        n=8   0.0002
+
+Across the ~17 statistics checked that is **1.7 expected false alarms at n=3**
+and **0.04 at n=6**. A three-pair kit is not worth auditing and the report says
+so in those words. Six pairs — the size the listening test already runs at — is
+enough for the audit even though it is nowhere near enough to establish
+indistinguishability; the two sample-size questions are different and have
+different answers. Without this the audit would have become exactly what it
+exists to prevent: a number that looks like evidence because nobody stated what
+chance would have produced.
+
+#### Semitone-exact, and that precision is measured
+
+Both sides are now transposed so their melody medians land on a common value.
+Quantising the shift to whole octaves sounds like the more conservative choice —
+it preserves each clip's pitch classes — and is worse: measured on the round-2
+kit it leaves **chord top separating perfectly** (63..70 against 57..60),
+because the generated voicing sits at a fixed offset from a fixed tonic. The
+exact shift clears all five separations; the octave shift clears three.
+
+One delta for every track, not one per track. Centring melody and chords
+independently would flatten the melody-against-harmony relationship, which is
+musical content and is the thing under test.
+
+#### Two tells survive transposition, and they are not harness bugs
+
+Reported by the audit rather than normalised away — erasing them would be
+erasing the generator's actual behaviour:
+
+- **Chord top relative to the melody median**: real +8..−2 semitones, generated
+  0..−5, 6/6 within-pair. Real arrangements put the top of the voicing at or
+  above the topline; this voicer sits under it. An arrangement defect.
+- **Shortest note**: real ≥ 0.11 s, generated ≤ 0.10 s, no overlap — still a
+  free answer after normalisation. See §13.7.
+
+#### Recognition, and what `--obscure` is worth
+
+Three of the four round-2 reasons were "I recognise the melody", which measures
+corpus fame rather than generation quality: these are charting songs and the
+clip was deliberately the chorus. `--obscure` clips the longest non-hook section
+on **both** sides. Both, because a generated chorus against a real verse would
+just replace the recognition tell with a structural one — the fourth tell's
+lesson applied in advance for once.
+
+Label matching is a substring test, not a prefix test: Hooktheory's labels
+include `Chorus-Lead-Out` and `Pre-Chorus-and-Chorus`, both of which carry hook
+material and both of which `startswith("chorus")` lets straight through.
+
+**The first version of this used the prefix test and I checked it with the
+prefix test**, which reported all 30 songs clean. The first end-to-end run then
+returned a chorus. Measured properly: 29 songs have a section with no "chorus"
+anywhere in its label, and `tate-mcrae__exes` has only Pre-Chorus / Chorus /
+Chorus-Lead-Out — so there are two tiers, the second accepting a *bare*
+`Pre-Chorus` (distinct material, a fair second choice) and nothing else. No song
+is dropped. The chosen labels across the corpus are Verse 19, Bridge 5,
+Instrumental 2, Intro 1, Intro-and-Verse 1, Outro 1, Pre-Chorus 1.
+
+It lowers recognition. It cannot eliminate it, and a listener who names the song
+should still say so on the sheet.
+
+#### A trim artefact was corrupting one of the audit's own statistics
+
+Clipping at the section boundary leaves fragments — a note starting 3 ms before
+the cut becomes a 3 ms note — and `_trim` wrote them. They are inaudible, so
+they are not part of what the listener hears, but they *are* part of every
+duration statistic over the clip, and `melody_shortest_note_s` is one of the
+tells the audit reports. Measured: an obscure-mode corpus clip came out with a
+shortest note of **0.0 s**, which is not a fact about the song. Fragments below
+the audibility floor are now dropped rather than written; the floor is
+hitmetrics' own, so genuinely short generated notes survive and the §13.7 tell
+stays visible. The audit found this, which is the first time the instrument has
+caught something before a listener did.
+
+### 13.8 Guardrail #7 has a silent failure mode, and it has been live all along
+
+> *"Beware guards that cannot fail. Before keeping a regression test, break the
+> code and confirm it goes red."*
+
+Mutation M8 in this session's batch was reported as **not firing**. The test
+looked like a guard that cannot fail, and the correct-looking response was to
+weaken or delete it. Both the test and the code were fine.
+
+Python validates a cached `.pyc` against the source's **size** and its **mtime
+in whole seconds**. A mutation that changes neither is invisible: the interpreter
+serves the cached bytecode and the suite runs the *unmutated* code. M8 swapped
+
+    [s for s in secs if s[0].lower() == "pre-chorus"]
+    [s for s in secs if "pre-chorus" in s[0].lower()]
+
+which is **character-for-character the same length**, applied and reverted inside
+the same second. Reduced to a two-line module and confirmed directly:
+
+    baseline                          ORIGINAL
+    after a same-size mutation        ORIGINAL   <- the edit never landed
+    after restore                     ORIGINAL
+    different-size mutation           MUTATED    <- lands
+    same-size, mtime advanced 2 s     MUTATED    <- lands
+
+Two things make this worse than an ordinary footgun here:
+
+1. **The dangerous direction is the silent one.** A mutation that fails to land
+   looks exactly like a test that cannot fail. The failure mode of guardrail #7
+   is that it tells you to delete good tests.
+2. **The cache is not where anyone looks.** Apple's system Python 3.9 — which is
+   what `python3` is on this machine — writes to
+   `~/Library/Caches/com.apple.python/<absolute source path>/`, not to
+   `__pycache__`. `rm -rf __pycache__` does not clear it, and an hour was spent
+   here reading correct source while the interpreter ran different bytecode.
+
+Every mutation result in this repo predating this entry was taken at face value,
+and any that used a length-preserving edit could have been wrong. The eight
+mutations for §13.6 were re-run under a runner that bumps mtime after every
+write; all eight fire, including M8. **Earlier sections' mutation claims have
+not been re-verified.** The cheap check is that a mutation which changes the
+file's length cannot hit this, and most do.
+
+### 13.7 The generator writes notes shorter than any note in the corpus
+
+Measured over all **6582** QC-corpus melody notes:
+
+    shortest note anywhere        0.0938 s
+    notes under 0.10 s            4  (0.06%)
+    notes under 0.06 s            0
+
+Generated clips in the round-2 kit had shortest notes of 0.06, 0.06, 0.06, 0.07,
+0.08 and 0.10 s — below the corpus floor in every case, with no overlap.
+
+The cause is a conflation of two constants that mean different things:
+
+    hitmetrics.ARTICULATE_DURATION_FLOOR_S = 0.06   what the METRIC rejects
+    corpus p0                              = 0.094  what the CORPUS does
+
+`melody_gen` clamps every written duration up to the first one. That is the
+pass/fail boundary of `pct_articulate_notes`, a constraint banded at (1, 1) — so
+the generator is not writing corpus-like durations, it is **sitting exactly on
+the threshold of the gate that checks it**, which is the shape of every
+Goodhart failure in this repo. `pct_articulate_notes` reads 1.0 and is
+technically correct while the durations are outside anything the corpus does.
+
+Measured and recorded, not fixed here. The fix is a separate write-floor
+constant taken from the corpus rather than from the metric, and it interacts
+with `pct_staccato` and `mean_legato_ratio` — both banded — so it needs its own
+before/after on band compliance rather than a one-line edit riding on this one.

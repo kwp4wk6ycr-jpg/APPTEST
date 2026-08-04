@@ -42,6 +42,64 @@ not arrangement, which it does not. A listener who would have used the bass to
 judge the real song is deprived of it. That is the correct trade: an unfair
 advantage removed from the corpus side is better than a free tell handed to it.
 
+AND THE RENDERING WAS *STILL* THE TELL, IN A FOURTH WAY
+=======================================================
+Rounds 1 and 2 ran with the normalisation above and the listener scored 6/6 then
+4/4. Auditing the round-2 kit afterwards found that no musical judgement was
+needed for either: FIVE cheap statistics separated the two sides with no overlap
+at all, and every one of them is a consequence of a single fact.
+
+    compose.render(records, info, tonic_midi=60)
+
+Every generated song is in C with its tonic pinned to middle C, and the melody
+window is tonic-relative (+/- the measured pitch-range band around
+TESSITURA_CENTRE_SEMITONES), so generated melody cannot go above 67 or below 50
+BY CONSTRUCTION. The corpus is in its original keys: 10 distinct most-common
+pitch classes across 30 songs, melody medians spanning 57-78. Measured on the
+round-2 kit, real vs generated, six pairs, no overlap on any of these:
+
+    melody top      68..74   vs  65..67      PERFECT separation
+    chord top       63..76   vs  57..60      PERFECT
+    chord bottom    46..51   vs  36..45      PERFECT
+    melody median   62..69   vs  60..64      6/6 within-pair
+    melody bottom   52..63   vs  50..52      6/6 within-pair
+
+"Pick the higher-sounding one" scores 6/6 without hearing a phrase. So both
+sides are now transposed to a common melody median (`transpose_to_median`) --
+semitone-exact, and that precision is load-bearing: quantising the shift to
+whole octaves was measured and leaves chord-top separating perfectly.
+
+TWO TELLS SURVIVE TRANSPOSITION AND ARE NOT HARNESS BUGS
+========================================================
+They are properties of the generated music, so they are reported rather than
+normalised away -- erasing them would be erasing the thing under test.
+
+  * CHORD TOP RELATIVE TO MELODY: real +8..-2 semitones, generated 0..-5, 6/6.
+    Real arrangements put the top of the voicing at or above the topline; this
+    generator's voicer sits under it. An arrangement defect, not a key defect.
+  * SHORTEST NOTE: real >= 0.11 s, generated <= 0.10 s, no overlap. The
+    generator rides ARTICULATE_DURATION_FLOOR_S (60 ms) in a way no real
+    transcription does.
+
+THE AUDIT IS NOW PART OF THE BUILD
+==================================
+Four tells have been found by hand, one per round, each after the listener had
+already scored. That is a bad rate and a worse method, so `tell_audit()` runs at
+build time over every cheap statistic and prints any that separates the sides
+with no overlap. It cannot prove a kit is clean -- a tell nobody thought to
+compute is invisible to it, which is how all four of these survived -- but it
+ends the specific failure of shipping a kit whose answer is in its own numbers.
+
+RECOGNITION IS A SEPARATE PROBLEM AND --obscure IS ONLY A PARTIAL ANSWER
+=======================================================================
+Three of the listener's four round-2 reasons were "I recognise the melody",
+which measures corpus fame, not generation quality: these are charting songs and
+the clip was deliberately the chorus. `--obscure` clips a non-hook section
+instead (verse, bridge, pre-chorus) on BOTH sides, so the comparison stays
+like-for-like -- a generated chorus against a real verse would just be a
+different free answer. It lowers recognition; it cannot eliminate it, and a
+listener who names the song should still say so on the sheet.
+
 WHAT A RESULT MEANS
 ===================
 n=6 pairs, forced choice, chance is 50%. Getting all six right has an exact
@@ -82,6 +140,11 @@ KEEP_TRACKS = ("melody", "chords")
 # Bass is dropped from the corpus side because the generator has none. See the
 # module docstring on what that costs.
 
+NORMALISE_MEDIAN_PITCH = 62
+# Where both sides' melody medians are moved to. The value is arbitrary and the
+# EQUALITY is not: any common target removes register as a free answer. 62 (D4)
+# is the corpus's own median-of-medians, so the corpus side moves least.
+
 
 def normalise(pm):
     """Force both sides onto identical rendering. Returns a new PrettyMIDI."""
@@ -107,14 +170,74 @@ def _tempo_of(pm):
     return float(tempi[0]) if len(tempi) else 120.0
 
 
-def _trim(pm, seconds):
-    """Keep the first `seconds`, dropping notes that start after it."""
+def _median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2]
+
+
+def transpose_to_median(pm, target=NORMALISE_MEDIAN_PITCH):
+    """Shift the whole clip so its melody's median pitch lands on `target`.
+
+    ONE DELTA FOR EVERY TRACK. Moving melody and chords by different amounts
+    would flatten the melody-against-harmony relationship, which is musical
+    content and is precisely what the listener is being asked to judge. The
+    only thing this removes is absolute key and register.
+
+    SEMITONE-EXACT, NOT OCTAVE-QUANTISED, and that is measured rather than
+    assumed. Rounding the shift to whole octaves preserves each clip's pitch
+    class -- which sounds like the more conservative choice and is not: on the
+    round-2 kit it left chord-top separating the two sides perfectly (real
+    63..70 against generated 57..60), because the generated voicing sits at a
+    fixed offset from a fixed tonic. The exact shift removes all five perfect
+    separations; the octave shift removes three.
+
+    Clips with no melody track are returned unchanged -- there is nothing to
+    centre on, and inventing a delta from the chords would move the two sides
+    by rules that differ.
+    """
     import pretty_midi
+    mel = next((i for i in pm.instruments
+                if (i.name or "").lower().startswith("melody")), None)
+    if mel is None or not mel.notes:
+        return pm
+    delta = int(target) - _median(n.pitch for n in mel.notes)
+    if not delta:
+        return pm
     out = pretty_midi.PrettyMIDI(initial_tempo=_tempo_of(pm))
     for inst in pm.instruments:
         keep = pretty_midi.Instrument(program=inst.program, name=inst.name)
         for n in inst.notes:
-            if n.start >= seconds:
+            # Clamped to the valid MIDI range. A clamp that fires is a silent
+            # distortion of the clip, so it is counted and surfaced by
+            # tell_audit rather than merely applied.
+            keep.notes.append(pretty_midi.Note(
+                velocity=n.velocity, pitch=max(0, min(127, n.pitch + delta)),
+                start=n.start, end=n.end))
+        out.instruments.append(keep)
+    return out
+
+
+def _trim(pm, seconds):
+    """Keep the first `seconds`, dropping notes that start after it.
+
+    A NOTE CLIPPED TO NOTHING IS DROPPED, NOT WRITTEN. Clipping at the boundary
+    leaves fragments -- a note starting 3 ms before the cut becomes a 3 ms note
+    -- and the first version wrote them. They are inaudible, so they are not
+    part of what the listener hears; but they ARE part of every duration
+    statistic computed over the clip, and `melody_shortest_note_s` is one of the
+    tells tell_audit reports. Measured: an obscure-mode corpus clip came out
+    with a shortest note of 0.0 s, which is not a fact about the song. The
+    threshold is hitmetrics' own audibility floor, so a legitimately short
+    generated note (which sits at that floor plus a margin) survives and the
+    tell it produces is still visible.
+    """
+    import pretty_midi
+    floor = melody_gen.ARTICULATE_DURATION_FLOOR_S
+    out = pretty_midi.PrettyMIDI(initial_tempo=_tempo_of(pm))
+    for inst in pm.instruments:
+        keep = pretty_midi.Instrument(program=inst.program, name=inst.name)
+        for n in inst.notes:
+            if n.start >= seconds or min(n.end, seconds) - n.start < floor:
                 continue
             keep.notes.append(pretty_midi.Note(
                 velocity=n.velocity, pitch=n.pitch, start=n.start,
@@ -125,14 +248,178 @@ def _trim(pm, seconds):
 
 
 # ---------------------------------------------------------------------------
+# The tell audit
+# ---------------------------------------------------------------------------
+def surface_stats(pm):
+    """Cheap statistics a listener could use without musical judgement.
+
+    Deliberately shallow. Anything requiring a key estimate or a chord analysis
+    is not what this is for: the failure mode being guarded is a kit that can be
+    solved with `min()` and `len()`, which is how the program-number, file-size
+    and register tells all shipped.
+    """
+    mel = next((i for i in pm.instruments
+                if (i.name or "").lower().startswith("melody")), None)
+    ch = next((i for i in pm.instruments
+               if (i.name or "").lower().startswith("chords")), None)
+    end = pm.get_end_time()
+    out = {"seconds": end}
+    if mel and mel.notes:
+        p = sorted(n.pitch for n in mel.notes)
+        d = [n.end - n.start for n in mel.notes]
+        med = _median(p)
+        out.update({"melody_notes": len(p), "melody_low": p[0],
+                    "melody_high": p[-1], "melody_median": med,
+                    "melody_range": p[-1] - p[0],
+                    "melody_pitch_classes": len({x % 12 for x in p}),
+                    "melody_shortest_note_s": min(d),
+                    "melody_mean_duration_s": sum(d) / len(d),
+                    "melody_notes_per_s": len(p) / end if end else 0.0})
+        if ch and ch.notes:
+            cp = sorted(n.pitch for n in ch.notes)
+            onsets = {round(n.start, 3) for n in ch.notes}
+            out.update({"chord_notes": len(cp), "chord_low": cp[0],
+                        "chord_high": cp[-1], "chord_onsets": len(onsets),
+                        "chord_voices_per_onset": len(cp) / len(onsets),
+                        # Transposition-invariant by construction, so a
+                        # separation here is about the music, not the key.
+                        "chord_high_vs_melody_median": cp[-1] - med,
+                        "chord_low_vs_melody_median": cp[0] - med})
+    return out
+
+
+def tell_audit(pairs):
+    """Which cheap statistics separate real from generated with NO overlap.
+
+    A perfect separation is a free answer: the listener does not have to find it
+    for the result to be worthless, they only have to have found it. Returns
+    {"perfect": [...], "sign": [...]} ranked worst-first.
+
+    WHAT THIS CANNOT DO. It checks the statistics someone thought to write down.
+    All four tells this project has shipped were invisible to the audit that
+    existed when they shipped, because the audit did not exist. A clean report
+    means "not solvable by these", never "not solvable".
+
+    TIES ARE NOT HITS. Scoring the sign test as max(up, n - up) reports a column
+    of identical values as a perfect discriminator -- backwards, since a
+    constant carries no information. The first version of this did exactly that
+    and made the register normalisation look like it had introduced a new tell.
+    """
+    import pretty_midi
+    real, gen = [], []
+    for p in pairs:
+        r = p["real"]
+        real.append(surface_stats(pretty_midi.PrettyMIDI(p[r])))
+        gen.append(surface_stats(pretty_midi.PrettyMIDI(p["A" if r == "B" else "B"])))
+    n = len(pairs)
+    perfect, sign, checked = [], [], 0
+    for k in sorted(set().union(*[set(s) for s in real + gen]) if real else []):
+        rv = [s[k] for s in real if k in s]
+        gv = [s[k] for s in gen if k in s]
+        if len(rv) != n or len(gv) != n:
+            continue
+        checked += 1
+        up = sum(1 for a, b in zip(rv, gv) if a > b)
+        dn = sum(1 for a, b in zip(rv, gv) if a < b)
+        row = {"stat": k, "real": rv, "generated": gv,
+               "best": max(up, dn), "n": n,
+               "p": binomial_p(max(up, dn), n)}
+        if min(rv) > max(gv) or max(rv) < min(gv):
+            perfect.append(row)
+        elif row["p"] < 0.05:
+            sign.append(row)
+    perfect.sort(key=lambda r: r["stat"])
+    sign.sort(key=lambda r: (r["p"], r["stat"]))
+    return {"perfect": perfect, "sign": sign, "n": n,
+            "checked": checked, "chance": separation_by_chance(n),
+            "expectedFalseAlarms": checked * separation_by_chance(n)}
+
+
+def separation_by_chance(n):
+    """P(one statistic separates perfectly | the two sides are exchangeable).
+
+    Split 2n exchangeable values into two labelled groups of n: exactly 2 of the
+    C(2n, n) splits are perfectly separated, one each way. So this is
+    2 / C(2n, n) -- 0.100 at n=3, 0.0022 at n=6 -- and it is why a three-pair
+    kit is not worth auditing: across ~17 statistics roughly two will separate
+    perfectly having said nothing at all.
+    """
+    if n < 1:
+        return 1.0
+    return 2.0 * math.factorial(n) * math.factorial(n) / math.factorial(2 * n)
+
+
+def report_audit(a):
+    L = ["TELL AUDIT   %d pairs, %d statistic(s) separating with no overlap"
+         % (a["n"], len(a["perfect"]))]
+    # A FREE ANSWER IS CHEAP AT SMALL n AND THE REPORT MUST SAY SO. Otherwise
+    # the audit becomes the thing it exists to prevent: a number that looks like
+    # evidence because nobody stated its null.
+    L.append("  %d statistics checked; each separates by chance with p=%.3f, so"
+             % (a["checked"], a["chance"]))
+    L.append("  %.1f false alarm(s) are expected here even with no real tell."
+             % a["expectedFalseAlarms"])
+    if a["expectedFalseAlarms"] >= 1.0:
+        L.append("  THAT IS >= 1: this kit has too few pairs to audit. Treat a")
+        L.append("  finding as a lead, and rebuild bigger before believing it.")
+    if not a["perfect"] and not a["sign"]:
+        L.append("  Nothing separates the sides on the statistics checked. That")
+        L.append("  is not the same as 'no tell exists' -- see tell_audit's note.")
+    for r in a["perfect"]:
+        L.append("  FREE ANSWER  %-28s real=%s" % (r["stat"], _fmt(r["real"])))
+        L.append("               %-28s gen =%s" % ("", _fmt(r["generated"])))
+    for r in a["sign"]:
+        L.append("  leans        %-28s %d/%d within-pair, p=%.3f"
+                 % (r["stat"], r["best"], r["n"], r["p"]))
+    return "\n".join(L)
+
+
+def _fmt(v):
+    return "[" + " ".join(("%.2f" % x if isinstance(x, float) else str(x))
+                          for x in v) + "]"
+
+
+# ---------------------------------------------------------------------------
 # The two sides
 # ---------------------------------------------------------------------------
-def corpus_clip(slug, seconds=CLIP_SECONDS):
-    """A real song's chorus, normalised. Reuses ear_check's section logic so
-    there is one definition of "which section" in the project."""
-    import pretty_midi
+def _corpus_section(slug, obscure=False):
+    """Which section of a real song to clip.
+
+    Default is ear_check._section_for -- the chorus -- so there is one
+    definition of "which section" in the project. `obscure` picks the longest
+    section carrying no chorus, which is the recognition lever: a listener who
+    can name a song from four bars of its hook often cannot from its second
+    verse.
+
+    A SUBSTRING TEST, NOT A PREFIX TEST. Hooktheory's labels include
+    "Chorus-Lead-Out" and "Pre-Chorus-and-Chorus", both of which carry hook
+    material and both of which a `startswith("chorus")` test lets straight
+    through. Measured: with the prefix test all 30 songs looked clean, which is
+    how the first version of this got written -- and the first end-to-end run
+    then produced a chorus.
+
+    TWO TIERS, because the strict rule does not cover the corpus. Measured over
+    all 30 songs: 29 have a section with no "chorus" anywhere in its label; one
+    (tate-mcrae__exes: Pre-Chorus / Chorus / Chorus-Lead-Out) has only a bare
+    Pre-Chorus, which is distinct material from the chorus and a fair second
+    choice. Nothing else is accepted, so the compound labels stay out. The
+    result is that no song is dropped; if one ever were, build() would simply
+    take the next song from a pool of 30 for 6 pairs.
+    """
     secs = ear_check.sections_of(slug)
-    pick = ear_check._section_for(secs)
+    if not obscure:
+        return ear_check._section_for(secs)
+    for pool in ([s for s in secs if "chorus" not in s[0].lower()],
+                 [s for s in secs if s[0].lower() == "pre-chorus"]):
+        if pool:
+            return max(pool, key=lambda s: s[2] - s[1])
+    return None
+
+
+def corpus_clip(slug, seconds=CLIP_SECONDS, obscure=False):
+    """A real song's chorus (or non-hook section), normalised."""
+    import pretty_midi
+    pick = _corpus_section(slug, obscure=obscure)
     if pick is None:
         return None
     _label, a, b = pick[0], pick[1], pick[2]
@@ -151,7 +438,7 @@ def corpus_clip(slug, seconds=CLIP_SECONDS):
     return _trim(normalise(cut), seconds)
 
 
-def generated_clip(records, info, seconds=CLIP_SECONDS):
+def generated_clip(records, info, seconds=CLIP_SECONDS, obscure=False):
     """A generated song's hook material, normalised the same way.
 
     THE SECTION MUST BE RETIMED TO BAR 0 AND THAT IS NOT A DETAIL.
@@ -163,18 +450,27 @@ def generated_clip(records, info, seconds=CLIP_SECONDS):
     Measured: 1 of 6 generated clips came out melody-only, which in a blind test
     against real songs is not a subtle artefact -- it is the answer, printed.
     """
-    hook, section = _hook_section(records, info)
+    hook, section = _hook_section(records, info, obscure=obscure)
     if not hook or section is None:
         return None
     pm = compose.render(hook, {**info, "sections": [{**section, "startBar": 0}]})
     return _trim(normalise(pm), seconds)
 
 
-def _hook_section(records, info):
+def _hook_section(records, info, obscure=False):
     """(section-local records, the section dict) for the most-repeated material.
 
     Derived from the form's own `literal` flag, the same rule compose.measure()
     and search._hook_records() use, so all three agree on what the hook is.
+
+    `obscure` takes the largest material group that is NOT the hook, mirroring
+    what _corpus_section does to the real side. Both sides have to move
+    together: clipping a real verse against a generated chorus would replace
+    the recognition tell with a structural one, and this project has now
+    shipped four kits whose answer was in something other than the music.
+    Falls back to the hook when the form has only one material group, because
+    a clip is still better than a dropped pair -- the caller is told which it
+    got via the returned section's own materialId.
     """
     groups = {}
     for s in info["sections"]:
@@ -185,6 +481,11 @@ def _hook_section(records, info):
             best, n = group, len(group)
     if best is None:
         return [], None
+    if obscure:
+        hook_id = best[0]["materialId"]
+        others = [g for mid, g in groups.items() if mid != hook_id]
+        if others:
+            best = max(others, key=lambda g: sum(s["bars"] for s in g))
     first = next((s for s in best if s["variant"] == 0), best[0])
     return compose._slot_records(records, first), first
 
@@ -196,7 +497,8 @@ def corpus_slugs():
 # ---------------------------------------------------------------------------
 # Building the test
 # ---------------------------------------------------------------------------
-def build(out_dir, n_pairs=N_PAIRS, seed=0, audio=False, model=None):
+def build(out_dir, n_pairs=N_PAIRS, seed=0, audio=False, model=None,
+          obscure=False):
     os.makedirs(out_dir, exist_ok=True)
     rng = random.Random(seed)
     model = model or melody_gen.load_model()
@@ -208,13 +510,17 @@ def build(out_dir, n_pairs=N_PAIRS, seed=0, audio=False, model=None):
 
     pairs, key, ci = [], [], 0
     for i, member in enumerate(fam["members"][:n_pairs], 1):
-        gen = generated_clip(member["records"], member["info"])
+        gen = generated_clip(member["records"], member["info"], obscure=obscure)
         real = None
         while real is None and ci < len(songs):
-            real = corpus_clip(songs[ci])
+            real = corpus_clip(songs[ci], obscure=obscure)
             ci += 1
         if gen is None or real is None:
             continue
+        # REGISTER LAST, AFTER BOTH SIDES ARE CUT. Centring before the cut would
+        # centre on the whole song rather than on the clip the listener hears,
+        # which is not the thing that has to match.
+        gen, real = transpose_to_median(gen), transpose_to_median(real)
         # EQUALISE LENGTH WITHIN THE PAIR. A generated 14-bar chorus at 122 BPM
         # runs 27.5 s while a corpus clip is trimmed to a full 30, and that
         # difference survives into the audio: measured, three of six generated
@@ -242,8 +548,15 @@ def build(out_dir, n_pairs=N_PAIRS, seed=0, audio=False, model=None):
         pairs.append(entry)
         key.append(entry["real"])
 
+    audit = tell_audit(pairs)
     with open(os.path.join(out_dir, "ANSWERS.json"), "w") as fh:
-        json.dump({"key": key, "pairs": pairs, "seed": seed}, fh, indent=2)
+        json.dump({"key": key, "pairs": pairs, "seed": seed,
+                   "obscure": obscure, "audit": audit}, fh, indent=2)
+    # The audit lives in ANSWERS.json, which the listener is told not to open,
+    # and is printed at build time for whoever builds the kit. Those are the
+    # same person here, so the honest arrangement is that they see it BEFORE
+    # listening and can rebuild -- not that they discover it in the post-mortem,
+    # which is how the previous four were found.
     return pairs
 
 
@@ -370,6 +683,9 @@ def main(argv=None):
     ap.add_argument("--score", nargs="*", metavar="ANSWER")
     ap.add_argument("--pairs", type=int, default=N_PAIRS)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--obscure", action="store_true",
+                    help="clip a non-hook section on BOTH sides, so a "
+                         "recognisable chorus is not the answer")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "listen_ab"))
     a = ap.parse_args(argv)
 
@@ -379,9 +695,11 @@ def main(argv=None):
     if not a.build:
         ap.print_help()
         return 0
-    pairs = build(a.out, n_pairs=a.pairs, seed=a.seed, audio=a.audio)
+    pairs = build(a.out, n_pairs=a.pairs, seed=a.seed, audio=a.audio,
+                  obscure=a.obscure)
     path = sheet(pairs, a.out)
     print(f"built {len(pairs)} pairs in {a.out}")
+    print(report_audit(tell_audit(pairs)))
     print(f"read {path}  --  do NOT open ANSWERS.json first")
     return 0
 

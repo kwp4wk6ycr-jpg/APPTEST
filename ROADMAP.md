@@ -1049,6 +1049,32 @@ Size: S per pass, but runs continuously from Phase 0
   generated 210–306 KB) because a 14-bar chorus at 122 BPM is shorter than a
   30 s corpus clip. All three are now normalised away and guarded by tests.
 
+  **A fourth was found afterwards, and both scored rounds are retrospectively
+  uninterpretable because of it.** `compose.render(..., tonic_midi=60)` puts
+  every generated song in C with a tonic-relative melody window, so generated
+  melody cannot leave MIDI 50–67 by construction, while the corpus is in its
+  original keys (10 distinct tonics, medians 57–78). Measured on the round-2
+  kit: **five statistics separated the sides with no overlap** — melody top,
+  chord top, chord bottom, melody median, melody bottom. "Pick the
+  higher-sounding one" scores 6/6 deaf. Both sides are now transposed to a
+  common melody median, semitone-exact (octave-quantising was measured and
+  leaves chord-top separating perfectly).
+
+  The fix that matters is not the transposition but **`tell_audit()`, which now
+  runs at build time** and prints any cheap statistic that separates the sides
+  with no overlap. Four tells found by hand, one per round, each after the
+  listener had already scored, is one recurring failure and not four blunders.
+  It checks the statistics someone thought to write down and cannot prove a kit
+  is clean. `--obscure` clips a non-hook section on both sides, since three of
+  four round-2 reasons were song recognition. DECISIONS.md §13.6.
+
+  Two tells survive transposition and are reported rather than erased, because
+  they are the generator's behaviour: chord top sits **below** the melody median
+  where real arrangements put it at or above (6/6), and the **shortest generated
+  note is under the corpus floor in every clip** — no note in the 6582-note
+  corpus is below 0.094 s and the generator clamps to `hitmetrics`' 0.06 s
+  pass/fail threshold. §13.7.
+
   Original plan, unedited: Blind A/B of candidates against corpus songs on a
   fixed scale. The only Goodhart defence that does not itself depend on a
   metric.

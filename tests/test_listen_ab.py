@@ -141,3 +141,242 @@ def test_no_hardcoded_note_tables():
                    if isinstance(e, ast.Constant)
                    and isinstance(e.value, (int, float)))
         assert nums < 8, f"listen_ab.py line {node.lineno}: literal note table"
+
+
+# ---------------------------------------------------------------------------
+# 4. THE FOURTH TELL: ABSOLUTE REGISTER
+# ---------------------------------------------------------------------------
+# compose.render() pins every generated song's tonic to MIDI 60 and the melody
+# window is tonic-relative, so generated melody cannot leave 50..67. The corpus
+# is in its original keys. Measured on the round-2 kit: melody-top, chord-top
+# and chord-bottom each separated the two sides with NO overlap over six pairs,
+# so "pick the higher one" scored 6/6 without hearing anything.
+def _clip(median_pitch, chord_top=None, name="melody"):
+    """A one-track (or two-track) clip whose melody median is `median_pitch`."""
+    pm = make_pm()
+    add_track(pm, name, [(median_pitch - 2, 0.0, 0.5), (median_pitch, 0.5, 0.5),
+                         (median_pitch + 3, 1.0, 0.5)], program=53)
+    if chord_top is not None:
+        add_track(pm, "chords", [(chord_top - 7, 0.0, 1.0), (chord_top, 0.0, 1.0)],
+                  program=0)
+    return pm
+
+
+def _melody_pitches(pm):
+    inst = next(i for i in pm.instruments if i.name.startswith("melody"))
+    return sorted(n.pitch for n in inst.notes)
+
+
+def _chord_pitches(pm):
+    inst = next(i for i in pm.instruments if i.name.startswith("chords"))
+    return sorted(n.pitch for n in inst.notes)
+
+
+def test_transposition_lands_both_sides_on_the_same_melody_median():
+    """The whole point: after this, median register carries no information."""
+    real, gen = _clip(69), _clip(60)
+    r = AB.transpose_to_median(real)
+    g = AB.transpose_to_median(gen)
+    rp, gp = _melody_pitches(r), _melody_pitches(g)
+    assert rp[len(rp) // 2] == gp[len(gp) // 2] == AB.NORMALISE_MEDIAN_PITCH
+
+
+def test_transposition_is_semitone_exact_not_octave_quantised():
+    """Measured on the round-2 kit: quantising the shift to whole octaves leaves
+    chord-top separating the two sides perfectly, because the generated voicing
+    sits at a fixed offset from a fixed tonic. A 7-semitone correction must be
+    applied as 7, not rounded to 12 or 0."""
+    out = AB.transpose_to_median(_clip(AB.NORMALISE_MEDIAN_PITCH - 7))
+    p = _melody_pitches(out)
+    assert p[len(p) // 2] == AB.NORMALISE_MEDIAN_PITCH
+
+
+def test_transposition_moves_chords_by_the_melody_delta():
+    """One delta for every track. Centring the chords independently would
+    flatten the melody-against-harmony relationship, which is the musical
+    content the listener is being asked to judge -- it would erase the
+    difference under test rather than the key."""
+    before = _clip(55, chord_top=60)
+    gap = _chord_pitches(before)[-1] - _melody_pitches(before)[len(_melody_pitches(before)) // 2]
+    after = AB.transpose_to_median(before)
+    mp = _melody_pitches(after)
+    assert _chord_pitches(after)[-1] - mp[len(mp) // 2] == gap
+
+
+def test_transposition_leaves_a_clip_with_no_melody_alone():
+    pm = make_pm()
+    add_track(pm, "chords", [(48, 0.0, 1.0)], program=0)
+    assert _chord_pitches(AB.transpose_to_median(pm)) == [48]
+
+
+# ---------------------------------------------------------------------------
+# 5. THE AUDIT THAT SHOULD HAVE CAUGHT ALL FOUR
+# ---------------------------------------------------------------------------
+def _pairs_from(reals, gens, tmpdir):
+    out = []
+    for i, (r, g) in enumerate(zip(reals, gens), 1):
+        pa = os.path.join(str(tmpdir), f"p{i}_A.mid")
+        pb = os.path.join(str(tmpdir), f"p{i}_B.mid")
+        r.write(pa)
+        g.write(pb)
+        out.append({"pair": i, "real": "A", "A": pa, "B": pb})
+    return out
+
+
+def test_tell_audit_finds_a_planted_free_answer(tmpdir):
+    """Register separation with no overlap is exactly the round-2 tell."""
+    pairs = _pairs_from([_clip(p) for p in (69, 70, 71, 72)],
+                        [_clip(p) for p in (60, 60, 61, 60)], tmpdir)
+    a = AB.tell_audit(pairs)
+    flagged = {r["stat"] for r in a["perfect"]}
+    assert "melody_median" in flagged
+    assert "melody_high" in flagged
+
+
+def test_tell_audit_does_not_report_a_constant_as_a_discriminator(tmpdir):
+    """TIES ARE NOT HITS. Scoring the sign test as max(up, n - up) calls a
+    column of identical values a perfect discriminator, which is backwards: a
+    constant carries no information. The first version of this audit did that
+    and made the register fix look like it had introduced a new tell."""
+    pairs = _pairs_from([_clip(64) for _ in range(6)],
+                        [_clip(64) for _ in range(6)], tmpdir)
+    a = AB.tell_audit(pairs)
+    assert a["perfect"] == []
+    assert a["sign"] == []
+    assert "not the same as" in AB.report_audit(a)
+
+
+def test_tell_audit_is_silent_on_the_normalised_kit_register(tmpdir):
+    """After transpose_to_median the planted register tell is gone -- and the
+    audit must agree, or it is not measuring what it claims to."""
+    reals = [AB.transpose_to_median(_clip(p)) for p in (69, 70, 71, 72)]
+    gens = [AB.transpose_to_median(_clip(p)) for p in (60, 60, 61, 60)]
+    a = AB.tell_audit(_pairs_from(reals, gens, tmpdir))
+    assert {r["stat"] for r in a["perfect"]} == set()
+
+
+# ---------------------------------------------------------------------------
+# 6. RECOGNITION: --obscure MOVES BOTH SIDES
+# ---------------------------------------------------------------------------
+def test_obscure_avoids_every_chorus_label_including_compounds(monkeypatch):
+    """Hooktheory labels include compounds like 'Pre-Chorus-and-Chorus' and
+    'Chorus-Lead-Out', which a prefix test lets through -- and both carry the
+    hook. The compound here is also the LONGEST section, so a prefix test does
+    not merely permit it, it selects it."""
+    secs = [("Verse", 0.0, 8.0, 20), ("Chorus", 8.0, 24.0, 40),
+            ("Pre-Chorus-and-Chorus", 24.0, 60.0, 80)]
+    monkeypatch.setattr(AB.ear_check, "sections_of", lambda slug: secs)
+    assert AB._corpus_section("x", obscure=True)[0] == "Verse"
+    assert AB._corpus_section("x", obscure=False)[0] == "Chorus"
+
+
+def test_obscure_accepts_a_bare_pre_chorus_only_as_a_second_choice(monkeypatch):
+    """Measured: 29 of 30 corpus songs have a section with no 'chorus' in the
+    label at all, and tate-mcrae__exes has only Pre-Chorus / Chorus /
+    Chorus-Lead-Out. A bare Pre-Chorus is distinct material and a fair fallback;
+    the compounds are not, and must stay excluded even when nothing else is
+    left."""
+    monkeypatch.setattr(AB.ear_check, "sections_of", lambda slug: [
+        ("Pre-Chorus", 0.0, 16.0, 55), ("Chorus", 16.0, 31.0, 61),
+        ("Chorus-Lead-Out", 31.0, 40.0, 20)])
+    assert AB._corpus_section("x", obscure=True)[0] == "Pre-Chorus"
+    monkeypatch.setattr(AB.ear_check, "sections_of", lambda slug: [
+        ("Chorus", 0.0, 16.0, 61), ("Pre-Chorus-and-Chorus", 16.0, 40.0, 80)])
+    assert AB._corpus_section("x", obscure=True) is None, (
+        "a compound carrying the chorus is never an obscure section")
+
+
+def test_every_corpus_song_yields_an_obscure_section():
+    """If this ever fails the pool has shrunk, not the code broken -- build()
+    would take the next song, but the fact is worth knowing."""
+    missing = [s for s in AB.corpus_slugs()
+               if AB._corpus_section(s, obscure=True) is None]
+    assert missing == [], missing
+
+
+def test_obscure_picks_a_non_hook_section_on_the_generated_side():
+    """Both sides move together. A generated chorus against a real verse would
+    replace the recognition tell with a structural one."""
+    info = {"sections": [
+        {"materialId": "chorus", "variant": 0, "literal": True, "bars": 8,
+         "startBar": 8, "index": 1},
+        {"materialId": "chorus", "variant": 1, "literal": True, "bars": 8,
+         "startBar": 24, "index": 3},
+        {"materialId": "verse", "variant": 0, "literal": False, "bars": 8,
+         "startBar": 0, "index": 0}]}
+    recs = [{"bar": b, "beat": 1.0, "sd": 1, "inflection": "", "octave": 0}
+            for b in range(32)]
+    _r, hook = AB._hook_section(recs, info, obscure=False)
+    _r, other = AB._hook_section(recs, info, obscure=True)
+    assert hook["materialId"] == "chorus"
+    assert other["materialId"] == "verse"
+
+
+def test_obscure_falls_back_to_the_hook_rather_than_dropping_the_pair():
+    """A form with one material group has no non-hook section to offer."""
+    info = {"sections": [{"materialId": "only", "variant": 0, "literal": True,
+                          "bars": 8, "startBar": 0, "index": 0}]}
+    recs = [{"bar": b, "beat": 1.0, "sd": 1, "inflection": "", "octave": 0}
+            for b in range(8)]
+    _r, sec = AB._hook_section(recs, info, obscure=True)
+    assert sec["materialId"] == "only"
+
+
+def test_trim_drops_notes_it_clips_to_nothing():
+    """A note starting just before the cut becomes a fragment. It is inaudible,
+    so it is not part of what the listener hears -- but it IS part of every
+    duration statistic over the clip, and melody_shortest_note_s is one of the
+    tells tell_audit reports. Measured: an obscure-mode corpus clip came out
+    with a shortest note of 0.0 s, which is not a fact about the song."""
+    pm = make_pm()
+    add_track(pm, "melody", [(60, 0.0, 1.0), (62, 1.99, 1.0)], program=53)
+    out = AB._trim(pm, 2.0)
+    durs = [n.end - n.start for n in out.instruments[0].notes]
+    assert durs == [pytest.approx(1.0)], durs
+
+
+def test_trim_keeps_a_note_at_the_audibility_floor():
+    """The threshold must not swallow legitimately short generated notes: the
+    generator writes at the floor plus a margin, and the tell that produces is
+    a real finding (§13.7) that has to stay visible."""
+    pm = make_pm()
+    d = AB.melody_gen.ARTICULATE_DURATION_FLOOR_S + AB.melody_gen.ARTICULATE_FLOOR_MARGIN_S
+    add_track(pm, "melody", [(60, 0.0, d)], program=53)
+    assert len(AB._trim(pm, 5.0).instruments[0].notes) == 1
+
+
+def test_separation_by_chance_is_the_exact_combinatorial_null():
+    """Split 2n exchangeable values into two labelled groups of n: exactly 2 of
+    the C(2n, n) splits separate perfectly. Hand-checked at n=1 (both splits
+    separate, so 1.0) and n=3 (2/20)."""
+    assert AB.separation_by_chance(1) == pytest.approx(1.0)
+    assert AB.separation_by_chance(3) == pytest.approx(2.0 / 20.0)
+    assert AB.separation_by_chance(6) == pytest.approx(2.0 / 924.0)
+    for n in range(1, 12):
+        assert AB.separation_by_chance(n) >= AB.separation_by_chance(n + 1)
+
+
+def test_audit_report_states_its_own_null_and_flags_an_unauditable_kit(tmpdir):
+    """A free answer is CHEAP at small n. An audit that reports one without its
+    null becomes the thing it exists to prevent: a number that looks like
+    evidence because nobody stated what chance would have produced."""
+    pairs = _pairs_from([_clip(p) for p in (69, 70, 71)],
+                        [_clip(p) for p in (60, 60, 61)], tmpdir)
+    a = AB.tell_audit(pairs)
+    assert a["checked"] > 0
+    assert a["expectedFalseAlarms"] == pytest.approx(
+        a["checked"] * AB.separation_by_chance(3))
+    assert a["expectedFalseAlarms"] >= 1.0, "n=3 over ~17 stats is unauditable"
+    assert "too few pairs to audit" in AB.report_audit(a)
+
+
+def test_six_pairs_is_enough_for_the_audit_even_though_it_is_not_enough_to_pass(tmpdir):
+    """The two sample-size questions are different and have different answers.
+    Six pairs cannot establish indistinguishability (0.5**6 = 0.016 is the
+    floor), but it makes a perfect separation cost 2/924, so the audit is
+    meaningful at exactly the size the listening test already runs at."""
+    pairs = _pairs_from([_clip(64) for _ in range(6)],
+                        [_clip(64) for _ in range(6)], tmpdir)
+    a = AB.tell_audit(pairs)
+    assert a["expectedFalseAlarms"] < 1.0
+    assert "too few pairs to audit" not in AB.report_audit(a)

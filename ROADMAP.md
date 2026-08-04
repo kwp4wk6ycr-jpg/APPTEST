@@ -973,11 +973,17 @@ Size: S per pass, but runs continuously from Phase 0
   Hooktheory's published stats against a transcription derived from the same
   crowd source, so agreement there is **not** independent evidence about the
   recording. `qc_theorytab.py:809-816` says this itself.
-- **6.3 Listening protocol for generated output.** 🔧 **KIT BUILT 2026-08-02,
-  NOT YET RUN.** `python scripts/listen_ab.py --build --audio` cuts six blind
+- **6.3 Listening protocol for generated output.** ✅ **RUN 2026-08-02: 6 of 6,
+  p = 0.016 — the generated material is distinguishable, and five of six reasons
+  given were HARMONY.** Not one cited melody. Full analysis in DECISIONS.md §13;
+  the short version is that the generator emits **triads only** while 35.7% of
+  real corpus chord events are sevenths or extensions, and excludes 17.8% of the
+  chord prior's mass as non-diatonic — while both harmony metrics
+  (`mean_chord_surprise`, `n_unique_chords`) sit in band on the 147-song
+  holdout, because neither can see chord *quality*. The next generative work
+  belongs in `harmony_gen.py`, not in melody. `python scripts/listen_ab.py --build --audio` cuts six blind
   pairs (one generated hook against one real chorus each) and
-  `--score A B ...` grades them against an exact binomial. Nobody has listened
-  yet, so there is no result.
+  `--score A B ...` grades them against an exact binomial.
 
   Building it found three ways the test would have measured rendering instead of
   music, each enough to score 6/6 without hearing anything: the two sides shipped

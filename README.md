@@ -138,13 +138,26 @@ real songs are*, which is the one thing no metric here can adjudicate.
   first A/B was confounded by its own control and overstated the effect by ~40%,
   and a "regression" reported in §12.10 turned out to be a metric becoming
   visible rather than the music getting worse (§12.11).
-- **What is still missing is evidence about the GENERATED output.** The corpus
-  ear-check above covers six *corpus* transcriptions; **nobody has listened to a
-  single generated song.** That is a different gate (ROADMAP 6.3, a blind A/B of
-  candidates against corpus songs) and it has not been attempted. Expect the
-  candidates to be plausible and boring — the documented failure mode of
-  corpus-statistical generation, which no amount of metric satisfaction fixes,
-  and which Phase 5's own held-out log-likelihood is already hinting at.
+- **The generated output has now been listened to, and the bottleneck is
+  HARMONY.** A blind A/B of six generated hooks against six real choruses,
+  rendered identically so nothing but the music could distinguish them:
+  **6 of 6 identified correctly, exact binomial p = 0.016.** Five of the six
+  reasons given were harmony ("the harmony is more pleasing", "even without a
+  melody the chords just sound better"). **None cited melody.**
+
+  That is expensive, because almost all the generative machinery in this repo is
+  melodic — the 8-viewpoint PPM, the NCT resolution grammar, the motif algebra,
+  the IC-profile shaping, and all of Phase 5's beam search. Harmony is one of 14
+  four-bar diatonic loops, repeated unchanged, in **triads only** — against a
+  corpus where **35.7% of chord events are sevenths or extensions** and 17.8% of
+  the chord prior's mass is non-diatonic and excluded.
+
+  And the metrics said harmony was fine: `mean_chord_surprise` (75% holdout
+  coverage) and `n_unique_chords` (69%) are both in band, because both measure
+  the chord *sequence* and neither can see chord *quality*. `chordType` enters
+  no scored metric at all. This is the Goodhart gap in one line: five minutes of
+  listening found what no amount of coverage or calibration could.
+  See [`DECISIONS.md`](DECISIONS.md) §13.
 
   A generated song scores **composite 0.989 with both constraints passing**.
   That is not the headline number any more (see the top of this file) and it is

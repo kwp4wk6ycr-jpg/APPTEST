@@ -1332,3 +1332,88 @@ have hidden this.** The test now asserts only the exit criterion (the canaries),
 states in a comment that it deliberately does not assert the objective
 advantage, and says why. A test that picks its own configuration until it passes
 is worse than no test.
+
+---
+
+## 13. Phase 6.3 — the ear said harmony, and it was right
+
+**Result 2026-08-02: 6 of 6 correct, exact binomial p = 0.016.** The generated
+material is distinguishable from real charting songs by a listener who was given
+no rendering cue. That is the expected outcome and it is not the finding.
+
+**The finding is the reason column, and it is nearly unanimous.** Reviewer's
+verbatim reasons, all marked *certain*:
+
+| pair | verdict | reason |
+|---|---|---|
+| 1 | correct | "the harmony is just better, more pleasing" |
+| 2 | correct | "there's a style from old versions of the app and A matches that style" |
+| 3 | correct | "the harmony is great and pleasing compared with the other" |
+| 4 | correct | "the harmony is more pleasing" |
+| 5 | correct | "the harmony is more pleasing" |
+| 6 | correct | "even without a melody the chords just sound better" |
+
+**Five of six cite harmony. Not one cites melody.**
+
+### Why that is the most expensive sentence in this repo
+
+Essentially the entire generative effort has gone into melody. `ppm_surprisal.py`
+is an 8-viewpoint variable-order PPM; `nct_classify.py` is a non-chord-tone
+resolution grammar run as a generation constraint; `motif.py` is a
+corpus-weighted transformation algebra; `ic_profile.py` shapes where surprise
+falls within a phrase; `form.py` conditions cadence landings on section type;
+all of Phase 5 is a beam search over *pitch*. Harmony is
+`harmony_gen.sample_loop()`: pick one of **14** observed 4-bar diatonic loops,
+score it with a bigram prior, repeat it unchanged for the whole section.
+
+Two limits, both measured, and together they are most of the gap:
+
+| | generator | validated corpus (30 songs, 1,408 chord events) |
+|---|---|---|
+| chord types | **triads only** (`harmony_gen.TRIAD = 5`, and `chord_at_for_loop` hands the sampler `(degree, 5)` unconditionally) | triads 906 (64.3%), **sevenths 427 (30.3%)**, ninths 35, elevenths 39, thirteenth 1 — **35.7% are not triads** |
+| vocabulary | diatonic only; `excluded_prior_mass` drops `II, bIII, bVI, bVII, other` | **17.8% of the chord prior's unigram mass** is in exactly those excluded labels |
+| harmonic rhythm | one chord per bar, fixed | free |
+| repetition | one loop, repeated unchanged per section | free |
+
+So a listener hears triads where the record has sevenths, in 36% of chord
+events, over a loop that never varies. "Pleasing" is a precise description of
+that difference.
+
+### The metrics were not merely silent — they were confidently wrong
+
+This is the Goodhart gap made concrete, and it is worse than a blind spot. The
+two harmony metrics both sit comfortably in band against the 147-song holdout:
+
+    mean_chord_surprise   band 2.93-4.69   holdout coverage 75%
+    n_unique_chords       band 3-8         holdout coverage 69%
+
+Both measure the chord *sequence* — which degrees, in what order, how surprising
+the transitions. Neither can see chord *quality*, because `chordType` never
+enters either of them. A generator that emits the corpus's most idiomatic
+progressions as bare triads scores well on both and is identified instantly by
+ear. No amount of coverage, calibration or held-out log-likelihood would have
+surfaced this; a person did, in five minutes.
+
+### What this licenses, and what it does not
+
+It does **not** license "the melody work was wasted". The test cannot separate
+melody quality from harmony quality when harmony is the louder defect — melody
+may be equally weak and simply masked, and pair 6 is a warning in that direction:
+the *real* clip there had 23 melody notes to the generated clip's 53, and won
+anyway.
+
+It does license **stopping melody work until harmony catches up**. The next
+piece of generative effort belongs in `harmony_gen.py` — seventh chords first,
+since they are 30.3% of real chord events and the single largest measurable gap,
+then non-diatonic degrees, then harmonic rhythm. `voice_leading.py`'s DP already
+handles four-note voicings, so the realisation layer is not the blocker; the
+sampler's `TRIAD` constant is.
+
+### Sample-size honesty
+
+Six pairs, one listener, one sitting. That is enough to establish
+distinguishability (p = 0.016) and **not** enough to rank the causes: "five of
+six said harmony" is five observations. The stated reasons are a hypothesis with
+strong convergent support from the vocabulary measurement above, not a measured
+effect size. A second listener, or a pair set where harmony is held constant and
+only melody varies, would test it properly.

@@ -106,9 +106,31 @@ def test_chained_phrases_reproduce_an_unsplit_call(model):
 
     Mutation-checked two ways: reverting melody_gen's `prefix_ends_phrase` guard
     turns this red, and so does cutting phrase_chunks at a fixed onset count
-    instead of at a gap.
+    instead of at a gap -- but the first of those only if the seeds sampled can
+    see the guard's effect, and this test used to run `for seed in range(4):`,
+    which could not. MEASURED 2026-08-05, chaining with the guard reverted,
+    divergences from the un-split call over 40 seeds:
+
+        before the write floor   10/40   seeds 6, 9, 11, 13, 14, 17, 21, 22, 28, 34
+        after  the write floor    7/40   seeds 4, 10, 19, 26, 29, 30, 38
+
+    Neither set contains a seed under 4, so range(4) stayed green under the
+    mutation -- the failure DECISIONS.md Section 11.6 documents, where a test
+    over "the first few seeds" of a stochastic generator samples the common
+    case by construction.
+
+    THE TWO SETS ARE DISJOINT, AND THAT IS WHY THIS IS A RANGE AND NOT A PINNED
+    LIST. Section 11.6's remedy was to pin the seeds measured to discriminate,
+    and a pinned list was written here first -- 6, 9, 11, 13, 14 -- which the
+    corpus-derived write floor (Section 13.7) then silently emptied of all
+    discriminating power in the same session, because changing note durations
+    changes where the phrase gaps fall. A hand-picked seed list is itself a
+    guard with a shelf life. range(24) holds 3 of the 7 currently divergent
+    seeds and does not depend on any of them individually staying divergent.
+    The durable fix is an assertion on the mechanism rather than a sample of
+    its consequences; it is named in Section 13.9 and is not made here.
     """
-    for seed in range(4):
+    for seed in range(24):
         chained, _info = S.beam_section(random.Random(seed), BARS, BPM,
                                         MG.loop_chord_at(), model,
                                         width=1, proposals=1)

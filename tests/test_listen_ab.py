@@ -172,6 +172,24 @@ def _chord_pitches(pm):
     return sorted(n.pitch for n in inst.notes)
 
 
+def test_median_helper_picks_the_upper_middle_and_sorts_first():
+    """_median() is unguarded but load-bearing: transpose_to_median() uses it
+    to compute the semitone shift that removes the register tell (DECISIONS.md
+    Section 13.6). MEASURED: changing '// 2' to '// 3' in _median left all 23
+    tests in this file green while a direct probe showed _median([1,2,3,4,5,6])
+    silently changing from 4 to 3 -- so every clip in a listening kit would be
+    transposed by a different, wrong delta with no test noticing.
+
+    Even-length input picks the UPPER-middle element (this implementation's
+    behaviour, not "the" median): [1,2,3,4,5,6] -> 4, not 3 or 3.5.
+    Odd-length input picks the exact middle. Unsorted input must still work,
+    proving the helper sorts rather than assuming sorted order.
+    """
+    assert AB._median([1, 2, 3, 4, 5, 6]) == 4
+    assert AB._median([5, 3, 1]) == 3
+    assert AB._median([6, 2, 4, 1, 5, 3]) == 4
+
+
 def test_transposition_lands_both_sides_on_the_same_melody_median():
     """The whole point: after this, median register carries no information."""
     real, gen = _clip(69), _clip(60)
@@ -201,6 +219,24 @@ def test_transposition_moves_chords_by_the_melody_delta():
     after = AB.transpose_to_median(before)
     mp = _melody_pitches(after)
     assert _chord_pitches(after)[-1] - mp[len(mp) // 2] == gap
+
+
+def test_transposition_uses_the_even_length_median_not_a_neighbour():
+    """Consequence test for _median(): an even-count melody exercises the
+    upper-middle-element rule directly, rather than through _clip()'s 3-note
+    (odd-length) helper where '// 2' and '// 3' happen to agree. Six sorted
+    pitches [55,57,59,60,62,64] have upper-middle 60 under '// 2'; the
+    '// 3' mutation would pick index 2 (59) instead, landing the clip a
+    whole tone away from NORMALISE_MEDIAN_PITCH.
+    """
+    pm = make_pm()
+    add_track(pm, "melody",
+              [(55, 0.0, 0.5), (57, 0.5, 0.5), (59, 1.0, 0.5),
+               (60, 1.5, 0.5), (62, 2.0, 0.5), (64, 2.5, 0.5)],
+              program=53)
+    out = AB.transpose_to_median(pm)
+    mp = _melody_pitches(out)
+    assert mp[len(mp) // 2] == AB.NORMALISE_MEDIAN_PITCH
 
 
 def test_transposition_leaves_a_clip_with_no_melody_alone():

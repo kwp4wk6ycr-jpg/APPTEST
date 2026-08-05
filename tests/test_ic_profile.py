@@ -201,23 +201,34 @@ def test_ic_profile_tiebreak_holds_surprise_at_corpus_level(model, profile):
     surprise, and the right quantity to compare is the one the profile actually
     targets: each phrase's baseline IC against the corpus baseline band.
 
-    Measured over 6 seeds x 8 attempts (corpus band [2.11, 3.25], median 2.40):
+    Re-measured 2026-08-05 over 6 seeds x 24 attempts, the SHIPPED
+    generate_best default (corpus band [2.11, 3.25]):
 
       tiebreak      median phrase baseline   phrases below band   profile cost
-      ic_profile            2.233                  4/12               0.347
-      total                 1.946                  9/13               0.890
+      ic_profile            2.164                  5/12               0.156
+      total                 1.972                  9/13               0.828
 
     Ranking on the objective total drives the baseline BELOW the corpus on 69%
-    of phrases; the profile leaves it below on 33%. Mean IC would be the wrong
+    of phrases; the profile leaves it below on 42%. Mean IC would be the wrong
     statistic here -- it includes the peak, so it sits above the baseline by
     construction, and its signed error cancels across seeds.
+
+    THE BUDGET IS 24 BECAUSE THAT IS WHAT SHIPS, AND IT USED TO BE 8. The
+    corpus-derived write floor (DECISIONS.md Section 13.7) made a fully in-band
+    candidate rarer, and at 8 attempts seed 2 stopped clearing the band gate on
+    arch_score for BOTH tiebreaks -- which broke this test's opening premise
+    that the gate lands every seed in band. Measured at 24 the premise holds
+    again, all three comparisons below still hold, and the table above is the
+    re-measurement rather than the old 8-attempt numbers carried forward. The
+    earlier reading, for the record: ic_profile 2.233 / 4-of-12 / 0.347 and
+    total 1.946 / 9-of-13 / 0.890.
     """
     lo, _hi = profile["baselineBand"]
     res = {}
     for tb in ("ic_profile", "total"):
         bases, costs = [], []
         for seed in (1, 2, 3, 4, 5, 6):
-            records, info = MG.generate_best(attempts=8, n_bars=8, bpm=108,
+            records, info = MG.generate_best(attempts=24, n_bars=8, bpm=108,
                                              seed=seed, model=model, tiebreak=tb)
             assert info["score"]["n_metrics_out_of_band"] == 0, (tb, seed)
             out = IP.profile_cost(records, model, profile=profile)

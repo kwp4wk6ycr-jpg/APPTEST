@@ -1075,6 +1075,27 @@ Size: S per pass, but runs continuously from Phase 0
   corpus is below 0.094 s and the generator clamps to `hitmetrics`' 0.06 s
   pass/fail threshold. §13.7.
 
+  **Fifth piece done 2026-08-05: the write floor, and the eight mutation claims
+  §13.8 left unverified.** `WRITE_DURATION_FLOOR_S = 0.0938` is the corpus p0
+  over all 6582 QC melody notes, separate from the metric's 0.06 threshold; the
+  shortest generated note moves 0.0606 → 0.0934 and **all four articulation
+  bands stay 12/12**. The predicted interaction with `pct_staccato` and
+  `mean_legato_ratio` did not happen. The cost landed in the search instead: a
+  fully in-band candidate is now rarer, so two tests running at *half or a third
+  of the shipped `attempts` default* stopped clearing the band gate. Both now
+  run at 24. §13.10.
+
+  Of the eight recorded `Mutation-checked:` claims, **six hold and two were
+  guards that could not fail**. `sample_qualities`' per-degree conditioning —
+  §13.1's headline — had no guard at all; the named test only exercises the
+  profile, and a pooled sampler left all 38 harmony tests green. And
+  `test_chained_phrases_reproduce_an_unsplit_call` ran `range(4)` when none of
+  the first four seeds can see the bug it guards. Fixing the second produced the
+  session's most transferable finding: the five-seed list written to fix it was
+  **emptied of all discriminating power by the write floor in the same session**,
+  because the pre-floor and post-floor divergent seed sets are disjoint. A pinned
+  seed list is a guard with a shelf life — now guardrail 7b. §13.9.
+
   Original plan, unedited: Blind A/B of candidates against corpus songs on a
   fixed scale. The only Goodhart defence that does not itself depend on a
   metric.

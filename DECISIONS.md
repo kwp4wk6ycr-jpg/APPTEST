@@ -263,6 +263,11 @@ figures have not been re-run against the new metric set.)
    same-length edit applied and reverted inside one second never lands and the
    suite silently runs the unmutated code — which looks exactly like a guard
    that cannot fail, and argues for deleting a good test (§13.8).
+   **A pinned seed list is a guard with a shelf life.** It records which seeds
+   discriminated on the code as it stood; anything upstream that moves the
+   generator can retire the whole list at once, silently. Measured: a five-seed
+   list written to fix exactly this problem was emptied of all discriminating
+   power by an unrelated change in the same session (§13.9).
 8. **A metric reading a constant does not mean its quantity is constant.**
    Check the distribution underneath before concluding "no signal here" — the
    corpus was declared duration-degenerate for a year on the strength of a
@@ -1934,3 +1939,127 @@ Measured and recorded, not fixed here. The fix is a separate write-floor
 constant taken from the corpus rather than from the metric, and it interacts
 with `pct_staccato` and `mean_legato_ratio` — both banded — so it needs its own
 before/after on band compliance rather than a one-line edit riding on this one.
+
+**Fixed 2026-08-05, and the interaction was not the one predicted — see §13.10.**
+
+### 13.9 Auditing the mutation claims: six held, two were guards that cannot fail
+
+§13.8 left a stated debt: *"Earlier sections' mutation claims have not been
+re-verified."* Eight docstrings in `tests/` carry a named `Mutation-checked:`
+claim. All eight were re-run under a runner that bumps mtime and clears the
+cache, each in its own git worktree so the temporary edits could not collide.
+
+    J1  app JS STACCATO_LEGATO_RATIO 0.5 -> 0.7            FIRES
+    J2  harmony_gen.sample_qualities -> pooled rate        DOES NOT FIRE
+    J3  hitmetrics interval gate -> len(ivs) > 1           FIRES (and only that test)
+    J4  listen_ab.normalise -> drop the program override   FIRES
+    J5  melody_gen -> revert prefix_ends_phrase            DOES NOT FIRE
+    J6  search.phrase_chunks -> cut at a fixed count       FIRES
+    J7  search arch cost -> band hinge on the mean         FIRES (at line 447)
+    J8  targets pct_stepwise_or_repeat -> (0.999, 1.0)     FIRES (per-metric assert)
+
+J3 and J8 were checked on both halves of their claims and both halves hold: the
+`len(ivs) > 1` mutation turns exactly one of 35 tests red, and the band break
+fails the per-metric assertion while the aggregate coverage and calibration
+assertions stay comfortably inside their bounds, which is the thing that entry
+was written to say.
+
+**The runner's own cache-clear was wrong on the first attempt**, and it is worth
+recording because it is the same shape as the bug it exists to catch. It guessed
+`<apple cache>/<dir>/__pycache__/<stem>.pyc`; the real path has no `__pycache__`
+component, because the whole tree is relocated. It was deleting nothing. Checked
+against `module.__cached__` and asserted from then on. The mtime bump was doing
+all the work, and a cache-clear that cannot clear would have gone on looking
+like belt-and-braces indefinitely.
+
+#### J2 — the claim named the wrong function, and the sampler is unguarded
+
+`test_seventh_rate_is_conditioned_on_degree_not_pooled` asserts on
+`corpus_quality_profile()`. It never calls `sample_qualities`. Replacing the
+per-degree draw with a flat 0.303 leaves **all 38 tests in the file green**.
+
+So §13.1's headline — quality sampled conditioned on degree, a spread a pooled
+rate would erase — had a guard on the *measurement* and none at all on the
+*sampler*. Now guarded by `test_sample_qualities_conditions_on_degree_not_pooled`,
+which drives `sample_qualities` directly over 4000 draws of a ii/vii loop.
+
+**The first version of that guard was itself nearly a coin flip.** It asked
+whether each empirical rate sat on its own side of the ii/vii midpoint, and
+fired against the pooled sampler by 0.0014 — 0.30275 against a midpoint of
+0.30416 — while one draw's standard error at n=4000 is 0.0073. A pooled rate
+lands *on* the midpoint by construction, so that test would have passed or
+failed on the seed. The gap between the two rates does not: pooling drives it to
+0 ± 0.010 against a corpus spread of 0.472. Asserted on the spread, which is a
+~24σ margin in both directions.
+
+#### J5 — and a remedy with a shelf life
+
+`test_chained_phrases_reproduce_an_unsplit_call` ran `for seed in range(4):`.
+Reverting the `prefix_ends_phrase` guard leaves it green. Measured over 40
+seeds, chained generation diverges from the un-split call on 10 of them — none
+under 4. This is §11.6 recurring: *"a test over the first few seeds of a
+stochastic generator samples the common case by construction."*
+
+§11.6's remedy was to pin the seeds measured to discriminate, so that is what
+was written first: 6, 9, 11, 13, 14. **The write floor below then emptied that
+list of all discriminating power inside the same session.** Re-measured with the
+floor, the divergent seeds are 4, 10, 19, 26, 29, 30, 38 — **disjoint from the
+pre-floor set**, because changing note durations changes where the phrase gaps
+fall, and the guard is about what happens at a gap.
+
+> **Guardrail 7b. A pinned seed list is a guard with a shelf life.** It records
+> which seeds discriminated *on the code as it stood*. Anything upstream that
+> moves the generator's rhythm can retire every seed on the list at once,
+> silently, and the test goes on passing. Prefer a range wide enough not to
+> depend on any individual seed, and prefer an assertion on the mechanism over a
+> sample of its consequences.
+
+The test now runs `range(24)`, which holds 3 of the 7 currently divergent seeds.
+That is a mitigation, not the fix. The fix is a deterministic assertion that
+`phrase_prev` is `None` across a rest regardless of what preceded it, and it is
+**not made here**.
+
+### 13.10 The write floor: the cost was in the search, not in the bands
+
+§13.7 predicted the corpus-derived floor would interact with `pct_staccato` and
+`mean_legato_ratio`, both banded, and demanded a before/after. It was measured
+over 12 seeds, and **the prediction was wrong in an interesting way**:
+
+    shortest written note   0.060606 -> 0.093434   (corpus p0 is 0.09375)
+    pct_staccato            12/12 in band -> 12/12
+    mean_legato_ratio       12/12 in band -> 12/12
+    dur_cv                  12/12 in band -> 12/12
+    pct_articulate_notes    12/12 in band -> 12/12
+
+`WRITE_DURATION_FLOOR_S = 0.0938` is the corpus p0 over all 6582 QC melody
+notes, independently reproduced today. `ARTICULATE_DURATION_FLOOR_S` stays as
+what the *metric* rejects, folded in with a `max()` so the constraint holds even
+if the write floor is later lowered. The generator is no longer sitting on the
+gate that checks it.
+
+**The cost showed up somewhere else entirely.** Two tests went red, both at
+`generate_best` budgets below the shipped default of 24:
+
+    seeds fully in band, gated selection, 8 bars, 16 seeds
+      no floor, attempts=12      16/16
+      floor,    attempts=12      14/16    (seeds 2 and 10, both arch_score)
+      floor,    attempts=24      16/16
+
+The floor did not make the achievable melody worse — it made a fully in-band
+candidate **rarer**, so a halved budget stopped finding one every time. The same
+thing broke `test_ic_profile_tiebreak_holds_surprise_at_corpus_level` at
+`attempts=8`, where seed 2 missed the gate on `arch_score` for both tiebreaks.
+Both now run at 24, the number that ships, and the ic_profile table is
+re-measured rather than carried forward — all three of its comparisons still
+hold. Raising the budget is not the same as relaxing the assertion, and the
+distinction is the whole content of this entry: **the honest reading is that the
+objective got harder to satisfy, not that the music got worse**, and that is a
+claim about the search budget which a band-compliance number alone would have
+hidden.
+
+Two things this does **not** license. The floor is the corpus *minimum*, so it
+says nothing about whether generated duration distributions resemble the corpus
+anywhere above p0 — the corpus median is 0.270 s and that comparison has not
+been made. And `arch_score` being the metric that drops out both times is
+unexplained; it is the metric §12.10 already flagged as taking a free 0.0 when
+unscorable, and nobody has checked whether those two facts are the same fact.

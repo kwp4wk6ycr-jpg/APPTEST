@@ -73,6 +73,25 @@ def test_restated_constants_match_their_sources():
     assert MG.STEP_MAX_SEMITONES == NC.STEP_MAX_SEMITONES
 
 
+def test_no_written_note_is_shorter_than_the_write_floor(runs):
+    """DECISIONS.md Sec13.7: MG.WRITE_DURATION_FLOOR_S is the corpus-derived
+    write floor (MEASURED: corpus p0 over 6582 QC melody notes = 0.09375 s),
+    distinct from the metric's pass/fail threshold ARTICULATE_DURATION_FLOOR_S.
+    Every written note's duration in seconds must clear it. Compared against
+    the measured corpus value directly (not MG.WRITE_DURATION_FLOOR_S itself)
+    so a regression that quietly lowers the constant cannot pass by trivially
+    staying self-consistent."""
+    CORPUS_P0_S = 0.09375  # MEASURED: corpus p0 over 6582 QC melody notes
+    assert MG.WRITE_DURATION_FLOOR_S >= CORPUS_P0_S - 1e-9
+    sec_per_beat = 60.0 / BPM
+    for seed, records, _info, _metrics, _mono in runs:
+        for rec in records:
+            if rec["isRest"]:
+                continue
+            dur_s = rec["durBeats"] * sec_per_beat
+            assert dur_s >= CORPUS_P0_S - 1e-9, (seed, dur_s)
+
+
 # ---------------------------------------------------------------------------
 # 1. Cross-implementation: the generator's arithmetic vs the shipped metrics.
 # ---------------------------------------------------------------------------
@@ -325,8 +344,23 @@ def test_selecting_on_total_alone_can_leave_a_band(model):
     rather than minimal IC) is the real fix.
 
     Asserted as a comparison, not an absolute: the gated ranking must never be
-    worse than the ungated one."""
-    kw = dict(attempts=12, n_bars=BARS, bpm=BPM, model=model, section=True)
+    worse than the ungated one.
+
+    RUNS AT THE SHIPPED BUDGET (24), AND THAT IS NOT A SPEED CHOICE. It used to
+    pass attempts=12, half of generate_best's default, and the corpus-derived
+    WRITE_DURATION_FLOOR_S (§13.7) broke it there. Measured over 16 seeds at
+    8 bars, gated selection landing every metric in band:
+
+        no write floor,  attempts=12    16/16
+        write floor,     attempts=12    14/16   (seeds 2 and 10, both arch_score)
+        write floor,     attempts=24    16/16
+
+    So the floor did not make the achievable melody worse -- it made a fully
+    in-band candidate RARER, and a halved budget stopped finding one every time.
+    The number that matters is the one that ships, so this measures 24. The cost
+    is real and is recorded in DECISIONS.md §13.9; do not quietly drop the budget
+    back to 12 and weaken the assertion instead."""
+    kw = dict(attempts=24, n_bars=BARS, bpm=BPM, model=model, section=True)
     worse = better = 0
     for seed in (1, 2, 3, 4):
         _, ig = MG.generate_best(seed=seed, prefer_in_band=True, **kw)

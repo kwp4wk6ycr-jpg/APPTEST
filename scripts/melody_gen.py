@@ -170,6 +170,21 @@ ARTICULATE_DURATION_FLOOR_S = 0.06
 # preference. Restated here for the same reason LHL_W16 is; the test asserts
 # both copies match hitmetrics.
 
+WRITE_DURATION_FLOOR_S = 0.0938
+# MEASURED: corpus p0 (shortest note anywhere) over all 6582 QC-corpus melody
+# notes in data/validated_midis, via hitmetrics.pick_melody_track +
+# melody_metrics (measured 2026-08-05): shortest note 0.09375 s; 4 notes
+# (0.06%) under 0.10 s; 0 notes under 0.06 s. This is what the CORPUS does.
+# ARTICULATE_DURATION_FLOOR_S above is a different quantity: it is what the
+# pct_articulate_notes METRIC rejects, i.e. the pass/fail threshold, not a
+# description of corpus practice. The generator was clamping every written
+# duration up to ARTICULATE_DURATION_FLOOR_S, which sits it exactly on the
+# gate the metric checks instead of anywhere near what real melodies do.
+# ARTICULATE_DURATION_FLOOR_S must never again be used as a write floor --
+# use WRITE_DURATION_FLOOR_S for that; ARTICULATE_DURATION_FLOOR_S remains
+# only as the metric's own constraint value, folded in via
+# WRITE_DURATION_FLOOR_CELLS_AT so the constraint is still guaranteed.
+
 STACCATO_WRITE_RATIO = 0.35
 # What a note the generator decides to clip actually gets. Comfortably below
 # the 0.5 threshold so float noise cannot flip its classification, and well
@@ -361,19 +376,24 @@ def _iois_and_durations(cells, legato_ratio, staccato_flags, cell_seconds=None,
         ratio = STACCATO_WRITE_RATIO if staccato_flags[i] else legato_ratio
         dur = max(ioi * ratio, ioi / GRID_CELLS_PER_BAR)
         if cell_seconds:
-            dur = max(dur, ARTICULATE_DURATION_FLOOR_CELLS_AT(cell_seconds))
+            dur = max(dur, WRITE_DURATION_FLOOR_CELLS_AT(cell_seconds))
         if stop_cells is not None:
             dur = min(dur, max(stop_cells[i] - c,
-                               ARTICULATE_DURATION_FLOOR_CELLS_AT(cell_seconds)
+                               WRITE_DURATION_FLOOR_CELLS_AT(cell_seconds)
                                if cell_seconds else 1.0))
         iois.append(ioi)
         durs.append(dur)
     return iois, durs
 
 
-def ARTICULATE_DURATION_FLOOR_CELLS_AT(cell_seconds):
-    """The 60 ms audibility floor expressed in grid cells at this tempo."""
-    return (ARTICULATE_DURATION_FLOOR_S + ARTICULATE_FLOOR_MARGIN_S) / cell_seconds
+def WRITE_DURATION_FLOOR_CELLS_AT(cell_seconds):
+    """The corpus-derived write floor expressed in grid cells at this tempo,
+    with the pct_articulate_notes metric constraint still guaranteed via a
+    max() against ARTICULATE_DURATION_FLOOR_S (plus its margin) -- so even if
+    WRITE_DURATION_FLOOR_S is later lowered below the metric's threshold, the
+    written duration can never violate the constraint."""
+    return max(WRITE_DURATION_FLOOR_S,
+               ARTICULATE_DURATION_FLOOR_S + ARTICULATE_FLOOR_MARGIN_S) / cell_seconds
 
 
 def articulation_of(cells, legato_ratio, staccato_flags, cell_seconds=None,

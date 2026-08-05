@@ -249,8 +249,10 @@ def test_seventh_rate_is_conditioned_on_degree_not_pooled():
     30.3% rate erases. Sampling pooled would put sevenths on the leading-tone
     chord as often as on the supertonic, which is not a thing pop music does.
 
-    Mutation-checked: replacing the per-degree draw in sample_qualities with a
-    single pooled probability turns this red.
+    This test only exercises corpus_quality_profile() -- it never calls
+    sample_qualities. The sampler itself is guarded separately by
+    test_sample_qualities_conditions_on_degree_not_pooled below, which is the
+    one a pooled-probability mutation in sample_qualities actually turns red.
     """
     prof = HG.corpus_quality_profile()
     by = prof["byDegree"]
@@ -260,6 +262,48 @@ def test_seventh_rate_is_conditioned_on_degree_not_pooled():
         f"{by[7][HG.SEVENTH]:.3f} -- the degree conditioning is gone")
     for d, row in by.items():
         assert abs(sum(row.values()) - 1.0) < 1e-9, f"degree {d} not normalised"
+
+
+def test_sample_qualities_conditions_on_degree_not_pooled():
+    """sample_qualities must draw per-degree, not from a pooled rate.
+
+    The profile test above only calls corpus_quality_profile() and never
+    touches sample_qualities, so it cannot catch a pooled draw in the sampler
+    itself. This test drives sample_qualities directly on a loop that
+    alternates the corpus's two extreme degrees, ii and vii, with a fixed
+    seed over thousands of draws, and checks the empirical seventh rates
+    land near the corpus's own per-degree numbers rather than collapsing to
+    one shared rate. If sample_qualities were replaced with a single pooled
+    probability (e.g. ~0.303 for every degree), both empirical rates would
+    land near that same pooled number and this assertion would fail.
+
+    ASSERTED ON THE SPREAD, NOT ON A MIDPOINT, AND THAT IS MEASURED. The first
+    version of this test asked whether each empirical rate sat on its own side
+    of the ii/vii midpoint. It fired against a pooled sampler by 0.0014 --
+    0.30275 against a midpoint of 0.30416 -- while one draw's standard error at
+    n=4000 is 0.0073. It was a coin flip dressed as a guard, because a pooled
+    rate lands ON the midpoint by construction. The gap between the two rates
+    does not: pooling drives it to 0 +/- 0.010, and the corpus spread is 0.472,
+    so half the spread is a ~24 sigma margin in both directions.
+    """
+    prof = HG.corpus_quality_profile()
+    by = prof["byDegree"]
+    ii_true, vii_true = by[2][HG.SEVENTH], by[7][HG.SEVENTH]
+    rng = random.Random(12345)
+    n = 4000
+    loop = ["II", "VII"] * n
+    draws = HG.sample_qualities(rng, loop)
+    ii_rate = draws[0::2].count(HG.SEVENTH) / n
+    vii_rate = draws[1::2].count(HG.SEVENTH) / n
+    spread = ii_true - vii_true
+    assert spread > 0.3, f"premise: the corpus separates ii from vii ({spread:.3f})"
+    assert ii_rate - vii_rate > 0.5 * spread, (
+        f"sampled ii {ii_rate:.3f} vs vii {vii_rate:.3f} -- gap "
+        f"{ii_rate - vii_rate:.3f} is under half the corpus spread "
+        f"{spread:.3f}, which is what pooling looks like")
+    assert abs(ii_rate - ii_true) < 0.05 and abs(vii_rate - vii_true) < 0.05, (
+        f"sampled rates {ii_rate:.3f}/{vii_rate:.3f} drifted from the corpus's "
+        f"{ii_true:.3f}/{vii_true:.3f}")
 
 
 def test_sampled_sevenths_land_near_the_corpus_rate():

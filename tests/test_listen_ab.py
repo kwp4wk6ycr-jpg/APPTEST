@@ -422,6 +422,36 @@ def test_audit_report_states_its_own_null_and_flags_an_unauditable_kit(tmpdir):
     assert "too few pairs to audit" in AB.report_audit(a)
 
 
+def test_the_sheet_carries_the_audit_verdict(tmpdir):
+    """The build prints the audit to whoever cuts the kit; the SHEET is what
+    survives into the post-mortem, where every previous free answer was found.
+
+    A 6/6 alongside a statistic that separates the sides means something
+    different from a 6/6 alongside none, and if the sheet does not say which it
+    was, the two are indistinguishable by the time anyone reads the score --
+    which is exactly how rounds 1 and 2 came to be recorded as evidence and
+    then retrospectively withdrawn (Section 13.6). Both branches are asserted:
+    a planted tell must be NAMED, and a clean kit must not be described as
+    proven clean.
+
+    CALLED WITHOUT `audit=`, on purpose. sheet() computes it when it is not
+    given, so a caller cannot produce a verdict-free sheet by forgetting the
+    argument -- and this test would not notice if it could, since it would be
+    passing one itself."""
+    dirty = _pairs_from([_clip(p) for p in (69, 70, 71, 72)],
+                        [_clip(p) for p in (60, 60, 61, 60)], tmpdir)
+    text = open(AB.sheet(dirty, str(tmpdir))).read()
+    assert "SEPARATE THE SIDES WITH NO OVERLAP" in text
+    assert "melody_median" in text, "the sheet names no statistic"
+
+    clean = _pairs_from([_clip(64) for _ in range(6)],
+                        [_clip(64) for _ in range(6)], tmpdir)
+    text = open(AB.sheet(clean, str(tmpdir))).read()
+    assert "None separates the sides with no overlap" in text
+    assert "not the" in text and "same as 'no tell exists'" in text, (
+        "a clean audit must not read as proof the kit is clean")
+
+
 def test_six_pairs_is_enough_for_the_audit_even_though_it_is_not_enough_to_pass(tmpdir):
     """The two sample-size questions are different and have different answers.
     Six pairs cannot establish indistinguishability (0.5**6 = 0.016 is the

@@ -2110,4 +2110,80 @@ So the kit is honest enough to run and is not clean, and the sheet should say
 so. Unlike register, this is not a tell a listener can exploit by ear — nobody
 hears 0.09 s against 0.11 s — but it is evidence the generator is not
 corpus-like, and it is the reason a 6-of-6 result in round 3 would still need
-the audit printed beside it.
+the audit printed beside it. **The sheet now carries the audit verdict**, for
+that reason: the build printed it to whoever cut the kit, but the sheet is what
+survives into the post-mortem, and a 6/6 next to a separating statistic means
+something different from a 6/6 next to none.
+
+### 13.12 Why the shortest-note tell survives: the durations are quantised
+
+The obvious follow-up to §13.11 is whether the generator's durations resemble
+the corpus's anywhere above the floor. Measured, 4230 generated notes over 12
+seeds against the 6582-note corpus:
+
+    percentile   corpus    generated
+    p0           0.0938     0.0934
+    p5           0.1351     0.1364
+    p10          0.1500     0.1364
+    p25          0.2190     0.1364
+    p50          0.2703     0.2727
+    p75          0.4054     0.2727
+    p90          0.5714     0.5429
+    p95          0.8824     0.6793
+    p100         4.0336     1.3586
+
+    two-sample KS  0.294, peaking at 0.139 s
+    under 0.15 s   corpus 10.6%   generated 34.9%
+    over  0.50 s   corpus 17.8%   generated 17.1%
+
+**p5, p10 and p25 are the same number, and so are p50 and p75.** The generator
+is not drawing from a distribution at all in that range — it is landing on a
+handful of grid-derived values, because durations come from the IOI times a
+ratio on a 16th grid. The corpus rises smoothly through the same interval. The
+long tail agrees closely (17.8% vs 17.1% over 0.5 s); the divergence is
+concentrated exactly where the write floor sits, with 3.3x too many notes under
+0.15 s.
+
+That explains §13.11 rather than contradicting it. The shortest-note statistic
+separates not because the floor is in the wrong place but because **the
+generated minimum is a constant** — it is the same grid value in every clip —
+while the corpus's per-clip minimum is a draw from a continuous distribution
+running 0.11 to 0.30. No choice of floor fixes a quantisation artefact. Not
+fixed here; it is a change to how durations are drawn, not to a constant.
+
+### 13.13 Three residuals closed, and one claim that is true but reads too broadly
+
+**`arch_score`'s free 0.0 is NOT the same fact as the arch_score dropouts**
+(§13.10 left this open). Over 16 seeds at `attempts=12`, the unscorable path
+fired **0 times** — every section had at least 2 scorable phrases. Seeds 2 and
+10 carry a genuinely computed `arch_score` of **-0.5**, from two phrases scoring
+one valley and one neutral, which is below the band's -0.25 floor. The free 0.0
+would have landed *inside* the band and passed. Two different facts; the
+remaining question is why a reduced budget makes phrase-shape specifically hard
+to satisfy, and that is a sampling question about a real statistic, not an
+artefact.
+
+**The `prefix_ends_phrase` rule now has the mechanism-level guard §13.9 said
+was not made there.** It asserts the property directly instead of sampling its
+consequences: with a real phrase rest between prefix and onsets, varying only
+the pitch the prefix ends on must not change what is chosen at `onsets[0]`.
+Two premises keep it honest — that the construction really does set
+`prefixEndsPhrase`, and that with a *sub*-rest gap the pitch does change the
+outcome, so the test can tell the two cases apart. Measured 0 of 60 seeds
+divergent under the shipped guard against 25 of 60 under the reverted one.
+`temperature=1e6` flattens the sampler's weights so a difference can only come
+from the admitted candidate set rather than from continuous re-weighting, which
+legitimately varies with the prefix's carried-forward previous pitch.
+
+**The voice-leading claim is true and its phrasing is too broad.** ROADMAP's
+*"13 new tests, both verified by mutation"* holds — reverting the parallel check
+to outer-only and disabling the resolution rules each turn something red. But
+all the killing is done by `test_voice_leading_resolution.py`: mutation 1 kills
+1 of 30 tests across the three files, mutation 2 kills 2 of 30, and
+`test_voice_leading.py` (8 tests) and `test_voice_leading_register.py` (9 tests)
+are **blind to both**. Not a guard that cannot fail, but the sentence invites
+the reading that all three files jointly cover these behaviours, and they do
+not.
+
+That closes the audit §13.8 opened: every recorded mutation claim in the repo
+has now been re-run under a cache-safe runner.

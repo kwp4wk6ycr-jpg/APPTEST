@@ -1096,6 +1096,31 @@ Size: S per pass, but runs continuously from Phase 0
   because the pre-floor and post-floor divergent seed sets are disjoint. A pinned
   seed list is a guard with a shelf life — now guardrail 7b. §13.9.
 
+  **Round 3 is cut and is the first kit to pass its own audit** — 6 pairs,
+  obscure sections both sides, 17 statistics checked, **0 separating with no
+  overlap** against 0.04 expected false alarms. The audit caught the first
+  build's tell before any listening: `_trim` was still clipping boundary notes
+  to `hitmetrics`' 0.06 s, manufacturing a 0.08 s note neither side plays — the
+  §13.7 conflation surviving one layer up in the harness. The sheet now carries
+  the audit verdict, because that is what survives into the post-mortem. §13.11.
+
+  **The shortest-note tell survives in weakened form, and the cause is
+  quantisation, not the floor.** Measured over 4230 generated notes against the
+  corpus's 6582: KS = 0.294 peaking at 0.139 s, with 34.9% of generated notes
+  under 0.15 s against the corpus's 10.6%. Generated p5 = p10 = p25 = 0.1364 and
+  p50 = p75 = 0.2727 — the generator lands on a handful of grid values where the
+  corpus is continuous, so **its per-clip minimum is a constant while the
+  corpus's is a draw**. No choice of floor fixes that; it is a change to how
+  durations are drawn. §13.12.
+
+  Three residuals closed: `arch_score`'s free 0.0 is **not** the same fact as
+  the arch_score dropouts (the unscorable path fired 0 times in 16 seeds; the
+  failing seeds carry a genuinely computed -0.5); the `prefix_ends_phrase` rule
+  now has a deterministic mechanism-level guard (0 of 60 seeds divergent shipped
+  against 25 of 60 reverted); and the voice-leading mutation claim holds but its
+  phrasing is too broad — `test_voice_leading_resolution.py` does 100% of the
+  killing while the other two files are blind to both mutations. §13.13.
+
   Original plan, unedited: Blind A/B of candidates against corpus songs on a
   fixed scale. The only Goodhart defence that does not itself depend on a
   metric.

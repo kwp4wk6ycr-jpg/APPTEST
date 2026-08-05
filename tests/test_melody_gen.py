@@ -21,6 +21,7 @@ resolution, and the analyser is asked whether the promise was kept.
 """
 import math
 import os
+import random
 import sys
 
 import pytest
@@ -32,7 +33,8 @@ import hitmetrics  # noqa: E402
 import melody_gen as MG  # noqa: E402
 import nct_classify as NC  # noqa: E402
 import targets  # noqa: E402
-from nct_classify import RESOLVED_NCT_TYPES, accent_name, classify  # noqa: E402
+from nct_classify import (RESOLVED_NCT_TYPES, PHRASE_GAP_BEATS, accent_name,
+                          classify)  # noqa: E402
 
 BPM = 108
 BARS = 8
@@ -374,3 +376,132 @@ def test_selecting_on_total_alone_can_leave_a_band(model):
     assert worse >= 1, ("no seed showed the regression -- either the pool got "
                         "luckier or the IC term stopped dominating; re-measure "
                         "before deleting this test")
+
+
+# ---------------------------------------------------------------------------
+# 7. The phrase-rest guard, checked directly rather than by seed luck.
+# ---------------------------------------------------------------------------
+def test_prefix_pitch_cannot_leak_across_a_phrase_rest(model):
+    """Section 13.9 names the guard that test_search.py's
+    test_chained_phrases_reproduce_an_unsplit_call could not durably be: an
+    end-to-end equivalence check over a range of seeds, whose discriminating
+    seeds moved out from under it once (pre-floor {6,9,11,13,14,17,21,22,28,34},
+    post-floor {4,10,19,26,29,30,38} -- DISJOINT sets) and can move again the
+    next time anything upstream of onset timing changes. That test is a sample
+    of the rule's consequences, not an assertion on the rule.
+
+    The rule itself, from melody_gen.sample_pitches: across a phrase rest (a
+    gap of at least PHRASE_GAP_BEATS between the end of `prefix` and the start
+    of `onsets`), the prefix's last pitch must NOT seed `phrase_prev` at i==0,
+    because nct_classify never looks across that gap to check a resolution --
+    seeding it anyway lets a strong-beat dissonance be 'prepared' by a note the
+    analyser cannot see, which is invisible in output because both the prefixed
+    and un-split calls still return legal melodies; they just disagree with
+    each other.
+
+    So instead of comparing a chained call to an un-split one, this asserts the
+    property directly on onsets[0] -- the only slot `phrase_prev` can possibly
+    reach, since it is computed once at i==0 and every later slot derives its
+    own `phrase_prev` from `ends_phrase`, not from the prefix. Call
+    sample_pitches with the SAME onsets and the SAME freshly-seeded rng, and
+    vary only the PITCH the prefix ends on. If `prefix_ends_phrase` correctly
+    makes phrase_prev None at i==0, that pitch is invisible to onsets[0]'s
+    admissibility check and every call must pick the SAME degree there. Under
+    the reverted guard (`if n_prefix else None`) the leaked pitch changes which
+    candidates a strong-beat non-chord tone is allowed to resolve to (the
+    `p == 0 and prev_was_prepared` suspension branch in
+    nct_classify.resolution_options keys directly off it), so the winner can
+    change.
+
+    Two things keep this from being fooled by noise unrelated to the guard:
+
+    - temperature=1e6 flattens the sampler's weights to (numerically)
+      uniform, so a difference in outcome can only come from a difference in
+      the CANDIDATE SET at that onset (what the hard filters admit), not from
+      continuous re-weighting by the interval/PPM terms -- which DO legitimately
+      vary with the prefix's carried-forward `prev_pitch` and would otherwise
+      make this an unfalsifiable-by-construction flaky comparison.
+    - only onsets[0]'s pitch is compared, not the whole chained output: later
+      onsets' running-range filter legitimately depends on the prefix's actual
+      pitch (that carry-forward is deliberate, per sample_pitches' own
+      docstring on `prefix`), so comparing beyond onsets[0] would fail even
+      under correct code and prove nothing about this guard specifically.
+
+    MEASURED before writing the assertion: over 60 fresh seeds with this exact
+    construction, the shipped guard gives 0/60 divergent seeds and the
+    reverted guard (`if n_prefix else None`) gives 25/60 -- confirming the
+    construction actually exercises the rule rather than being vacuously
+    green either way.
+
+    Premise checks keep the construction itself honest: (a) it really does set
+    diag['prefixEndsPhrase'] True, and (b) shrinking the gap so the prefix does
+    NOT end a phrase makes onsets[0] vary with the prefix pitch on at least one
+    seed -- proving this test can tell the two situations apart.
+    """
+    chord_at = MG.loop_chord_at()
+    scale = "major"
+    # Two onsets: sample_pitches' resolution-options path needs a `nxt` onset
+    # to consider a strong-beat non-chord tone resolvable at all ("if nxt is
+    # None: return False, None"), so onsets[0] alone would never exercise the
+    # dissonance-admissibility branch the guard protects.
+    onsets = [
+        {"bar": 4, "beatInBar": 0.0, "durBeats": 1.0},
+        {"bar": 4, "beatInBar": 1.0, "durBeats": 1.0},
+    ]
+    SEEDS = range(60)
+
+    def make_prefix(inflection, gap_beats):
+        # A single finished record, ending `gap_beats` before onsets[0]. Only
+        # `inflection` (and so the pitch) varies across calls; sd, octave and
+        # everything else about the record are held fixed.
+        end_beat = 4 * 4 + 0.0 - gap_beats   # bar*4+beat of onsets[0], minus gap
+        pr_bar, pr_beat = divmod(end_beat - 1.0, 4)
+        return [{
+            "sd": 1, "inflection": inflection, "pc": None, "octave": 0,
+            "bar": int(pr_bar), "beatInBar": pr_beat, "durBeats": 1.0,
+            "isRest": False, "chordRootSd": 1, "chordType": "triad",
+            "chordInversion": 0, "chordBorrowed": None, "chordApplied": None,
+            "intervalAboveChordRoot": 0, "isChordTone": None,
+            "chordFactor": None,
+        }]
+
+    inflections = list(range(-3, 5))   # 8 distinct prefix pitches
+
+    def first_degrees(gap_beats, seed):
+        out = []
+        for infl in inflections:
+            prefix = make_prefix(infl, gap_beats)
+            records, diag = MG.sample_pitches(
+                random.Random(seed), onsets, chord_at, model, scale=scale,
+                section=True, prefix=prefix, temperature=1e6)
+            out.append(records[0]["sd"] if records else None)
+        return out, diag
+
+    # --- premise (a): this construction really does end the phrase ----------
+    degrees0, diag0 = first_degrees(PHRASE_GAP_BEATS, 0)
+    assert diag0["prefixEndsPhrase"] is True
+
+    # --- the guarded property: onsets[0] is identical regardless of the ----
+    # --- prefix's pitch, once a real phrase rest separates them ------------
+    divergent = []
+    for seed in SEEDS:
+        degrees, _diag = first_degrees(PHRASE_GAP_BEATS, seed)
+        if len(set(degrees)) > 1:
+            divergent.append(seed)
+    assert not divergent, (
+        "the prefix's pre-rest pitch changed onsets[0]'s degree across a "
+        "phrase rest on seeds %r -- phrase_prev leaked" % divergent)
+
+    # --- premise (b): with a small gap (no rest) the pitch DOES matter, on -
+    # --- at least one seed -- so this construction can tell the two cases --
+    # --- apart and is not just always identical regardless of the guard ----
+    small_gap = 0.25   # well under PHRASE_GAP_BEATS, no rest
+    degrees_small, diag_small = first_degrees(small_gap, 0)
+    assert diag_small["prefixEndsPhrase"] is False
+
+    varied_seeds = [seed for seed in SEEDS
+                    if len(set(first_degrees(small_gap, seed)[0])) > 1]
+    assert varied_seeds, (
+        "no seed's onsets[0] varied with the prefix pitch even across a "
+        "non-rest gap -- this construction cannot distinguish the guarded "
+        "case from the unguarded one")

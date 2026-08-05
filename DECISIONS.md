@@ -2187,3 +2187,96 @@ not.
 
 That closes the audit §13.8 opened: every recorded mutation claim in the repo
 has now been re-run under a cache-safe runner.
+
+### 13.14 "There isn't any harmonic rhythm" — the rate was matched, the placement was never modelled
+
+The round-3 listener's report, before scoring: *the generated clips have no
+harmonic rhythm.* §13.3 emits 11.9% of bars carrying more than one chord
+against a corpus 12.7% and calls that harmonic rhythm. Both numbers are right
+and the listener is also right, which means the number is not the thing.
+
+**Measured on the round-3 kit itself,** chord inter-onset intervals in beats:
+
+    pair  corpus song                real                      generated
+    1     tate-mcrae__exes           1.0, 1.75, 2.0, 2.25      4.0
+    2     sabrina-carpenter__espresso 1.0, 2.0, 4.0            4.0
+    3     dua-lipa__dance-the-night  4.0                       0.5, 1.5, 2.0, 4.0
+    4     kendrick-lamar__not-like-us 0.5, 1.0, 3.5            0.5, 1.0, 1.5, 2.0, 3.0, 4.0
+    5     dua-lipa__houdini          1.0, 1.5, 2.0, 2.5        4.0
+    6     chappell-roan__good-luck   4.0                       4.0
+
+**Four of six generated clips have exactly one distinct interval, 4.0 beats.**
+One chord per bar, on the downbeat, for the length of the clip — a metronome,
+which is what "no harmonic rhythm" sounds like. Two of six real clips are also
+uniform, so this is not a perfect separation and `tell_audit` did not flag it:
+the audit counts chord onsets and never looks at their spacing. A listener
+caught what 17 statistics did not.
+
+The values are the sharper half. The generator's intervals are 0.5, 1.0, 1.5,
+2.0, 3.0, 4.0 — clean subdivisions from the downbeat. The corpus clips carry
+**1.75, 2.25, 2.5 and 3.5**, which are anticipations: the chord arrives an
+eighth or a sixteenth *before* the beat it belongs to. That is the push that
+gives pop harmony its groove, and the generator never produces one.
+
+#### It is structural, not a tuning problem
+
+`chord_schedule` partitions each bar independently:
+
+    for bar in range(n_bars):
+        onsets = list(rhythm[bar % len(rhythm)]) or [0.0]
+        ends = onsets[1:] + [float(beats_per_bar)]
+
+Every chord starts at a beat inside its own bar and ends at the barline. So a
+chord **cannot be held across a barline** — it must be restated on the next
+downbeat — and **cannot last more than 4 beats**, and an off-grid onset is
+reachable only if a bar split happens to land exactly there.
+
+Measured over all **1408 corpus chord events in 30 songs**:
+
+    onsets off the integer beat grid   214 / 1408 = 15.2%   in 13 of 30 songs
+    chords sounding across a barline   255 / 1408 = 18.1%   in 17 of 30 songs
+    chords exactly one bar long        489 / 1408 = 34.7%
+    onsets on the downbeat             930 / 1408 = 66.1%
+
+Durations of 6, 8, 9, 12 and 24 beats are 13.3% of all events — chords held for
+two, three and six bars as single sounding events. `chord_schedule` can emit
+none of it. `ariana-grande__yes-and` is 48 of 75 onsets off-grid;
+`dua-lipa__houdini` is 34 of 49 off-grid and 11 across barlines.
+
+**This is the third Goodhart instance this session and the same shape as the
+other two.** §13.7's floor sat on the metric's threshold; §13.12's durations
+match at p0 and p50 while being quantised in between; here the *rate* of bar
+splitting was measured and matched while the *placement* was never modelled at
+all. Each time the statistic that was optimised is satisfied and the musical
+property it stood for is absent.
+
+#### A data trap, recorded because it produced a wrong number first
+
+`*.chords.json`'s `beat` field is **loop-relative** — it restarts every time a
+section's chord loop comes round. `tate-mcrae__exes` has 41 events at 20
+distinct beats, two and three entries deep. Computing durations as differences
+of consecutive `beat` values after sorting interleaves the repeats and
+manufactured 676 zero-length chords out of 1408 on the first pass. Durations
+come from the explicit `start_s`/`end_s`, which are absolute; `beat` is safe for
+bar position (`(beat - 1) % 4`) because that is order-independent.
+
+#### Not fixed here, and what fixing it needs
+
+Three pieces, none of them a constant:
+
+1. A corpus-measured joint distribution over (onset position in bar, duration
+   in beats), replacing the current split-rate model. The marginals are above;
+   they are not independent — an anticipation and a held chord are different
+   gestures.
+2. `chord_schedule` emitting events that can start off-grid and run past the
+   barline, which means dropping the per-bar partition that currently makes the
+   representation correct-by-construction.
+3. `chord_at_for_loop`'s reader, which buckets events `by_bar` and takes
+   `evs[0]` as the bar's head. A bar with no event of its own — the thing a
+   held chord creates — has an empty bucket and raises. This is the same defect
+   §13.3 fixed one level down, where `loop[bar % len(loop)]` was "a lookup whose
+   key was the wrong type"; the key is still the wrong type for a chord that
+   outlives its bar.
+
+The audit should also gain the statistic it missed: the spread of chord
+inter-onset intervals within a clip, not just their count.

@@ -1121,6 +1121,28 @@ Size: S per pass, but runs continuously from Phase 0
   phrasing is too broad — `test_voice_leading_resolution.py` does 100% of the
   killing while the other two files are blind to both mutations. §13.13.
 
+  **⚠️ ROUND 3'S LISTENER REPORT, BEFORE SCORING: "there isn't any harmonic
+  rhythm to the generated songs."** Confirmed and localised. **4 of 6 generated
+  clips have exactly one chord interval — 4.0 beats**, one chord per bar on the
+  downbeat for the whole clip. The generator's intervals are clean subdivisions
+  (0.5, 1.0, 1.5, 2.0, 3.0, 4.0); the corpus clips carry **1.75, 2.25, 2.5, 3.5**
+  — anticipations, the chord arriving before the beat it belongs to.
+
+  It is structural. `chord_schedule` partitions each bar independently
+  (`ends = onsets[1:] + [beats_per_bar]` inside `for bar in range(n_bars)`), so
+  a chord can never cross a barline nor exceed 4 beats. Measured over all 1408
+  corpus chord events: **15.2% of onsets are off the integer beat grid** (13 of
+  30 songs) and **18.1% sound across a barline** (17 of 30 songs), with only
+  34.7% exactly one bar long. The generator can emit none of it.
+
+  **§13.3 measured and matched the RATE of bar-splitting and never modelled
+  PLACEMENT** — the third Goodhart instance of the session, after the write
+  floor sitting on the metric threshold and the quantised durations. `tell_audit`
+  missed it too: it counts chord onsets and never looks at their spacing. Fixing
+  it needs a corpus-measured joint distribution over (onset position, duration),
+  a `chord_schedule` that drops the per-bar partition, and a `chord_at_for_loop`
+  reader that survives a bar with no event of its own. §13.14.
+
   Original plan, unedited: Blind A/B of candidates against corpus songs on a
   fixed scale. The only Goodhart defence that does not itself depend on a
   metric.

@@ -371,14 +371,30 @@ def test_trim_drops_notes_it_clips_to_nothing():
     assert durs == [pytest.approx(1.0)], durs
 
 
-def test_trim_keeps_a_note_at_the_audibility_floor():
-    """The threshold must not swallow legitimately short generated notes: the
-    generator writes at the floor plus a margin, and the tell that produces is
-    a real finding (§13.7) that has to stay visible."""
+def test_trim_keeps_a_note_at_the_corpus_floor_and_drops_one_below_it():
+    """The threshold must not swallow legitimately short GENERATED notes -- the
+    generator writes at WRITE_DURATION_FLOOR_S, and whatever tell that produces
+    is a real finding (§13.7) that has to stay visible -- while still dropping
+    fragments no side actually plays.
+
+    THIS USED TO TEST THE AUDIBILITY FLOOR (0.06 s) AND THAT WAS THE BUG. The
+    trim inherited hitmetrics' metric threshold, so a note clipped at the clip
+    boundary could survive at 0.08 s: shorter than anything the generator writes
+    and shorter than any of the 6582 corpus notes. It reached
+    melody_shortest_note_s, one of the audited statistics, as a fact about
+    neither side. Both halves are asserted here because keeping the short note
+    and dropping the fragment are different failures."""
     pm = make_pm()
-    d = AB.melody_gen.ARTICULATE_DURATION_FLOOR_S + AB.melody_gen.ARTICULATE_FLOOR_MARGIN_S
-    add_track(pm, "melody", [(60, 0.0, d)], program=53)
+    keep = AB.melody_gen.WRITE_DURATION_FLOOR_S
+    add_track(pm, "melody", [(60, 0.0, keep)], program=53)
     assert len(AB._trim(pm, 5.0).instruments[0].notes) == 1
+
+    below = make_pm()
+    add_track(below, "melody", [(60, 0.0, 1.0), (62, 1.92, 1.0)], program=53)
+    durs = [n.end - n.start for n in AB._trim(below, 2.0).instruments[0].notes]
+    assert durs == [pytest.approx(1.0)], (
+        f"a 0.08 s boundary fragment survived: {durs} -- shorter than the "
+        f"corpus floor {keep}, so it is not a fact about either side")
 
 
 def test_separation_by_chance_is_the_exact_combinatorial_null():

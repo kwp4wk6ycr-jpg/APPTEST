@@ -2063,3 +2063,51 @@ anywhere above p0 — the corpus median is 0.270 s and that comparison has not
 been made. And `arch_score` being the metric that drops out both times is
 unexplained; it is the metric §12.10 already flagged as taking a free 0.0 when
 unscorable, and nobody has checked whether those two facts are the same fact.
+
+### 13.11 Round 3 is cut, and it is the first kit to pass its own audit
+
+`python scripts/listen_ab.py --build --obscure --audio --pairs 6 --seed 3`.
+Six pairs, non-hook sections on both sides, 17 statistics checked, **0
+separating with no overlap**, against a per-statistic chance of 0.0022 at n=6
+and 0.04 expected false alarms across the suite. Every previous kit had at
+least one free answer, and all four were found by hand *after* the listener had
+scored.
+
+**The audit caught one on the first attempt, and it was the harness again.**
+The first build reported `melody_shortest_note_s` separating perfectly, with a
+generated clip at **0.08 s** — shorter than anything the generator writes
+(0.0934) and shorter than any note in the 6582-note corpus (0.09375). Neither
+side plays that note. `_trim` was clipping boundary notes down to
+`hitmetrics.ARTICULATE_DURATION_FLOOR_S`: **the same metric-versus-corpus
+conflation §13.7 named, still live one layer up in the harness after the
+generator was fixed.** It now trims at `WRITE_DURATION_FLOOR_S`. That is twice
+the audit has caught something before a listener did, and both times the defect
+was in the measuring apparatus rather than the music.
+
+**What "passes" is worth stating precisely, because it is thinner than it
+sounds.** The shortest-note statistic still runs in one direction on **5 of 6
+pairs** — exact binomial p = 0.109, so it does not clear the audit's threshold,
+and the overlap rests on a single pair:
+
+    pair   corpus song                  real min   gen min
+    1      tate-mcrae__exes               0.1095    0.0937
+    2      sabrina-carpenter__espresso    0.1442    0.0969
+    3      dua-lipa__dance-the-night      0.1278    0.1292   <- the only crossing
+    4      kendrick-lamar__not-like-us    0.2970    0.1207
+    5      dua-lipa__houdini              0.2564    0.1047
+    6      chappell-roan__good-luck-babe  0.2564    0.0969
+
+Drop pair 3 and it separates perfectly again. The write floor moved the
+generator inside the corpus's *global* range without moving it inside the
+corpus's distribution of *per-clip* minima, which cluster at 0.11–0.13 and reach
+0.30. A hard floor cannot fix that in principle: **it makes the generated
+minimum a constant, and a constant is itself a tell** — the corpus's minimum is
+a random variable and the generator's is not. Raising the floor until the audit
+goes quiet would be Goodharting the audit, which is the one instrument in this
+repo that exists to not be gamed. The fix belongs in the duration model.
+
+So the kit is honest enough to run and is not clean, and the sheet should say
+so. Unlike register, this is not a tell a listener can exploit by ear — nobody
+hears 0.09 s against 0.11 s — but it is evidence the generator is not
+corpus-like, and it is the reason a 6-of-6 result in round 3 would still need
+the audit printed beside it.

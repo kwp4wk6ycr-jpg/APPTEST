@@ -227,12 +227,20 @@ def _trim(pm, seconds):
     statistic computed over the clip, and `melody_shortest_note_s` is one of the
     tells tell_audit reports. Measured: an obscure-mode corpus clip came out
     with a shortest note of 0.0 s, which is not a fact about the song. The
-    threshold is hitmetrics' own audibility floor, so a legitimately short
-    generated note (which sits at that floor plus a margin) survives and the
-    tell it produces is still visible.
+    threshold is the CORPUS floor, not the metric's.
+
+    IT USED TO BE hitmetrics' 0.06 s audibility floor -- the same conflation
+    §13.7 names one layer down, surviving in the harness after the generator was
+    fixed. MEASURED 2026-08-05, on the first kit cut after WRITE_DURATION_FLOOR_S
+    landed: a generated clip reported a shortest note of 0.08 s. That is shorter
+    than anything the generator writes (0.0934) and shorter than any note in the
+    6582-note corpus (0.09375). Neither side plays it; the trim manufactured it,
+    and it went straight into `melody_shortest_note_s`, which is one of the
+    statistics tell_audit reports. A boundary fragment shorter than the shortest
+    note the corpus contains is not a fact about either side.
     """
     import pretty_midi
-    floor = melody_gen.ARTICULATE_DURATION_FLOOR_S
+    floor = melody_gen.WRITE_DURATION_FLOOR_S
     out = pretty_midi.PrettyMIDI(initial_tempo=_tempo_of(pm))
     for inst in pm.instruments:
         keep = pretty_midi.Instrument(program=inst.program, name=inst.name)

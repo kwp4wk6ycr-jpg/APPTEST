@@ -2280,3 +2280,124 @@ Three pieces, none of them a constant:
 
 The audit should also gain the statistic it missed: the spread of chord
 inter-onset intervals within a clip, not just their count.
+
+### 13.15 The harmonic rhythm was filtered out of the training data
+
+13.14 confirmed the listener's report and localised it to `chord_schedule`'s
+per-bar partition, then predicted the fix: a joint distribution over (onset
+position, duration) so chords could land off the beat grid. That prediction was
+half wrong, and it was wrong because it measured the wrong corpus.
+
+**THE POPULATION MATTERED MORE THAN THE STATISTIC.** 13.14 measured placement
+over `data/validated_midis/*.chords.json` — all 30 songs, no filter.
+`corpus_harmonic_rhythm()` and `corpus_loops()` read `data/corpus_aligned.json`
+and keep only qc-passed major 4/4 sections with no rest, borrowed or applied
+chord. Those are different bars, and the generator is fitted to the second.
+Re-measured there, over 306 chord events in 30 sections:
+
+    onset on the downbeat            251/306   82.0%
+    onset off the integer grid        39/306   12.7%   (only 1.5 and 3.5)
+    duration exactly one bar         167/306   54.6%
+    duration exactly two bars         51/306   16.7%
+    sounding across a barline         62/306   20.3%
+
+The off-grid onsets are 12.7% and `sample_harmonic_rhythm` already emits them —
+the pattern vocabulary contains `(0, 1.5, 3.5)` twelve times and `(0, 1.5)` five
+times. That half of 13.14's prediction was already implemented. What is missing
+is the row 13.14 did not look at: **51 chord events, 16.7%, last two full bars
+as a single sounding event, and the generator emits zero of them.** Of 218
+downbeat chords that last a whole bar or more, 51 are two-bar. Nothing in the
+corpus is longer than two bars.
+
+**WHAT THAT SOUNDS LIKE IS THE COMPLAINT.** With every event ending at the
+barline, every bar of every generated song begins with a chord attack. Not
+"chords change too rarely" — the opposite. There is an attack on every single
+downbeat, without exception, forever. The corpus attacks on 82% of downbeats and
+holds through the rest. Four of six round-3 clips having exactly one chord
+inter-onset interval of 4.0 beats is that fact, and "no harmonic rhythm" is the
+right name for it.
+
+**THE ROOT CAUSE IS ONE LEVEL FURTHER UP THAN 13.14 SAID, IN THE TRAINING DATA.**
+`corpus_loops()` builds `per_bar` keyed by the bar a chord STARTS in, then
+
+    win = [per_bar.get(start + k) for k in range(bars)]
+    if all(win):
+
+A chord held across a barline leaves the bar it is held into with no entry, so
+`all(win)` is False and the whole window is discarded. Measured: **32 of 86
+usable 4-bar windows, 37%, thrown away — and every one of them for containing a
+held chord.** The surviving vocabulary is by construction the windows in which
+the chord changes on every downbeat. The generator was not failing to model
+holds. It was faithfully reproducing a corpus that had been filtered to remove
+them, and `corpus_harmonic_rhythm`'s 12.7% split rate was measured on the
+unfiltered file, so the two never disagreed anywhere anyone could see it.
+
+This is the same defect as 13.5's silent chord drop, one level over: there the
+bar's second chord was dropped by a bare `setdefault`, here the bar's held chord
+is dropped by a truthiness test on a `.get`. Both were invisible, both changed
+what the generator could say, and neither raised.
+
+**IT TAKES THREE CHANGES, NOT ONE, AND THE SECOND IS THE ONE THAT MATTERS.**
+
+1. `corpus_loops()` carries a held chord forward into the bars it occupies. A
+   bar with no event of its own is a held chord, not a hole. Vocabulary 17 -> 32
+   distinct loops, 54 -> 86 windows.
+
+2. `loop_score()` collapses adjacent repeats before scoring, because **the
+   bigram prior is event-level and the loop is bar-level**. A two-bar V is one V
+   in the corpus, so P(V|V) = 0.020 describes a thing the corpus representation
+   never had the chance to say. Uncollapsed, `['I','I','V','V']` costs 3.27 bits
+   against `['I','IV','V','vi']`'s 2.50 — and `sample_loop` selects
+   `min(meanBits)`. Without this, change 1 is INERT: the held loops enter the
+   vocabulary and the selector rejects every one of them on sight. Collapsed it
+   is the progression I->V at 1.37 bits, which is what it actually is.
+
+   A loop collapsing to one chord has no transitions; scoring it 0.0 would make
+   a four-bar vamp maximally idiomatic and win every selection. It falls back to
+   that chord's unigram surprisal — 4.75 bits for `ii` against a typical loop's
+   2.5 — so a vamp is comparable and not free.
+
+3. `chord_schedule()` merges a chord repeated on adjacent bars into one held
+   event. `corpus_loops` writes a held chord and a genuine re-attack
+   identically, so this is a DRAW at the measured rate, not a rewrite: of 62
+   adjacent same-chord bar pairs the corpus holds 51 and re-strikes 11, so
+   **51/62 = 82.3%**. About one repeated bar in six still gets its downbeat
+   struck again, because that is what the corpus does. Capped at two bars, also
+   measured: 167 one-bar, 51 two-bar, nothing longer.
+
+**A BUG THIS INTRODUCED, CAUGHT AND GUARDED.** `chord_at_for_loop` and
+`voice_loop` both computed the schedule's length as `max(e["bar"]) + 1`. A hold
+that swallows the final bar removes that bar's event, so a 4-bar loop reports 3:
+the loop wraps a bar early and every bar after it is written against a chord
+that is not sounding. Nothing raises. `schedule_bars()` computes where the last
+event ENDS instead. Same class as 13.3's harmonyOffset misalignment, and it was
+created by the fix, not found by it.
+
+**RESULT, MEASURED, NOT TUNED.** Over 300 sampled loops the generated
+distribution against the corpus it was fitted to:
+
+    interval (beats)   0.5   1.0   1.5   2.0   2.5   3.0   4.0   8.0
+    generated         3.7%  1.5%  8.8% 14.2%  2.3%  1.0% 53.8% 14.8%
+    corpus            1.0%  0.3%  6.2% 15.4%  4.6%  0.7% 54.6% 16.7%
+
+Two-bar holds are 21.5% of generated downbeat chords against the corpus's 23.4%.
+No constant was fitted to close either gap; both fall out of the 82.3% draw.
+The corpus's 5.0-beat events — a hold starting off the grid — are still absent,
+because a hold across the LOOP boundary has no representation in a schedule
+built for one pass. Stated, not fixed.
+
+**13.5 WAS WRONG AND IS CORRECTED.** It recorded that the loop vocabulary comes
+from six songs with the top song at 44%, and concluded "the remedy is more
+qc-passed corpus, not a change here." A third of the population was being
+discarded by that very function. Recovering it: 9 songs, top song 28%, top two
+45%. More corpus is still the larger remedy; it was not the only one, and the
+claim that no change here would help was measurably false.
+
+**THE AUDIT GAINED THE STATISTIC IT MISSED.** `surface_stats` computed
+`chord_onsets`, a COUNT, and never their spacing — a clip attacking on every
+downbeat and a clip attacking unevenly are identical to it. That is how 17
+statistics passed the round-3 kit clean while a listener heard the tell in one
+pass. `chord_ioi_distinct`, `chord_ioi_min_s`, `chord_ioi_max_s` and
+`chord_ioi_spread_s` are now part of the audit. This does not make it complete;
+it is one more statistic someone thought of late, after the ear had already
+found it.

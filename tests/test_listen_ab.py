@@ -259,6 +259,37 @@ def _pairs_from(reals, gens, tmpdir):
     return out
 
 
+def test_surface_stats_sees_chord_onset_spacing_not_just_the_count():
+    """chord_onsets is a COUNT and is blind to spacing. Measured on the round-3
+    kit: 17 statistics reported it clean and a listener found the tell in one
+    pass anyway ("no harmonic rhythm") -- four of six generated clips had
+    exactly one distinct chord inter-onset interval, a chord attack on every
+    downbeat and nowhere else. Two clips with the same number of chord onsets
+    but different spacing must give the same chord_onsets (the premise: the
+    old statistic cannot tell them apart) and different chord_ioi_* values."""
+    even = make_pm()
+    add_track(even, "melody", [(60, 0.0, 0.5), (62, 1.0, 0.5)], program=53)
+    add_track(even, "chords",
+              [(48, 0.0, 1.0), (48, 1.0, 1.0), (48, 2.0, 1.0), (48, 3.0, 1.0)],
+              program=0)
+
+    uneven = make_pm()
+    add_track(uneven, "melody", [(60, 0.0, 0.5), (62, 1.0, 0.5)], program=53)
+    add_track(uneven, "chords",
+              [(48, 0.0, 0.5), (48, 0.5, 1.5), (48, 2.0, 1.0), (48, 3.0, 1.0)],
+              program=0)
+
+    se, su = AB.surface_stats(even), AB.surface_stats(uneven)
+
+    assert se["chord_onsets"] == su["chord_onsets"] == 4, (
+        "premise: the old statistic cannot tell evenly- and unevenly-spaced "
+        "onsets apart, and the test is worthless without checking that")
+    assert se["chord_ioi_distinct"] == 1
+    assert su["chord_ioi_distinct"] > 1
+    assert se["chord_ioi_spread_s"] == 0.0
+    assert su["chord_ioi_spread_s"] > 0.0
+
+
 def test_tell_audit_finds_a_planted_free_answer(tmpdir):
     """Register separation with no overlap is exactly the round-2 tell."""
     pairs = _pairs_from([_clip(p) for p in (69, 70, 71, 72)],

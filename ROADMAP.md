@@ -1036,9 +1036,17 @@ Size: S per pass, but runs continuously from Phase 0
   took usable sections **30 → 38**, windows **36 → 54**, distinct loops
   **14 → 17**, losing none. It also showed only 27 sections yield a window at
   all, from **six songs, one of them 44% of the population**. That is a
-  plausible source of the "recognisable style" remark in round 1, and it is not
-  fixable in code — it needs more qc-passed corpus. A test pins the current
-  diversity so it cannot silently narrow. DECISIONS.md §13.5.
+  plausible source of the "recognisable style" remark in round 1. A test pins the
+  current diversity so it cannot silently narrow. DECISIONS.md §13.5.
+
+  ⚠️ **"Not fixable in code — it needs more qc-passed corpus" was wrong.**
+  §13.15 found the same function discarding every window containing a chord held
+  across a barline (**32 of 86, 37%**), because the bar a chord is held into has
+  no `per_bar` entry and `if all(win)` read that as a hole. Carrying held chords
+  forward: windows **54 → 86**, loops **17 → 32**, songs **6 → 9**, top song
+  **44% → 28%**. More corpus is still the larger remedy; it was not the only one,
+  and the diversity-pinning test's floors had to be raised with it — left at 54
+  and 17 they would have passed against a silently reverted vocabulary.
 
   Building it found three ways the test would have measured rendering instead of
   music, each enough to score 6/6 without hearing anything: the two sides shipped
@@ -1142,6 +1150,37 @@ Size: S per pass, but runs continuously from Phase 0
   it needs a corpus-measured joint distribution over (onset position, duration),
   a `chord_schedule` that drops the per-bar partition, and a `chord_at_for_loop`
   reader that survives a bar with no event of its own. §13.14.
+
+  ✅ **FIXED, AND THE DIAGNOSIS ABOVE WAS HALF WRONG. §13.15.** Re-measured on
+  the population the generator is actually fitted to — `corpus_aligned.json`,
+  qc-passed major 4/4, which is what `corpus_loops` and `corpus_harmonic_rhythm`
+  read — rather than all 30 songs' `*.chords.json`. Off-grid onsets are 12.7%
+  there and `sample_harmonic_rhythm` **already emits them**; that half of the
+  prediction was implemented. The row §13.14 never looked at: **51 of 306 events
+  (16.7%) last two full bars as one sounding event, and the generator emits
+  zero.** Every generated bar therefore begins with a chord attack, without
+  exception — that is what "no harmonic rhythm" is.
+
+  **The root cause is in the training data, one level above `chord_schedule`.**
+  `corpus_loops` keys `per_bar` by the bar a chord STARTS in, so a held chord
+  leaves the next bar empty and `if all(win)` discards the whole window:
+  **32 of 86 usable 4-bar windows, 37%, thrown away, every one for containing a
+  held chord.** The generator was faithfully reproducing a vocabulary filtered
+  to windows where the chord changes on every downbeat. Same shape as §13.5's
+  silent chord drop, one level over.
+
+  Three changes, and the second is what makes the first work: `corpus_loops`
+  carries held chords forward (17 → 32 loops, 6 → 9 songs, top song 44% → 28%);
+  `loop_score` collapses adjacent repeats because **the prior is event-level and
+  the loop is bar-level** — uncollapsed, `min(meanBits)` rejects every held loop
+  on sight and change one is inert; `chord_schedule` merges a repeated bar into
+  one held event at the measured **51/62 = 82.3%**, capped at two bars because
+  the corpus has nothing longer. Generated intervals now track the corpus
+  (4.0 beats 53.8% vs 54.6%, 8.0 beats 14.8% vs 16.7%), holds 21.5% vs 23.4%,
+  with no constant fitted to close either gap. `tell_audit` gained the statistic
+  it missed — `chord_ioi_*`, the spacing of chord onsets rather than their count.
+  **§13.5 is corrected**: it said the remedy was more corpus "not a change here",
+  and a third of the population was being discarded by that very function.
 
   Original plan, unedited: Blind A/B of candidates against corpus songs on a
   fixed scale. The only Goodhart defence that does not itself depend on a

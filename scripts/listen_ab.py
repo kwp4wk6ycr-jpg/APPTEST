@@ -265,6 +265,18 @@ def surface_stats(pm):
     is not what this is for: the failure mode being guarded is a kit that can be
     solved with `min()` and `len()`, which is how the program-number, file-size
     and register tells all shipped.
+
+    `chord_onsets` IS A COUNT AND SAYS NOTHING ABOUT SPACING. 17 statistics
+    reported the round-3 kit clean and a human listener found the tell in one
+    pass anyway: "no harmonic rhythm" -- four of six generated clips had exactly
+    ONE distinct chord inter-onset interval, 4.0 beats, a chord attack on every
+    downbeat and nowhere else. A clip with 8 evenly-spaced chord attacks and a
+    clip with 8 unevenly-spaced ones produce the identical `chord_onsets`, so
+    the audit was blind to the one difference the ear caught immediately. The
+    `chord_ioi_*` statistics look at the gaps between onsets instead of merely
+    counting them. This does NOT make the audit complete -- it still checks
+    only the statistics someone thought to write down, and this is one more
+    someone thought of late, after a listener had already heard it.
     """
     mel = next((i for i in pm.instruments
                 if (i.name or "").lower().startswith("melody")), None)
@@ -293,6 +305,13 @@ def surface_stats(pm):
                         # separation here is about the music, not the key.
                         "chord_high_vs_melody_median": cp[-1] - med,
                         "chord_low_vs_melody_median": cp[0] - med})
+            so = sorted(onsets)
+            iois = [round(b - a, 3) for a, b in zip(so, so[1:])]
+            if iois:
+                out.update({"chord_ioi_distinct": len(set(iois)),
+                            "chord_ioi_min_s": min(iois),
+                            "chord_ioi_max_s": max(iois),
+                            "chord_ioi_spread_s": round(max(iois) - min(iois), 3)})
     return out
 
 

@@ -107,18 +107,22 @@ def test_corpus_yields_recognisable_major_loops(loops):
 def test_the_loop_vocabulary_rests_on_a_handful_of_songs(loops):
     """A limitation worth failing on if it silently worsens.
 
-    Only 6 songs contribute ANY 4-bar window, and the most-represented one
-    supplies 44% of them. Every generated song's harmony is therefore drawn from
-    a distribution whose mass is largely one artist -- which is a plausible part
-    of why a listener reported the generator having a recognisable 'style' in
-    round 1 of the blind A/B, independent of chord quality or rhythm.
+    9 songs contribute a 4-bar window and the most-represented supplies 28% of
+    them. Every generated song's harmony is drawn from that -- still narrow
+    enough to be a plausible part of why a listener reported a recognisable
+    'style' in round 1 of the blind A/B, independent of chord quality or rhythm.
 
     Asserting the population is at least as diverse as it is today, so a change
-    that narrows it further has to be deliberate.
+    that narrows it further has to be deliberate. THE FLOORS ARE A RATCHET AND
+    HAVE TO MOVE WITH THE POPULATION: they were 54 windows and 17 loops, from 6
+    songs at 44%, and recovering the held-chord windows (§13.15) nearly doubled
+    both. Left at the old values this test would have gone on passing against a
+    vocabulary that had silently reverted to the filtered one, which is the
+    exact regression it exists to catch.
     """
     total = sum(loops.values())
-    assert total >= 54, total
-    assert len(loops) >= 17, len(loops)
+    assert total >= 86, total
+    assert len(loops) >= 32, len(loops)
     share = loops.most_common(1)[0][1] / total
     assert share < 0.35, (
         f"the single most common loop is {share:.1%} of the population; "
@@ -710,3 +714,151 @@ def test_a_leading_rest_rebases_the_bar_grid():
     """
     got = {"-".join(lp) for lp in HG.corpus_loops(bars=4, mode="major")}
     assert {"IV-V-vi-I", "vi-V-iii-IV", "vi-iii-IV-V"} <= got, sorted(got)
+
+
+def test_corpus_chord_hold_rate_matches_the_measured_counts():
+    """51 of 218 whole-bar-or-longer corpus chord events hold for TWO bars.
+
+    `chord_schedule` ends every event at the barline, so it can currently emit
+    zero of them. This is a different quantity from `corpus_harmonic_rhythm`'s
+    split rate: that one is about extra chords packed INSIDE a bar, this one is
+    about a single chord OUTLIVING the bar it started in.
+    """
+    p = HG.corpus_chord_hold_rate()
+    assert p["oneBar"] == 167
+    assert p["twoBar"] == 51
+    assert p["other"] == 33
+    assert p["nDownbeat"] == 251
+    assert round(p["holdRate"], 6) == round(51 / 218, 6)
+
+
+def test_chord_at_survives_a_bar_with_no_event_of_its_own():
+    """A held chord leaves a bar with no event of its own; the reader must not
+    treat that bar as empty.
+
+    The old bar-bucketed lookup did `by_bar[bar][0]`, which raises IndexError
+    on a bar with zero events of its own -- exactly what a held chord produces.
+    """
+    schedule = [
+        {"bar": 0, "beat": 0.0, "durBeats": 8.0, "degree": 1, "label": "I",
+         "quality": HG.TRIAD, "borrowed": None},
+        {"bar": 2, "beat": 0.0, "durBeats": 4.0, "degree": 4, "label": "IV",
+         "quality": HG.TRIAD, "borrowed": None},
+    ]
+    at = HG.chord_at_for_loop(["I"], None, schedule)
+    assert at(0, 0.0)[0] == 1
+    assert at(0, 3.0)[0] == 1
+    # Bar 1 has no event of its own -- the held chord from bar 0 must still
+    # answer, not raise IndexError.
+    assert at(1, 0.0)[0] == 1
+    assert at(1, 2.0)[0] == 1
+    assert at(2, 0.0)[0] == 4
+
+
+def test_corpus_loops_keeps_a_window_whose_chord_is_held():
+    """A bar with no chord event of its own is a HELD chord, not a hole.
+
+    `per_bar` only gets a key for a bar in which a chord STARTS, so the second
+    bar of a two-bar chord was missing and the window test read it as a gap and
+    discarded the window. That dropped 32 of 86 usable 4-bar windows -- 37% --
+    and specifically the ones containing a held chord, leaving a vocabulary in
+    which the chord changes on every single downbeat. Asserted on a named loop
+    rather than only on the totals, because a count can be restored by an
+    unrelated change while the held loops stay missing.
+    """
+    loops = HG.corpus_loops(bars=4, mode="major")
+    assert ("I", "I", "vi", "vi") in loops
+    assert ("IV", "I", "I", "ii") in loops
+    held = [lp for lp in loops if any(a == b for a, b in zip(lp, lp[1:]))]
+    assert len(held) == 16, "16 of the 32 distinct loops contain a held chord"
+    assert sum(loops.values()) == 86
+    assert len(loops) == 32
+
+
+def test_loop_score_collapses_a_held_chord_before_scoring():
+    """The prior is EVENT-level; the loop is BAR-level.
+
+    A two-bar V is one V in the corpus, so P(V|V) = 0.020 describes something
+    the corpus representation never had the chance to say. Charging a held chord
+    that self-transition made ['I','I','V','V'] cost 3.27 bits against
+    ['I','IV','V','vi']'s 2.50 -- so sample_loop's min(meanBits) would have
+    rejected on sight every held loop corpus_loops() now returns, and the fix
+    one level up would have been inert.
+    """
+    prior = HG.load_prior()
+    held = HG.loop_score(["I", "I", "V", "V"], prior)["meanBits"]
+    collapsed = HG.loop_score(["I", "V"], prior)["meanBits"]
+    assert held == pytest.approx(collapsed), "a held chord is not a transition"
+    # The premise: uncollapsed this loop is dearer than a plain one, which is
+    # what would have kept it out of every selection.
+    plain = HG.loop_score(["I", "IV", "V", "vi"], prior)["meanBits"]
+    uncollapsed = sum(HG.transition_bits(prior, a, b) for a, b in
+                      [("I", "I"), ("I", "V"), ("V", "V"), ("V", "I")]) / 4.0
+    assert uncollapsed > plain > held
+
+    # A loop that collapses to ONE chord has no transitions at all. Scoring it
+    # 0.0 would make a four-bar vamp maximally idiomatic and win every
+    # selection; it falls back to that chord's unigram surprisal instead.
+    vamp = HG.loop_score(["ii", "ii", "ii", "ii"], prior)["meanBits"]
+    assert vamp == pytest.approx(4.75, abs=0.01)
+    assert vamp > plain
+
+
+def test_a_repeated_bar_becomes_one_held_chord_not_two_attacks():
+    """What the round-3 listener heard, and the rate that fixes it.
+
+    Four of six generated clips had exactly ONE chord inter-onset interval, 4.0
+    beats: an attack on every downbeat and nowhere else. corpus_loops() writes a
+    held chord and a genuine re-attack identically -- the same label on adjacent
+    bars -- so chord_schedule draws between them at the measured 51/62 = 82.3%.
+    """
+    rate = HG.corpus_chord_hold_rate()["barHoldRate"]
+    assert rate == pytest.approx(51.0 / 62.0, abs=1e-9)
+
+    # Forced on: the repeat becomes one 8-beat event and bar 1 has NO event.
+    sch = HG.chord_schedule(["I", "I", "IV", "V"], n_bars=4,
+                            rng=random.Random(0), hold_rate=1.0)
+    assert [e["bar"] for e in sch] == [0, 2, 3]
+    assert sch[0]["durBeats"] == 8.0
+
+    # Forced off: two separate attacks, which is what shipped in round 3.
+    sch = HG.chord_schedule(["I", "I", "IV", "V"], n_bars=4,
+                            rng=random.Random(0), hold_rate=0.0)
+    assert [e["bar"] for e in sch] == [0, 1, 2, 3]
+    assert {e["durBeats"] for e in sch} == {4.0}
+
+    # And at the measured rate it is a DRAW, not a rewrite: two mergeable pairs
+    # per loop over 400 seeds, so ~800 draws and a standard error of ~1.4pp.
+    merged = pairs = 0
+    for seed in range(400):
+        sch = HG.chord_schedule(["I", "I", "V", "V"], n_bars=4,
+                                rng=random.Random(seed))
+        merged += sum(1 for e in sch if e["durBeats"] == 8.0)
+        pairs += 2
+    assert merged / pairs == pytest.approx(rate, abs=0.05)
+
+    # The cap is measured too: the corpus has 167 one-bar and 51 two-bar chords
+    # and NOTHING longer, so a four-bar vamp must not become one 16-beat chord.
+    sch = HG.chord_schedule(["ii", "ii", "ii", "ii"], n_bars=4,
+                            rng=random.Random(0), hold_rate=1.0)
+    assert max(e["durBeats"] for e in sch) == 8.0
+
+
+def test_a_hold_on_the_last_bar_does_not_shorten_the_loop():
+    """`max(bar) + 1` is the obvious length and it is wrong once chords hold.
+
+    A 4-bar loop whose last two bars merge has no event on bar 3, so that
+    expression reports 3: the loop wraps a bar early and every bar after it is
+    written against a chord that is not sounding. Nothing raises -- it is the
+    same class of silent misalignment as the harmonyOffset note in
+    compose.section_records(), and it was introduced by the hold itself.
+    """
+    sch = HG.chord_schedule(["I", "IV", "V", "V"], n_bars=4,
+                            rng=random.Random(0), hold_rate=1.0)
+    assert [e["bar"] for e in sch] == [0, 1, 2]
+    assert max(e["bar"] for e in sch) + 1 == 3, "the premise: the old expression"
+    assert HG.schedule_bars(sch) == 4
+
+    at = HG.chord_at_for_loop(["I", "IV", "V", "V"], schedule=sch)
+    assert at(3, 0.0)[0] == HG._degree_of_any("V"), "bar 3 is the held V"
+    assert at(4, 0.0)[0] == HG._degree_of_any("I"), "bar 4 wraps to the top"

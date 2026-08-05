@@ -164,18 +164,32 @@ def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
     """Observed per-bar chord BACKBONES, as tuples of degree Roman numerals.
 
     A section contributes a loop for each aligned `bars`-bar window in which
-    every bar has at least one sounding chord and every chord is diatonic (no
+    every bar has a chord SOUNDING in it and every chord is diatonic (no
     borrowed/applied). Leading and trailing rests are trimmed first; an interior
     rest still disqualifies the section. Windows are non-overlapping so one long
     section cannot dominate the population with `n_bars` near-identical shifts of
     itself.
 
-    THAT GUARD IS ABOUT SECTIONS AND THERE IS NO EQUIVALENT FOR SONGS. Only 27
-    sections yield a window at all, and they come from six songs -- chappell-roan
-    alone is 44% of the population and the top two are 68%. So the loop
-    vocabulary this returns is far narrower than the corpus's 30 songs suggests,
-    and every generated song's harmony is drawn from it. See DECISIONS §13.5;
-    the remedy is more qc-passed corpus, not a change here.
+    "SOUNDING IN IT" USED TO MEAN "STARTING IN IT", AND THAT DISCARDED 37% OF THE
+    VOCABULARY. A chord held across a barline starts in one bar and sounds
+    through the next, so the bar it is held into has no entry of its own; the
+    window test read that as a hole and threw the window away. 32 of 86 usable
+    4-bar windows went that way, and the loops lost were exactly the ones with a
+    held chord in them -- ('I','I','vi','vi'), ('IV','I','I','ii'),
+    ('ii','ii','V','V'). The generator was then faithfully reproducing a
+    vocabulary filtered to windows where the chord changes on every single
+    downbeat, which is what a listener reported as "no harmonic rhythm" on the
+    round-3 kit. See DECISIONS §13.15 and _merge_held().
+
+    THE SONG-CONCENTRATION GUARD IS ABOUT SECTIONS AND THERE IS NO EQUIVALENT
+    FOR SONGS, so the vocabulary is still narrower than 30 songs suggests: 86
+    windows from 9 songs, the top song 28% of the population and the top two 45%.
+    Every generated song's harmony is drawn from that. It was 54 windows from 6
+    songs at 44%/69% before the held-chord fix above, and DECISIONS §13.5 said
+    the remedy was more qc-passed corpus rather than a change here. That was
+    wrong on both counts: a third of the population was being discarded by this
+    function, and recovering it widened the vocabulary AND the song spread. More
+    corpus is still the larger remedy; it was not the only one.
 
     ONE CHORD PER BAR IS A CHOICE HERE, NOT A PROPERTY OF THE CORPUS. 12.7% of
     qc-passed major 4/4 bars carry more than one chord, and this function keeps
@@ -257,8 +271,23 @@ def corpus_loops(path=CORPUS_PATH, bars=4, beats_per_bar=4, qc_only=True,
         if not ok or not per_bar:
             continue
         n_bars = max(per_bar) + 1
+        # A BAR WITH NO CHORD EVENT OF ITS OWN IS A HELD CHORD, NOT A HOLE.
+        # `per_bar` only has a key for a bar in which a chord STARTS, so the
+        # second bar of a two-bar chord is missing from it -- and the window
+        # test below used to read that as a gap and discard the whole window.
+        # That threw away 32 of the 86 otherwise usable 4-bar windows, 37%, and
+        # every one of them for the same reason: a chord the songwriter held.
+        held, cur = dict(per_bar), None
+        for b in range(n_bars):
+            if b in held:
+                cur = held[b]
+            elif cur is not None:
+                held[b] = cur
+        # `cur` starts as None rather than per_bar[0] deliberately: a section
+        # whose harmony enters after bar 0 has nothing to carry forward, and
+        # those bars stay missing so the window is still dropped.
         for start in range(0, n_bars - bars + 1, bars):
-            win = [per_bar.get(start + k) for k in range(bars)]
+            win = [held.get(start + k) for k in range(bars)]
             if all(win):
                 out[tuple(win)] += 1
     return out
@@ -280,14 +309,39 @@ def loop_score(loop, prior=None):
     """Bigram plausibility of a loop, wrapping round (loops repeat).
 
     Returns mean bits per transition plus the single least likely transition,
-    which is what "the surprise chord" means operationally."""
+    which is what "the surprise chord" means operationally.
+
+    THE PRIOR IS EVENT-LEVEL AND THE LOOP IS BAR-LEVEL, so adjacent bars holding
+    the same chord are COLLAPSED before scoring. A held chord is one event in the
+    corpus, and charging it a self-transition scores it against a probability the
+    corpus representation never had a chance to express: P(V|V) is 0.020 because
+    a two-bar V is written as one V, not as V followed by V. Uncollapsed,
+    ['I','I','V','V'] costs 3.27 bits against ['I','IV','V','vi']'s 2.50 -- so
+    sample_loop's min(meanBits) would reject every held loop on sight, and the
+    held loops corpus_loops() now returns would be vocabulary the selector can
+    see but will never pick. Collapsed, it is the progression I->V at 1.37 bits,
+    which is what it actually is.
+
+    A loop that collapses to ONE chord has no transitions at all, and scoring it
+    0.0 would make a four-bar vamp maximally idiomatic and win every selection.
+    It falls back to that chord's unigram surprisal instead -- 4.75 bits for ii
+    against a typical loop's 2.5 -- so a vamp is scoreable, comparable, and not
+    free."""
     prior = prior or load_prior()
-    n = len(loop)
-    if n < 2:
+    seq = [lbl for i, lbl in enumerate(loop) if i == 0 or lbl != loop[i - 1]]
+    if len(seq) > 1 and seq[0] == seq[-1]:
+        seq = seq[:-1]      # the wrap-round transition is a hold too
+    n = len(seq)
+    if n == 1:
+        uni = prior["unigram"]
+        total = sum(uni.values()) or 1.0
+        p = max(uni.get(seq[0], 0.0) / total, PRIOR_FLOOR)
+        return {"meanBits": -math.log(p, 2), "transitions": [], "worst": None}
+    if n < 1:
         return {"meanBits": 0.0, "transitions": [], "worst": None}
     trans = []
     for i in range(n):
-        a, b = loop[i], loop[(i + 1) % n]
+        a, b = seq[i], seq[(i + 1) % n]
         trans.append({"from": a, "to": b, "bits": transition_bits(prior, a, b)})
     worst = max(trans, key=lambda t: t["bits"])
     return {
@@ -674,6 +728,94 @@ def corpus_harmonic_rhythm(path=CORPUS_PATH, beats_per_bar=4, mode="major",
     return out
 
 
+_HOLD_CACHE = {}
+
+
+def corpus_chord_hold_rate(path=CORPUS_PATH, beats_per_bar=4, mode="major",
+                           qc_only=True):
+    """How often a whole-bar-or-longer chord event outlives the bar it starts.
+
+    51 of 218 corpus chord events that start on a downbeat and last a whole bar
+    or more actually last TWO bars as a single sounding event. `chord_schedule`
+    can emit zero of them, because it ends every event at the barline no matter
+    what the corpus chord underneath it was doing -- a chord that should still
+    be sounding on beat 1 of the next bar gets cut off and re-struck instead.
+
+    This is NOT `corpus_harmonic_rhythm`'s split rate. That one measures extra
+    chords packed INSIDE a bar (more events than the bar can hold); this one
+    measures a single chord OUTLIVING the bar it started in (fewer events than
+    the bars it spans). Nothing here says anything about mid-bar rearticulation
+    or about chords that start off the downbeat -- those are outside this count.
+
+    n: 30 sections, 251 downbeat chord events.
+    """
+    key = (path, beats_per_bar, mode, qc_only)
+    if key in _HOLD_CACHE:
+        return _HOLD_CACHE[key]
+    with open(path) as fh:
+        data = json.load(fh)
+    one_bar = two_bar = other = reattack = 0
+    for sec in data["sections"].values():
+        if qc_only and not sec.get("qcPassed"):
+            continue
+        keys = sec.get("keys") or [{}]
+        if (keys[0].get("scale") or "major") != mode:
+            continue
+        meters = sec.get("meters") or [{}]
+        num = meters[0].get("numBeats") or beats_per_bar
+        if (meters[0].get("beatUnit") or 1) != 1 or num != beats_per_bar:
+            continue
+        chords = sec.get("chords") or []
+        ok = True
+        for ch in chords:
+            if ch.get("isRest") or ch.get("borrowed") or ch.get("applied"):
+                ok = False
+                break
+            root = ch.get("root")
+            if root is None or not 1 <= root <= 7:
+                ok = False
+                break
+        if not ok or not chords:
+            continue
+        for i, ch in enumerate(chords):
+            pos = (ch["beat"] - 1.0) % num
+            if abs(pos - 0.0) > 1e-6:
+                continue
+            dur = (chords[i + 1]["beat"] - ch["beat"]
+                   if i + 1 < len(chords) else num - pos)
+            bars = dur / num
+            if abs(bars - 1.0) < 1e-6:
+                one_bar += 1
+            elif abs(bars - 2.0) < 1e-6:
+                two_bar += 1
+            else:
+                other += 1
+        # A RE-ATTACK IS THE OTHER WAY TO SPEND TWO BARS ON ONE CHORD, and by
+        # the time a loop reaches chord_schedule the two are indistinguishable:
+        # corpus_loops() writes both as the same label on adjacent bars. This
+        # is the rate that tells them apart.
+        downbeats = [c for c in chords if abs((c["beat"] - 1.0) % num) < 1e-6]
+        for a, b in zip(downbeats, downbeats[1:]):
+            if (abs((b["beat"] - a["beat"]) - num) < 1e-6
+                    and a.get("root") == b.get("root")):
+                reattack += 1
+    out = {
+        "oneBar": one_bar, "twoBar": two_bar, "other": other,
+        "reattack": reattack,
+        "nDownbeat": one_bar + two_bar + other,
+        "holdRate": (two_bar / (one_bar + two_bar)
+                     if (one_bar + two_bar) else 0.0),
+        # Given two adjacent bars on the same chord, P(the corpus held it)
+        # rather than re-struck it on the second downbeat. This is the draw
+        # chord_schedule makes; `holdRate` above is the unconditional rate and
+        # is the figure to validate generated output against.
+        "barHoldRate": (two_bar / (two_bar + reattack)
+                        if (two_bar + reattack) else 0.0),
+    }
+    _HOLD_CACHE[key] = out
+    return out
+
+
 def sample_harmonic_rhythm(rng, n_bars, profile=None, section_splits=None):
     """Per-bar chord onset offsets, in beats from the bar line.
 
@@ -740,7 +882,7 @@ def _passing_degree(rng, current, prior, mode="major"):
 def chord_schedule(loop, qualities=None, rhythm=None, n_bars=None, prior=None,
                    rng=None, beats_per_bar=4, mode="major",
                    quality_profile=None, rearticulation_rate=None,
-                   borrowed=None):
+                   borrowed=None, hold_rate=None):
     """(bar, beat, durBeats, degree, quality) for every chord that sounds.
 
     This is the representation that replaces `loop[bar % len(loop)]`. That
@@ -762,6 +904,9 @@ def chord_schedule(loop, qualities=None, rhythm=None, n_bars=None, prior=None,
         if rearticulation_rate is None:
             rearticulation_rate = corpus_harmonic_rhythm(
                 beats_per_bar=beats_per_bar, mode=mode)["rearticulationRate"]
+    # Needed unconditionally now: _merge_held draws even for an all-WHOLE_BAR
+    # rhythm, which is the majority case and the one that sounded metronomic.
+    rng = rng or random.Random(0)
     out = []
     bor_flags = list(borrowed) if borrowed else [None] * len(loop)
     for bar in range(n_bars):
@@ -786,10 +931,81 @@ def chord_schedule(loop, qualities=None, rhythm=None, n_bars=None, prior=None,
                         "durBeats": float(end) - float(beat),
                         "degree": _degree_of_any(label), "label": label,
                         "quality": qual, "borrowed": bor})
+    return _merge_held(out, rng, beats_per_bar, hold_rate)
+
+
+def schedule_bars(schedule, beats_per_bar=4):
+    """How many bars a schedule covers -- where its last event ENDS.
+
+    `max(e["bar"]) + 1` is the obvious expression and it is wrong as soon as
+    chords can be held: a hold that swallows the final bar removes that bar's
+    event, so the schedule for a 4-bar loop whose last two bars merged reports
+    3. Nothing raises. The loop simply wraps a bar early and every bar after it
+    is written against a chord that is not sounding -- the same class of silent
+    misalignment as the harmonyOffset note in compose.section_records().
+    """
+    return int(math.ceil(max(e["bar"] + e["durBeats"] / float(beats_per_bar)
+                             for e in schedule) - 1e-9))
+
+
+HOLD_MAX_BARS = 2
+# The corpus never holds a chord longer. Measured over the 218 qc-passed major
+# 4/4 downbeat chord events that last a whole bar or more: 167 last one bar, 51
+# last two, and NOTHING lasts three or four. Without this cap a loop like
+# ('ii','ii','ii','ii') -- which the corpus really does contain, four times --
+# merges into a single 16-beat chord that no corpus song plays.
+
+
+def _merge_held(events, rng, beats_per_bar, hold_rate):
+    """Join a chord repeated on adjacent bars into ONE sounding event.
+
+    This is where "no harmonic rhythm" was actually coming from. The listener's
+    report on the round-3 kit was that the generated clips had none, and the
+    measurement agreed: four of six had exactly one chord inter-onset interval,
+    4.0 beats -- a chord attack on every downbeat and nowhere else, forever.
+    The corpus does not do that. It holds chords, and a held chord is a bar with
+    no attack in it at all.
+
+    corpus_loops() writes a held chord as the same label on adjacent bars, and
+    so does a genuine re-attack; the two are the same thing in a per-bar loop.
+    `hold_rate` is the measured 51/62 = 82.3% that tells them apart -- see
+    corpus_chord_hold_rate(). So this is a DRAW, not a rewrite: about one in six
+    repeated bars still gets its downbeat struck again, which is what the corpus
+    does.
+
+    A split bar is never merged into or out of. Its head event is shorter than
+    the bar, so the durBeats test below excludes it, and swallowing a bar whose
+    whole point is that it carries an extra chord would undo Phase 13.3.
+
+    NOT HANDLED: a hold across the loop boundary, i.e. the last bar tying into
+    the first on repeat. The schedule is built for one pass of the loop and has
+    no representation for an event that starts before it. Conservative -- it
+    under-produces holds slightly rather than inventing one.
+    """
+    if hold_rate is None:
+        hold_rate = corpus_chord_hold_rate(beats_per_bar=beats_per_bar
+                                           )["barHoldRate"]
+    out = []
+    for e in events:
+        prev = out[-1] if out else None
+        if (prev is not None
+                and abs(e["beat"]) < 1e-9
+                and abs(e["durBeats"] - beats_per_bar) < 1e-9
+                and abs(prev["beat"]) < 1e-9
+                and prev["durBeats"] + e["durBeats"] <= HOLD_MAX_BARS * beats_per_bar + 1e-9
+                and abs(prev["bar"] + prev["durBeats"] / beats_per_bar
+                        - e["bar"]) < 1e-9
+                and prev["label"] == e["label"]
+                and prev["quality"] == e["quality"]
+                and prev["borrowed"] == e["borrowed"]
+                and rng.random() < hold_rate):
+            prev["durBeats"] += e["durBeats"]
+            continue
+        out.append(dict(e))
     return out
 
 
-def chord_at_for_loop(loop, qualities=None, schedule=None):
+def chord_at_for_loop(loop, qualities=None, schedule=None, beats_per_bar=4):
     """The `chord_at(bar, beat)` callable melody_gen.generate() expects.
 
     The degree comes from the loop and the quality from `qualities`, defaulting
@@ -799,6 +1015,12 @@ def chord_at_for_loop(loop, qualities=None, schedule=None):
     sampler may write that degree on a strong beat without owing a resolution,
     which is exactly the freedom the corpus's 30.3% of sevenths gives a
     songwriter.
+
+    The reader is TIME-INDEXED rather than bar-bucketed, because a chord that
+    is held across a barline (see `corpus_chord_hold_rate`) leaves the bar it
+    is held into with no event of its own. A bar-bucketed lookup answers that
+    bar with an empty list, and `evs[0]` on an empty bucket is an IndexError --
+    loud, but only if something actually reaches it, which a held chord does.
     """
     degrees = [_degree_of_any(lbl) for lbl in loop]
     quals = list(qualities) if qualities else [TRIAD] * len(degrees)
@@ -809,18 +1031,15 @@ def chord_at_for_loop(loop, qualities=None, schedule=None):
     # the one that happens to head the bar. Getting this wrong is silent: the
     # melody would resolve its non-chord-tones against a chord that stopped
     # sounding on beat 2, and nothing downstream would raise.
-    n_bars = max(e["bar"] for e in schedule) + 1
-    by_bar = collections.defaultdict(list)
-    for e in schedule:
-        by_bar[e["bar"]].append(e)
-    for evs in by_bar.values():
-        evs.sort(key=lambda e: e["beat"])
+    n_bars = schedule_bars(schedule, beats_per_bar)
+    starts = sorted(((e["bar"] * beats_per_bar + e["beat"], e) for e in schedule),
+                    key=lambda pair: pair[0])
 
     def chord_at(bar, beat):
-        evs = by_bar[int(bar) % n_bars]
-        hit = evs[0]
-        for e in evs:
-            if e["beat"] <= beat + 1e-9:
+        t = (int(bar) % n_bars) * beats_per_bar + beat
+        hit = starts[0][1]
+        for start, e in starts:
+            if start <= t + 1e-9:
                 hit = e
             else:
                 break
@@ -850,7 +1069,7 @@ def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
     if schedule:
         # Tile the schedule out to n_bars: a 4-bar schedule under an 8-bar
         # section repeats, exactly as the loop did.
-        span = max(e["bar"] for e in schedule) + 1
+        span = schedule_bars(schedule, beats_per_bar)
         by_bar = collections.defaultdict(list)
         for e in schedule:
             by_bar[e["bar"]].append(e)

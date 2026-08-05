@@ -210,7 +210,14 @@ real songs are*, which is the one thing no metric here can adjudicate.
   68%**. Every generated song's harmony is drawn from that. A six-song
   vocabulary is a plausible reading of the round-1 remark that the output has
   *"a style from old versions of the app"*, and no amount of seventh-chord
-  calibration addresses it. The fix is corpus, not code. §13.5.
+  calibration addresses it. §13.5.
+
+  **"The fix is corpus, not code" was wrong, and §13.15 corrected it.** That same
+  function was discarding every 4-bar window containing a chord held across a
+  barline — the bar it is held into has no entry, and `if all(win)` read that as
+  a hole. **32 of 86 usable windows, 37%.** Carrying held chords forward instead:
+  windows **54 → 86**, distinct loops **17 → 32**, songs **6 → 9**, top song
+  **44% → 28%**. More corpus is still the larger remedy; it was not the only one.
 
   A generated song scores **composite 0.989 with both constraints passing**.
   That is not the headline number any more (see the top of this file) and it is

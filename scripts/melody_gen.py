@@ -1061,7 +1061,20 @@ def sample_pitches(rng, onsets, chord_at, model, scale="major", section=False,
                 if chord[0] is not None and _member_factor(
                         pitch, chord_pc_factors(rec, scale)) is None:
                     continue
-                scored.append((combined[outcome], pitch, outcome, rec, None, None))
+                # iv must be the REAL interval, not None. The normal path
+                # computes pitch - prev_pitch; the fallback hardcoding None here
+                # meant a leap taken under the chord-tone fallback was never
+                # added to leap_sizes -- while the prefix reconstruction (which
+                # rebuilds leap_sizes as abs(pitch - prev) over the records)
+                # counts it. That disagreement is invisible in a single call
+                # but made a phrase-by-phrase (beam) call see a different leap
+                # budget at the next chunk, so chained and un-split generation
+                # of the same seed diverged (DECISIONS 13.9's seam, exposed by a
+                # 13.22 motif rhythm at BARS=14 seed 11). The leap is real
+                # whether or not the fallback chose the note; count it.
+                scored.append((combined[outcome], pitch, outcome, rec,
+                               None if prev_pitch is None else pitch - prev_pitch,
+                               None))
             if not scored:
                 raise RuntimeError(
                     f"onset {i} (bar {bar} beat {beat}) has no admissible pitch "

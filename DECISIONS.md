@@ -2790,3 +2790,18 @@ model), not a patch, and forcing it as a sampler bias would buy the pitch-class
 number at the cost of the smoothness band 10.5 already paid for. Recorded as one
 residual with a named cause, not shipped as a rushed bias. The offered
 "duration-humanisation quick win" was a wrong read of the data and is withdrawn.
+
+**Prototype, and why it is Phase-4 and not a patch (2026-08-06).** Implemented
+within-phrase rhythmic motif reuse -- each bar restates the onset pattern of its
+phrase's first bar -- and measured it: distinct durations per clip fell 11 -> 8
+(corpus 4) and every articulation/density/syncopation band still passed, so the
+DIRECTION is right and the mechanism is a motif rather than the 10.5 sampler
+bias. But it broke test_chained_phrases_reproduce_an_unsplit_call at BARS=14,
+seed 11: the motif changes note durations, which moves where the phrase GAPS
+fall, and the beam search cuts phrase chunks AT those gaps, so the chained and
+un-split generations of the same seed diverge -- the exact seam fragility 13.9
+guards and the write floor (13.7) already tripped once. Reverted. A motif that
+reduces the diversity WITHOUT moving the gaps the beam depends on -- or a beam
+whose cut is motif-aware -- is a real, bounded task, but it is generation
+structure, not a knob, which is what "Phase-4-scale" meant. The pitch half is
+untouched by a rhythmic motif and needs a contour motif besides.

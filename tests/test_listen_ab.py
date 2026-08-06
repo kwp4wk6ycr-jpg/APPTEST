@@ -493,3 +493,57 @@ def test_six_pairs_is_enough_for_the_audit_even_though_it_is_not_enough_to_pass(
     a = AB.tell_audit(pairs)
     assert a["expectedFalseAlarms"] < 1.0
     assert "too few pairs to audit" not in AB.report_audit(a)
+
+
+def test_surface_stats_sees_the_melody_gap_and_the_voicing_spread():
+    """The two round-4 tells the fixed audit missed and a sweep found.
+
+    tell_audit reported the round-4 kit with 0 perfect separations. A 6-lens
+    adversarial sweep then separated all 8 pairs with no overlap on two
+    statistics it did not compute, and both reproduced on independent recompute:
+
+      * chord_adj_spacing_mean -- real voicings are stacked thirds (adjacent
+        gaps 3-4 semitones), the generator's DP scatters them 1-7. Transposition
+        -invariant, so the register normalisation cannot hide it, and
+        chord_high/low/spread cannot see it: a wide-but-low voicing and a close
+        one can share both extremes.
+      * melody_max_gap_s -- every generated clip drops the melody for 3+ seconds
+        mid-clip while the chords keep sounding; no real clip is silent past
+        1.83s. notes_per_s cannot see it: a clip can be sparse on average and
+        never go quiet, or dense with one hole.
+
+    Built two clips that share note count and pitch set but differ only in
+    voicing spacing and in whether the melody has a hole, so each assertion
+    isolates the statistic it names.
+    """
+    stacked = make_pm()
+    add_track(stacked, "melody",
+              [(60, i * 0.5, 0.5) for i in range(8)], program=53)
+    # close-position triad: adjacent gaps 4 and 3 -> mean 3.5, two distinct sizes
+    add_track(stacked, "chords",
+              [(48, 0.0, 2.0), (52, 0.0, 2.0), (55, 0.0, 2.0)], program=0)
+    scattered = make_pm()
+    # same eight melody notes but with a 2.0s hole in the middle
+    add_track(scattered, "melody",
+              [(60, i * 0.5, 0.5) for i in range(4)]
+              + [(60, 4.0 + i * 0.5, 0.5) for i in range(4)], program=53)
+    # scattered voicing: adjacent gaps 1,3,5,7 -> mean 4.0, four distinct sizes
+    add_track(scattered, "chords",
+              [(48, 0.0, 2.0), (49, 0.0, 2.0), (52, 0.0, 2.0),
+               (57, 0.0, 2.0), (64, 0.0, 2.0)], program=0)
+
+    a, b = AB.surface_stats(stacked), AB.surface_stats(scattered)
+
+    # distinct interval-size count is the spread-INDEPENDENT half: for one
+    # voicing the mean gap is just (top-bottom)/(voices-1), so mean alone can be
+    # matched by two very different voicings, but the number of distinct gap
+    # sizes cannot -- stacked thirds use 3 and 4, a scattered voicing uses many.
+    assert a["chord_adj_spacing_distinct"] == 2
+    assert b["chord_adj_spacing_distinct"] == 4
+    assert a["chord_adj_spacing_mean"] == pytest.approx(3.5)   # (4 + 3) / 2
+    assert b["chord_adj_spacing_mean"] == pytest.approx(4.0)   # (1 + 3 + 5 + 7) / 4
+
+    # the melody hole: same 8 notes, but one clip is silent 2.0s in the middle
+    assert a["melody_max_gap_s"] < 0.1
+    assert b["melody_max_gap_s"] == pytest.approx(2.0, abs=0.01)
+    assert b["melody_sounding_frac"] < a["melody_sounding_frac"]

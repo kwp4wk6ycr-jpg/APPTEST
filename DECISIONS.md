@@ -2401,3 +2401,93 @@ pass. `chord_ioi_distinct`, `chord_ioi_min_s`, `chord_ioi_max_s` and
 `chord_ioi_spread_s` are now part of the audit. This does not make it complete;
 it is one more statistic someone thought of late, after the ear had already
 found it.
+
+### 13.16 Round 4, and the first tells caught before the listener
+
+Round 4 was cut after the held-chord fix (13.15): 8 pairs, seed 4, obscure
+sections, both sides normalised to the same instruments, velocities, register
+and length. n went from 6 to 8 -- 30 corpus songs allow it, and it drops a
+statistic's chance of separating perfectly from 0.0022 to 0.0002 and makes a
+clean sweep 1/256 rather than 1/64.
+
+BUILD-TIME tell_audit: 0 perfect separations (rounds 1-2 had five each), 8
+directional leans. That looked like progress, and it was -- but it was also
+wrong, in the specific way the audit's own docstring says it always can be: it
+checks the 21 statistics someone wrote down, and the tell was in two it did not.
+
+A SIX-LENS ADVERSARIAL SWEEP (duration, harmonic-rhythm, pitch, voicing,
+density, encoding), each lens blind to the others and hunting distribution
+SHAPE rather than min/max/mean, found what the fixed audit could not. Five lenses
+reported before the run hit its session limit; the verify phase died there, so
+the two headline claims were re-verified BY HAND inline rather than trusted.
+Both held.
+
+TWO CONFIRMED PERFECT SEPARATIONS -- free answers, zero overlap, either one
+sorts every pair without listening:
+
+  1. VOICING SPACING. Real chord voicings are stacked thirds: adjacent voices
+     sit 3-4 semitones apart, 2-3 distinct interval sizes, nothing else. The
+     generator's voice-leading DP scatters them across 1-7 semitones with up to
+     7 distinct sizes (pair 2 generated uses every interval from 1 to 7). Mean
+     adjacent spacing: real 3.27-3.51, generated 3.56-4.21, real max < gen min.
+     It is transposition-invariant -- about the intervals, not the key -- so the
+     register normalisation cannot hide it, and chord_high/low/spread cannot see
+     it because a wide-but-low voicing and a close one can share both extremes.
+     Note the arithmetic trap recorded in the test: for ONE voicing the mean gap
+     is exactly (top-bottom)/(voices-1), so mean alone is partly a restatement
+     of spread; the spread-INDEPENDENT half is the count of distinct gap sizes,
+     which stacked thirds (3 and 4) and a scattered voicing (many) cannot share.
+
+  2. THE MELODY DROPS OUT. Every generated clip goes silent in the melody for
+     3.07-4.70s mid-clip while the chords keep sounding -- a phrase-length hole
+     at a section boundary. No real clip is silent past 1.83s. Verified INTERNAL,
+     not a trailing-trim artefact: pair 1's melody stops at 18.33, the chords
+     change at 19.39 and 21.82, the melody resumes at 23.03, and trailing
+     silence is 0-1.45s across the kit. This is the more audible of the two and
+     the more serious defect. notes_per_s could not see it: a clip can be sparse
+     on average and never go quiet, or dense with one hole, and only the longest
+     gap measures the hole.
+
+FIRST TIME THE TELL WAS FOUND BEFORE THE LISTENER. Rounds 1-4 shipped four tells
+(program number, file size, register, shortest note) and every one was found in
+the post-mortem, after the listener had already scored -- the audit that would
+have caught it did not exist yet. Here the sweep found two, and inline
+verification confirmed them, before the kit was handed over. That is the whole
+point of the audit-as-part-of-the-build discipline (13.6) finally paying off on
+a live kit rather than in retrospect.
+
+BOTH ARE NOW BUILD-TIME STATISTICS. surface_stats gained chord_adj_spacing_mean,
+chord_adj_spacing_distinct, melody_max_gap_s and melody_sounding_frac; tell_audit
+now checks 25 statistics and flags all three of round 4's perfect separations
+(the fourth, melody_sounding_frac, is the same hole seen as a fraction). A
+mutation-verified test pins each. The one-off expensive fan-out became the free
+check -- which is the only way to stop the next tell from also waiting for the
+post-mortem. It does NOT make the audit complete; it never can. It closes the
+two holes a listener would have walked straight through.
+
+LEADS, NOT YET TELLS (recorded honestly, underpowered at n=8):
+  * Whole-bar harmonic-rhythm quantisation. The generator changes chords only on
+    bar lines: chord IOIs collapse to {4, 8} beats, zero sub-bar changes, onsets
+    never off the integer grid. Real clips carry 1-2.5-beat sub-bar changes and
+    half-beat syncopation. This is the PLACEMENT half of 13.14 -- 13.15 added the
+    holds, and the fast changes are still missing. Several forms separate 8/8 by
+    sign (ioi_b_min, att_per_bar, frac_held_nonbar), which confirms the known
+    chord_ioi_min lean and pins the mechanism.
+  * Pitch-distribution flattening. Generated melodies use MORE distinct pitches
+    and higher pitch-class and interval entropy than real, and wander more
+    smoothly (higher lag-1 contour autocorrelation); real melodies concentrate
+    mass on 2 pitch classes. The cluster is unanimous across ~10 shape measures
+    but each sits at p~=0.07 at n=8. A repeated-pitch tic is sharper: one
+    generated clip holds 7 identical notes in a row where the real side has 1.
+  * Encoding leans (file size, note-on count) separate 8/8 but are shadows of
+    the density tell -- fewer notes, smaller files -- not independent, and a
+    listener hears neither.
+
+WHAT ROUND 4 IS. Not a clean indistinguishability test -- it has two free
+answers, so a listener told "the one that goes quiet in the middle, with the
+looser-sounding chords, is generated" scores near-perfectly. But it is the
+richest diagnostic kit yet, and both tells point at a specific fixable defect:
+the melody's phrase-length hole (melody/compose phrase generation) and the
+voicing spread (the voice_leading DP). Those are the next two pieces of generator
+work, not audit work. A round 5 is worth cutting only after at least the melody
+gap is closed -- it is the one a listener cannot miss.

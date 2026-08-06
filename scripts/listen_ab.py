@@ -109,6 +109,7 @@ not evidence of parity, it is evidence of a small sample. The number to report
 is the count and its p-value, never "the generator passed".
 """
 import argparse
+import collections
 import json
 import math
 import os
@@ -312,6 +313,40 @@ def surface_stats(pm):
                             "chord_ioi_min_s": min(iois),
                             "chord_ioi_max_s": max(iois),
                             "chord_ioi_spread_s": round(max(iois) - min(iois), 3)})
+            # ADJACENT-VOICE SPACING, the round-4 tell. tell_audit reported that
+            # kit clean; a 6-lens sweep then separated all 8 pairs with no
+            # overlap on this one statistic, and it reproduced on independent
+            # recompute: real chord voicings are stacked thirds (adjacent gaps
+            # almost purely 3-4 semitones, 2-3 distinct sizes), the generator's
+            # voice-leading DP scatters them across 1-7 (mean >= 3.56 where the
+            # corpus stays <= 3.51). It is transposition-invariant -- about the
+            # intervals, not the key -- so the register normalisation cannot
+            # hide it, and chord_high/low/spread above cannot see it because a
+            # wide-but-low voicing and a close one can share both extremes.
+            voiced = collections.defaultdict(list)
+            for note in ch.notes:
+                voiced[round(note.start, 3)].append(note.pitch)
+            adj = []
+            for pcs in voiced.values():
+                ps = sorted(set(pcs))
+                adj += [b - a for a, b in zip(ps, ps[1:])]
+            if adj:
+                out["chord_adj_spacing_mean"] = round(sum(adj) / len(adj), 3)
+                out["chord_adj_spacing_distinct"] = len(set(adj))
+    if mel and mel.notes:
+        # LONGEST SILENCE IN THE MELODY, the other round-4 tell and the more
+        # audible of the two. Every generated clip drops the melody for 3.1-4.7s
+        # mid-clip while the chords keep sounding -- a phrase-length hole at a
+        # section boundary -- where no real clip is silent longer than 1.83s.
+        # Verified internal, not a trailing-trim artefact. seconds/notes_per_s
+        # could not see it: a clip can be sparse on average and never go quiet,
+        # or dense and still have one hole, and only this measures the hole.
+        ns = sorted(mel.notes, key=lambda n: n.start)
+        gaps = [ns[i + 1].start - ns[i].end for i in range(len(ns) - 1)]
+        gaps = [g for g in gaps if g > 0]
+        out["melody_max_gap_s"] = round(max(gaps), 3) if gaps else 0.0
+        sounding = sum(n.end - n.start for n in mel.notes)
+        out["melody_sounding_frac"] = round(sounding / end, 3) if end else 0.0
     return out
 
 

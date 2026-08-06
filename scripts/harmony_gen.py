@@ -1050,14 +1050,50 @@ def chord_at_for_loop(loop, qualities=None, schedule=None, beats_per_bar=4):
 # ---------------------------------------------------------------------------
 # Realisation
 # ---------------------------------------------------------------------------
+BLOCK_REGISTER_CENTER = 60
+# MIDI C4 -- the mean pitch a block voicing is octave-shifted toward, so the
+# comp sits in a consistent register instead of wherever the root's tonic-
+# relative pitch class happens to land.
+
+
+def _block_pitches(pcf, tonic_midi, register_center=BLOCK_REGISTER_CENTER):
+    """A root-position, close-position voicing: stacked thirds, no inversion.
+
+    `pcf` is chord_pc_factors' output, root first, as (tonic-relative pc,
+    factor). Each chord tone is placed in the lowest octave STRICTLY ABOVE the
+    previous one, which turns the mod-12 pitch classes into an ascending stack
+    of thirds -- adjacent gaps of 3 or 4 semitones, exactly what the corpus
+    chord track does 93.9% of the time (DECISIONS 13.18). The whole stack is
+    then octave-shifted so its mean sits near `register_center`.
+
+    This is deliberately NOT voice_progression: the round-5 listening test was
+    6/6 with harmony named as the tell every time, and the instruction was to
+    return to block chords. The voice-leading DP's smooth inner parts and
+    inversions are what the ear flagged as not-a-real-song; the corpus comp is
+    block root-position triads with the root motion carried by a separate bass.
+    """
+    pitches = [tonic_midi + pcf[0][0]]
+    for pc, _ in pcf[1:]:
+        p = tonic_midi + pc
+        while p <= pitches[-1]:
+            p += 12
+        pitches.append(p)
+    mean = sum(pitches) / len(pitches)
+    shift = round((register_center - mean) / 12.0) * 12
+    return [p + shift for p in pitches]
+
+
 def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
                bars=None, beats_per_bar=4, qualities=None, schedule=None,
-               offset=0):
-    """Realise a loop with the voice_leading DP, under the generated melody.
+               offset=0, block=True):
+    """Realise a loop as its chord track.
 
-    The DP is the whole reason Phase 3.3a mattered: it now knows about
-    leading-tone and chordal-7th resolution and checks every voice pair for
-    parallels, so handing it the melody actually buys something."""
+    `block` (default True) voices each chord as a root-position close stack of
+    thirds via _block_pitches, independent of the melody -- the corpus comp
+    style, chosen after the round-5 A/B scored 6/6 with harmony named as the
+    tell every time (DECISIONS 13.19). `block=False` restores the Phase 3.3a
+    voice-leading DP (leading-tone / chordal-7th resolution, parallel checks
+    under the melody), kept for callers and tests that still want it."""
     from voice_leading import voice_progression
     spb = 60.0 / bpm
     n_bars = bars or (max(r["bar"] for r in melody_records) + 1
@@ -1088,10 +1124,17 @@ def voice_loop(loop, melody_records, bpm=108, tonic_midi=60, scale="major",
         rec = {"chordRootSd": e["degree"], "chordType": e["quality"],
                "chordBorrowed": e.get("borrowed"), "chordApplied": None}
         pcf = chord_pc_factors(rec, scale)
-        # Root first: voice_progression treats pitches[0] as the root.
-        pitches = [tonic_midi + pcf[0][0]] + [tonic_midi + pc for pc, _ in pcf[1:]]
         start = (e["bar"] * beats_per_bar + e["beat"]) * spb
-        events.append([start, start + e["durBeats"] * spb, pitches])
+        end = start + e["durBeats"] * spb
+        if block:
+            events.append((start, end, _block_pitches(pcf, tonic_midi)))
+        else:
+            # Root first: voice_progression treats pitches[0] as the root.
+            pitches = ([tonic_midi + pcf[0][0]]
+                       + [tonic_midi + pc for pc, _ in pcf[1:]])
+            events.append([start, end, pitches])
+    if block:
+        return events
     melody = [(( r["bar"] * beats_per_bar + r["beatInBar"]) * spb,
                ((r["bar"] * beats_per_bar + r["beatInBar"]) + r["durBeats"]) * spb,
                tonic_midi + note_pitch(r, scale)) for r in melody_records]

@@ -2631,3 +2631,49 @@ mild, corpus-grounded close-position bias, mutation-verified
 (test_close_position_penalty_prefers_stacked_thirds), that reduces the lean
 without touching the resolution rules. A round 5 that wants this tell CLOSED
 needs the fork decided first.
+
+### 13.19 The listener chose block chords, and they close two tells at once
+
+Round 5 was scored 6 of 6, and the reason written next to every pair was the
+same word: harmony. The generated chord track sounded wrong every time. The
+instruction was direct -- return to block chords, no voice leading -- and that
+retires the 13.18 fork: the chord track is now root-position block comping, not
+the voice-leading DP.
+
+_block_pitches stacks each chord tone in the lowest octave strictly above the
+previous, turning the mod-12 pitch classes into an ascending stack of thirds,
+then octave-shifts the whole voicing toward BLOCK_REGISTER_CENTER. voice_loop
+gained block=True (now the default for compose.render); block=False still runs
+the Phase 3.3a DP for the tests and callers that want it, so nothing was
+deleted, only defaulted away from.
+
+IT CLOSES BOTH VOICING TELLS, MEASURED (seeds 5000-5007, generated clips):
+
+                              voice-led (13.18)   block          corpus real
+    adj_spacing_distinct      3-7                 2-2            2-3
+    adj_spacing_mean          3.37-3.96           3.47-3.57      3.27-3.51
+    frac gaps in {3,4}        0.72                1.00           0.94
+    chord_high_vs_melody      -4..+2              +3..+14        -5..+22
+
+The first three are 13.16's voicing-spread tell: block voicing is 100% stacked
+thirds, distinct-count 2 against the corpus's 2-3, no scatter left. The fourth
+is 13.6's OTHER long-standing tell -- the generated voicing sat UNDER the topline
+(chord top -4..+2 vs the melody) where real arrangements put it at or above.
+Block root-position voicing centred at C4 stacks UP through the melody's
+register, so the chord top now reaches +3..+14, inside the corpus's +/- range.
+One change, two tells that had survived five rounds.
+
+Why voice leading was the wrong model here, confirmed by ear rather than argued:
+the corpus chord track is a comp, root-position triads with the root motion
+carried by a separate bass instrument the A/B drops. The DP was voicing an
+inner-part texture nobody was comparing against -- its smooth parts and
+inversions were audible as not-a-real-song. The DP's leading-tone and
+chordal-7th resolution logic is not wrong, it was just being applied to the
+wrong instrument; it stays in the module, off by default.
+
+Guard test_block_voicing_is_root_position_stacked_thirds pins root position and
+all-thirds spacing across triads and sevenths; mutation-verified (a voicer that
+does not stack fails it). 720 passed. The W_CLOSE close-position bias from 13.18
+is now dead weight on the default path -- it only affects block=False -- but is
+left in place for that path rather than removed. A round 6 verifies the harmony
+tell is actually gone.

@@ -995,6 +995,18 @@ Size: S per pass, but runs continuously from Phase 0
   `chord_adj_spacing_mean/distinct`). A round 5 waits on the voicing fix.
   DECISIONS §13.16, §13.17.
 
+  **ROUND 5 (2026-08-06) SCORED 6/6, HARMONY THE TELL EVERY TIME → block
+  chords.** The melody-gap fix (§13.17) closed `melody_max_gap_s`; the voicing
+  spread fell below the flag line via `W_CLOSE`. But the listener still picked
+  the real song 6/6 and wrote "harmony" beside every one. The residual was the
+  voice-leading DP itself — its inversions and smooth inner parts read as
+  not-a-real-song. Instruction: return to block chords, no voice leading.
+  `harmony_gen._block_pitches` now voices root-position stacked thirds (default
+  in `compose.render`), which closes BOTH the voicing-spread tell (100% thirds,
+  distinct-count 2 vs corpus 2-3) AND §13.6's chord-top-under-melody tell (chord
+  top +3..+14 vs the melody, was -4..+2). The DP stays in the module, off by
+  default. §13.18 (the fork), §13.19 (the resolution). Round 6 verifies.
+
   **First piece done 2026-08-02: sevenths.** `harmony_gen` samples chord quality
   conditioned on degree (ii 49.3%, vii 5.2% — a 9.5x spread a pooled rate would
   erase) and emits them at **28.8%** against the corpus's 30.3%. The whole stack

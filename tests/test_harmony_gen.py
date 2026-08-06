@@ -862,3 +862,27 @@ def test_a_hold_on_the_last_bar_does_not_shorten_the_loop():
     at = HG.chord_at_for_loop(["I", "IV", "V", "V"], schedule=sch)
     assert at(3, 0.0)[0] == HG._degree_of_any("V"), "bar 3 is the held V"
     assert at(4, 0.0)[0] == HG._degree_of_any("I"), "bar 4 wraps to the top"
+
+
+def test_block_voicing_is_root_position_stacked_thirds():
+    """The round-5 A/B scored 6/6 with harmony named the tell every time, and
+    the instruction was to return to block chords (DECISIONS 13.19). A block
+    voicing must be root position (bass IS the root) and a stack of thirds
+    (every adjacent gap 3 or 4 semitones), which is what the corpus chord track
+    does 93.9% of the time -- not the voice-leading DP's inversions and fourths.
+    """
+    from nct_classify import chord_pc_factors
+    for degree, qual, name in [(1, HG.TRIAD, "I"), (5, HG.TRIAD, "V"),
+                               (6, HG.TRIAD, "vi"), (2, HG.TRIAD, "ii"),
+                               (5, HG.SEVENTH, "V7"), (2, HG.SEVENTH, "ii7")]:
+        rec = {"chordRootSd": degree, "chordType": qual,
+               "chordBorrowed": None, "chordApplied": None}
+        pcf = chord_pc_factors(rec, "major")
+        pitches = HG._block_pitches(pcf, tonic_midi=60)
+        assert pitches == sorted(pitches), f"{name}: not ascending"
+        # root position: the lowest note's pitch class is the chord root
+        assert pitches[0] % 12 == (60 + pcf[0][0]) % 12, f"{name}: bass not root"
+        gaps = [b - a for a, b in zip(pitches, pitches[1:])]
+        assert all(g in (3, 4) for g in gaps), f"{name}: non-third gap in {gaps}"
+        # centred: the mean sits within an octave of the register target
+        assert abs(sum(pitches) / len(pitches) - HG.BLOCK_REGISTER_CENTER) <= 6

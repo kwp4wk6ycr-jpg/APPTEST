@@ -2677,3 +2677,33 @@ does not stack fails it). 720 passed. The W_CLOSE close-position bias from 13.18
 is now dead weight on the default path -- it only affects block=False -- but is
 left in place for that path rather than removed. A round 6 verifies the harmony
 tell is actually gone.
+
+### 13.20 Round 6: harmony closed, and the treadmill made visible
+
+Block chords (13.19) were verified. Round 6, 8 pairs, the extended 25-statistic
+audit: every chord/voicing tell is gone from the flags -- no chord_high, no
+chord_adj_spacing, no chord_high_vs_melody_median. The harmony tell the round-5
+listener named 6/6 is closed. One mild chord register lean survives
+(chord_low_vs_melody_median 7/8).
+
+What the audit surfaces instead is entirely on the MELODY side: a perfect
+separation on melody_pitch_classes (generated 7-8 distinct classes, real 2-6 --
+real pop concentrates, often near-pentatonic; the generator wanders the whole
+scale), plus leans on melody_range, melody_low and melody_shortest_note_s (the
+13.12 quantised-duration residual). This is the pitch-flattening the round-4
+sweep flagged at p~0.07 and could not resolve at n=8; with the harmony noise
+removed it is now the top separator.
+
+RECORDED, NOT CHASED. Each round has closed the loudest tell and revealed the
+next -- register (r2) -> shortest-note/harmonic-rhythm (r3) -> melody-gap +
+voicing (r4/r5) -> now melody pitch-class (r6). That is the Goodhart treadmill
+this project named at the outset, and tell_audit's own docstring: a clean report
+means "not solvable by these", never "indistinguishable". The listening protocol
+did its job -- it drove five concrete generator fixes (sevenths, held chords,
+write floor, phrase-gap, block voicing), each corpus-grounded and mutation-
+guarded -- and the thing a human actually reported hearing (harmony) is fixed.
+The remaining separations are statistical, melody-side, and known; the next one
+is a melodic-focus model change (constrain pitch-class diversity toward the
+corpus), not another round. Chasing them one A/B at a time is the swamp, so they
+are logged as residuals and the loop is paused here rather than run a seventh
+time to surface an eighth tell.

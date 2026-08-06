@@ -160,3 +160,34 @@ def test_revoicing_actually_improves_voice_leading(revoiced):
         f"mean voice movement did not improve: {mv_before:.2f} -> {mv_after:.2f}")
     assert ret_after >= ret_before, (
         f"common-tone retention regressed: {ret_before:.2%} -> {ret_after:.2%}")
+
+
+def test_close_position_penalty_prefers_stacked_thirds():
+    """The round-4 voicing tell (DECISIONS 13.16): the DP had no preference for
+    close position -- W_SPACING only fired above a whole octave -- so between 1
+    and 12 semitones every spacing was free and it scattered adjacent gaps to
+    minimise movement, where the corpus stacks thirds (93.9% of corpus adjacent
+    intervals are 3-4 semitones). W_CLOSE penalises each adjacent gap beyond
+    CLOSE_POSITION_MAX.
+
+    Constructed so the term is what decides: `wide` repeats the previous chord
+    exactly (zero movement, three common tones) and would therefore be the
+    cheaper choice on every OTHER term, while `close` has to move two voices.
+    Only the close-position penalty on `wide`'s two open gaps (7 and 6
+    semitones) can make `close` win, so a W_CLOSE of 0 flips the inequality --
+    which is the mutation this asserts against.
+    """
+    import voice_leading as VL
+    prev = (55, 62, 68)                    # gaps 7, 6 -- open
+    close = (58, 62, 65)                   # gaps 4, 3 -- stacked thirds
+    wide = (55, 62, 68)                    # == prev: no movement, but open
+    c_close = VL._transition_cost(prev, close, None, None, None)
+    c_wide = VL._transition_cost(prev, wide, None, None, None)
+    assert c_close < c_wide, (
+        f"a stacked-thirds voicing ({c_close:.1f}) must cost less than an open "
+        f"one that merely repeats the previous chord ({c_wide:.1f}); without "
+        f"the close-position term the movement-free open voicing wins")
+    # the margin is net of the common tones and movement `wide` saves by
+    # repeating the chord, so it is smaller than the raw 5-semitone penalty,
+    # but must still clear at least one semitone's worth of it
+    assert c_wide - c_close >= VL.W_CLOSE, "penalty smaller than one semitone's worth"

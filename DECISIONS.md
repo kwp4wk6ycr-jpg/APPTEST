@@ -2561,3 +2561,73 @@ STILL OPEN. This closes the melody gap (13.16 task 1). The voicing-spread tell
 (task 2, the scattered adjacent-voice intervals) is untouched and remains a free
 answer in the audit. A round 5 is worth cutting once that is closed too; cutting
 it now would still hand a listener the voicing giveaway.
+
+### 13.18 The voicing tell is a design fork, and W_CLOSE only dents it
+
+13.16's second tell: generated chord voicings scatter their adjacent-voice
+intervals (mean 3.56-4.21, up to 7 distinct sizes) where the corpus stacks
+thirds. MEASURED over all 30 corpus chord tracks, 3425 adjacent intervals:
+**93.9% are 3 or 4 semitones** (3 = 52.1%, 4 = 41.8%), mean 3.47; only 2.9% are
+5 (the perfect fourth of an inversion) and 0.6% are >= 6. The corpus chord track
+is close-position stacked thirds in root position, ~97% of the time.
+
+THE DP HAD NO PREFERENCE FOR CLOSE POSITION. W_SPACING only fired above a whole
+octave (MAX_ADJACENT_GAP = 12), so between 1 and 12 semitones every spacing was
+free and the DP scattered gaps to minimise voice movement. W_CLOSE penalises
+each adjacent gap (bass included) beyond CLOSE_POSITION_MAX = 4, soft so an
+inversion's fourth survives at roughly its corpus rate.
+
+IT ONLY DENTS THE TELL. Measured on the post-13.17 pipeline, seeds 4000-4007:
+
+                    W_CLOSE=0     W_CLOSE=3.0   corpus real clips
+    adj mean        3.37-4.59     3.37-3.96     3.27-3.51
+    adj distinct    3-7           3-7           2-3
+    frac in {3,4}   0.670         0.723         0.939
+    clips > 3.51    6/8           5/8           0/8
+
+The perfect separation 13.16 found is already gone (the 13.17 melody change
+shifted voicings enough that min adj-mean is 3.37 < the corpus's 3.51 even at
+W_CLOSE=0), so the mean now LEANS rather than separates, and W_CLOSE softens the
+lean. But adj_spacing_DISTINCT is untouched: generated voicings still use 3-7
+distinct gap sizes against the corpus's 2-3, because the inversions that produce
+fourths persist. That statistic still separates, so the tell is reduced, not
+closed.
+
+W_CLOSE CANNOT GO HIGHER WITHOUT BREAKING VOICE LEADING. At W_CLOSE = 4.0,
+test_leading_tone_rule_fires_on_a_secondary_dominant fails: the close-position
+penalty grows comparable to W_LEADING_TONE (3.5) and a correctly-resolved
+voicing that happens to be wider costs MORE than an unresolved closer one, so
+the DP would trade a resolution for a semitone of spacing. 3.5 is the ceiling
+inside this DP, and 3.0 is shipped for margin.
+
+WHY IT IS A FORK AND NOT A BUG. The corpus chord track is root-position block
+comping -- its lowest note is the bottom of the triad, with the root's motion
+carried by a SEPARATE bass instrument (the one the A/B normalisation drops).
+voice_leading.py is the opposite thing: a part-writing engine that Phase 3.3
+built to voice-lead smoothly, resolve leading tones and chordal sevenths, and
+AVOID PARALLEL FIFTHS. Root-position triads a step apart are parallel fifths by
+construction, so the corpus's own comping style is exactly what W_PARALLEL
+penalises. The two cannot both be satisfied. Two examples the DP produced,
+voicing a I chord: [52,55,60] (E-G-C, first inversion, gaps 3,5) and [50,55,59]
+(D-G-B, second inversion, gaps 5,4) -- chosen for smooth movement and to sit
+near REGISTER_CENTER = 60 under the melody, both correct part-writing, both a
+fourth the corpus block-comp would not play.
+
+Closing this tell fully means deciding what the generated chord track IS:
+
+  (a) a voice-led inner-part texture -- keep the DP, accept that its inversions
+      differ from the corpus's block comping, and leave the residual;
+  (b) block root-position comping like the corpus -- voice each chord root
+      -position close and relax the parallel-fifth / inversion machinery for
+      the chord track, which trades against the ear-check's voice-leading; or
+  (c) something in between -- a root-position bias term strong enough to
+      dominate, with W_PARALLEL relaxed for the chord track so the two do not
+      fight, retuned against the ear-check.
+
+That is a decision about the music, not a bug to route around, so it is left to
+the user rather than resolved here by gutting Phase 3.3. W_CLOSE = 3.0 is the
+proportionate change that helps under EITHER (a) or (c) and harms neither: a
+mild, corpus-grounded close-position bias, mutation-verified
+(test_close_position_penalty_prefers_stacked_thirds), that reduces the lean
+without touching the resolution rules. A round 5 that wants this tell CLOSED
+needs the fork decided first.

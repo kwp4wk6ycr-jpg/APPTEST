@@ -126,6 +126,19 @@ W_BASS_FLOOR = 1.2        # cost per semitone the bottom voice sits below
 MAX_ADJACENT_GAP = 12          # semitones; no gap greater than an octave
 # between adjacent upper voices -- avoids "holes" in real ensemble voicing.
 
+CLOSE_POSITION_MAX = 4         # semitones; a stacked-third gap. MEASURED: 93.9%
+# of adjacent-voice intervals across all 30 corpus chord tracks are 3 or 4
+# semitones (3425 intervals: 3 = 52.1%, 4 = 41.8%), mean 3.47. Only 2.9% are 5
+# (the perfect fourth in a triad inversion) and 0.6% are >= 6. The DP had NO
+# preference for close position -- W_SPACING only fired above a whole octave --
+# so between 1 and 12 semitones every spacing was equally free and the DP
+# scattered adjacent gaps across 1-7 to minimise movement. That was the round-4
+# voicing tell (DECISIONS 13.16): generated adj_spacing_mean 3.56-4.21 against
+# the corpus's 3.27-3.51, separating all 8 pairs. The penalty is SOFT and
+# above-4-only so the occasional inversion (a 5) survives at roughly its corpus
+# rate; it is not a hard {3,4} filter, which would forbid inversions the corpus
+# does use.
+
 MELODY_GAP_MIN = 3             # semitones the chord's top voice should sit
 # below the sounding melody note, so the chord doesn't crowd/cross the vocal.
 MELODY_CLASH_INTERVAL = 1      # a semitone directly against the melody
@@ -140,6 +153,10 @@ W_COMMON_TONE = -0.6    # reward (negative cost) for voices that don't move
                         # when a pitch class is shared between consecutive chords
 W_CROSSING = 4.0        # voice-crossing penalty
 W_SPACING = 2.0         # penalty per semitone of gap beyond MAX_ADJACENT_GAP
+W_CLOSE = 3.0  # penalty per semitone each adjacent gap (bass included)
+# exceeds CLOSE_POSITION_MAX. Pulls the voicing toward stacked thirds without
+# forbidding a wider gap outright -- tuned so generated adjacent-interval
+# spacing matches the corpus (see CLOSE_POSITION_MAX).
 W_LOW_INTERVAL = 3.0    # penalty for a 3rd/narrower interval sounding below
                         # LOW_INTERVAL_LIMIT_MIDI
 W_PARALLEL = 5.0        # penalty per OUTER-voice parallel perfect 5th/8ve
@@ -453,6 +470,18 @@ def _transition_cost(prev, curr, melody_pitch, prev_ident=None, curr_ident=None)
         gap = curr_s[i + 1] - curr_s[i]
         if gap > MAX_ADJACENT_GAP:
             cost += W_SPACING * (gap - MAX_ADJACENT_GAP)
+
+    # 4b. close position -- pull adjacent gaps toward the corpus's stacked
+    # thirds (see CLOSE_POSITION_MAX). ALL adjacent gaps including the
+    # bass-to-next one, because the corpus chord track is close-position
+    # throughout -- its lowest note is the bottom of the triad, not a root
+    # dropped an octave below it. Soft: a gap of 5 (an inversion's fourth) costs
+    # one unit, a 7 costs three, so the DP still takes a wider gap when
+    # voice-leading or the melody-clash rule pays for it.
+    for i in range(len(curr_s) - 1):
+        gap = curr_s[i + 1] - curr_s[i]
+        if gap > CLOSE_POSITION_MAX:
+            cost += W_CLOSE * (gap - CLOSE_POSITION_MAX)
 
     # 5. low-interval limit -- see LOW_INTERVAL_LIMITS. The bass-to-next-voice
     # interval has a size-dependent lowest sane bottom note; cost is linear in

@@ -4,17 +4,25 @@
 executed** and the tree was at commit `4ef7ffd`, suite green (`319 passed, 1
 skipped`).
 
-**Status 2026-08-02: Phases 0–5 are executed; suite `667 passed, 2 skipped`.**
+> **⚠️ THIS DOCUMENT IS HISTORY, NOT CURRENT STATE.** For where the project
+> actually is, read **`PLAN.md`** (phase board + current focus) and
+> **`STATUS.md`** (verified state). If they disagree with anything here,
+> **they win** — and fix the banner below in the same commit.
+
+**Status 2026-08-06: Phases 0–5 are executed and Phase 6 is under way (6.1,
+6.2 and 6.3 all shipped); suite `722 passed, 2 skipped`.**
 Phase 5 failed its second exit criterion on the first attempt and passes it on
 the second — the failure, the fix, and the reason the fix is not simply
 "optimise the metric that was failing" are all in DECISIONS.md §12. Three named
 residuals survive and are listed in its banner. `compose.py`'s default path is
 still the Phase 4 one; `search.py` is opt-in.
 Each phase below carries its own dated EXECUTED banner and the measurements that
-contradicted it. **Phase 6 (validation that is not circular) is the next
-unstarted phase**, and Phase 5's residuals argue for it directly — its output is
+contradicted it. Phase 6 does not "complete" — it runs continuously, and its
+6.3 blind A/B loop is on **round 6** as of 2026-08-06 (DECISIONS.md §13.20).
+Phase 5's residuals argue for it directly — the search's output is
 measurably more predictable than real songs and no metric here can say whether
-that is bad. The plan text
+that is bad. **Phase 7 (the app becomes a player) is the next unstarted phase**,
+and it is blocked on a human judgment call. The plan text
 under each banner is left unedited on purpose — this document is a record of what
 was predicted as much as a plan for what is left, and the gap between the two is
 the most useful thing in it.
@@ -1380,7 +1388,7 @@ Run from the repo root. `.venv/bin/python` or system `python3` both work.
 > silently stopped being true should say when its own did.
 
 **A1 — baseline: suite and documented scores** *(as of 2026-07-25; both lines are
-now stale — the suite is `634 passed, 2 skipped` and the `--targets` module is gone)*
+now stale — the suite is `722 passed, 2 skipped` and the `--targets` module is gone)*
 ```bash
 .venv/bin/python -m pytest tests/ -q                  # then: 319 passed, 1 skipped
 .venv/bin/python scripts/hitmetrics.py data/track_v9.mid --targets targets_v10 | tail -3

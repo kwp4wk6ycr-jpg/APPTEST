@@ -307,7 +307,12 @@ python scripts/derive_targets.py --check     # CI check: must be a no-op
 python scripts/quirk_profile.py data/track_v9.mid
 
 # Full test suite
-pytest tests/ -q                              # 667 passed, 2 skipped
+pytest tests/ -q                              # 722 passed, 2 skipped
+
+# The full gate -- suite + targets freshness + app freshness + compose + parity.
+# Run this before every commit. CI only triggers on main and PRs, so on a
+# feature branch this script is the only guardrail.
+scripts/check.sh
 
 # Build/refresh the double-clickable Mac app from the project's real targets
 python3 scripts/build_app.py

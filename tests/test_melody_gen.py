@@ -505,3 +505,39 @@ def test_prefix_pitch_cannot_leak_across_a_phrase_rest(model):
         "no seed's onsets[0] varied with the prefix pitch even across a "
         "non-rest gap -- this construction cannot distinguish the guarded "
         "case from the unguarded one")
+
+
+def test_no_phrase_start_bar_is_skipped():
+    """The bug that made every generated melody drop out mid-section (13.16).
+
+    stop_of_bar_map assigns each bar to the phrase its FIRST cell falls in. The
+    prior range/setdefault version handed the bar just past a phrase to the
+    phrase before it, so that bar's room came out negative and sample_rhythm
+    skipped it -- the first bar of every phrase after the first fell silent,
+    stacking a whole empty bar onto the designed ~1.75-beat rest and making the
+    ~8-beat hole a listener hears. Asserted on the mapping directly, over the
+    section lengths and tempos compose actually uses, so no stochastic band draw
+    can hide a regression the way a sampled-melody check could.
+    """
+    grid = MG.GRID_CELLS_PER_BAR
+    for n_bars in (8, 10, 14, 16):
+        for bpm in (99, 108, 114, 122):
+            rest = MG.phrase_rest_cells(bpm, 4, grid)
+            spans = sorted(MG.phrase_spans(n_bars, MG.PHRASE_BARS_DEFAULT,
+                                           rest, grid))
+            sob = MG.stop_of_bar_map(spans, n_bars, grid)
+            # the exact bug: no bar may have non-positive room, or it is skipped
+            for b in range(n_bars):
+                room = min(grid, sob[b] - b * grid)
+                assert room > 0, (
+                    f"{n_bars} bars @ {bpm} BPM: bar {b} has room {room} "
+                    f"(stop {sob[b]}) -- sample_rhythm skips it, a silent bar")
+            # and a phrase-start bar of a multi-bar phrase must get the WHOLE
+            # bar, not the tail of the previous phrase's stop
+            for i, (first, _, _) in enumerate(spans):
+                b = first // grid
+                nxt = spans[i + 1][0] // grid if i + 1 < len(spans) else n_bars
+                if b > 0 and nxt - b >= 2:
+                    assert min(grid, sob[b] - b * grid) == grid, (
+                        f"{n_bars} bars @ {bpm} BPM: phrase-start bar {b} "
+                        f"truncated to {sob[b] - b * grid} cells")

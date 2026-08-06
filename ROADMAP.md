@@ -983,6 +983,18 @@ Size: S per pass, but runs continuously from Phase 0
   holdout, because neither can see chord *quality*. The next generative work
   belongs in `harmony_gen.py`, not in melody.
 
+  **ROUND 4 cut 2026-08-06 at 8 pairs, and for the first time a tell was caught
+  before the listener.** No perfect separation across the fixed 21 statistics
+  (rounds 1-2 had five each), but a build-time adversarial sweep found — and
+  inline recompute confirmed — two the audit does not compute: the melody drops
+  out for 3-4.7s mid-clip (a phrase-start bar handed to the wrong phrase, fixed
+  in §13.17: clip max-gap 3.07-4.70s → 1.11-1.67s, corpus median), and chord
+  voicings scatter their adjacent-voice intervals where the corpus stacks thirds
+  (§13.16 task 2, still open). Both are now build-time statistics in
+  `tell_audit` (`melody_max_gap_s`, `melody_sounding_frac`,
+  `chord_adj_spacing_mean/distinct`). A round 5 waits on the voicing fix.
+  DECISIONS §13.16, §13.17.
+
   **First piece done 2026-08-02: sevenths.** `harmony_gen` samples chord quality
   conditioned on degree (ii 49.3%, vii 5.2% — a 9.5x spread a pooled rate would
   erase) and emits them at **28.8%** against the corpus's 30.3%. The whole stack

@@ -2491,3 +2491,73 @@ the melody's phrase-length hole (melody/compose phrase generation) and the
 voicing spread (the voice_leading DP). Those are the next two pieces of generator
 work, not audit work. A round 5 is worth cutting only after at least the melody
 gap is closed -- it is the one a listener cannot miss.
+
+### 13.17 The melody dropped out because a bar was handed to the wrong phrase
+
+13.16's most audible tell: every round-4 generated clip goes silent in the
+melody for 3-4.7s mid-section while the chords keep sounding. Traced to a
+one-line off-by-one in sample_rhythm, not a missing feature.
+
+WHAT IT LOOKED LIKE. Notes-per-bar over a 16-bar generated section:
+
+    bar  14 15 16 17 | 18 | 19 20 21 | 22 | 23 24 25 | 26 | 27 28 29
+    notes 6  6  6  6 |  0 |  6  5  6 |  0 |  4  6  5 |  0 |  6  5  6
+
+Bars 18, 22, 26 -- the FIRST bar of every phrase after the first -- are empty,
+in every section of every song (statement, developed and literal alike, so it
+is upstream of motivic development). The designed phrase rest is rest_cells,
+~1.75 beats, carved from the END of each phrase; this stacked a whole empty bar
+on top of it at the phrase START, and the two together are the 8-beat hole.
+
+THE BUG. sample_rhythm built stop_of_bar -- bar -> the cell the music must stop
+by -- as:
+
+    for first, stop, _ in spans:
+        for b in range(first // grid, math.ceil(stop / grid) + 1):
+            if b < n_bars:
+                stop_of_bar.setdefault(b, stop)
+
+Phrase 1 stops at cell 56, which lives in bar 3. ceil(56/16) = 4, so the range
+runs 0..4 and pulls in bar 4 -- which belongs to phrase 2, whose first cell is
+64. setdefault then locks bar 4 to phrase 1's stop of 56, and phrase 2 cannot
+correct it. sample_rhythm computes room = min(grid, stop - b*grid) = 56 - 64 =
+-8, hits `if room <= 0: continue`, and places no onset in the bar. The bar just
+past every phrase boundary is silent by construction. It is the same shape of
+error as the ceil-based off-by-one, made invisible by setdefault turning a
+double-assignment into a silent first-writer-wins.
+
+THE FIX. Assign each bar to the phrase its FIRST cell falls in -- the last span
+whose `first <= b*grid` -- extracted as stop_of_bar_map() so the invariant is
+testable without sampling a melody. Bar 4's first cell is 64, phrase 2's first
+is 64, so it takes phrase 2's stop of 120 and plays the full bar. Nothing else
+in sample_rhythm changed; the designed rest is untouched.
+
+MEASURED, seeds 4000-4007 (the round-4 kit's own generated songs):
+
+                              before        after       corpus real clips
+    empty bars per section    3             0           --
+    clip melody_max_gap_s     3.07-4.70     1.11-1.67   median 1.05, p90 2.98
+    clip melody_sounding_frac 0.577-0.719   0.79-0.85   0.743-0.891
+
+Both density-lens perfect separations 13.16 found are closed by this one change:
+generated max-gap drops from above every real clip to the corpus median, and
+sounding-fraction moves from entirely below the real range to entirely inside it
+(8/8). Note count rose ~20% (seed 4000: 396 -> 478) -- the previously-silent
+bars are now filled -- and every existing melody, compose and ic_profile test
+still passes, so the section bands still hold with the bars filled. That last
+point matters: the bands were measured on corpus melodies that do NOT have empty
+phrase-start bars, so filling them moves the generator toward the corpus rather
+than away, which is why the in-band draws did not get harder.
+
+A deterministic guard (test_no_phrase_start_bar_is_skipped) asserts room > 0 for
+every bar and a full bar for every multi-bar phrase's start, over the section
+lengths and tempos compose uses. Mutation-verified: reverting to the
+range/setdefault map turns it red. It is asserted on stop_of_bar_map directly
+rather than on a sampled melody, because a stochastic band draw could refill a
+skipped bar by luck and hide the regression -- the 13.16 lesson that a guard
+must be watched to fail.
+
+STILL OPEN. This closes the melody gap (13.16 task 1). The voicing-spread tell
+(task 2, the scattered adjacent-voice intervals) is untouched and remains a free
+answer in the audit. A round 5 is worth cutting once that is closed too; cutting
+it now would still hand a listener the voicing giveaway.

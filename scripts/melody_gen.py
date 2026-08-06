@@ -498,13 +498,7 @@ def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
     cell_seconds = (beats_per_bar * 60.0 / bpm) / grid
     rest_cells = phrase_rest_cells(bpm, beats_per_bar, grid)
     spans = phrase_spans(n_bars, phrase_bars, rest_cells, grid)
-    stop_of_bar = {}
-    for first, stop, _ in spans:
-        for b in range(first // grid, math.ceil(stop / grid) + 1):
-            if b < n_bars:
-                stop_of_bar.setdefault(b, stop)
-    for b in range(n_bars):
-        stop_of_bar.setdefault(b, (b + 1) * grid)
+    stop_of_bar = stop_of_bar_map(spans, n_bars, grid)
 
     accepted, draws = [], 0
     while len(accepted) < RHYTHM_PROPOSALS and draws < RHYTHM_MAX_DRAWS:
@@ -608,6 +602,38 @@ def phrase_rest_cells(bpm, beats_per_bar, grid=GRID_CELLS_PER_BAR):
     by_beats = PHRASE_GAP_BEATS * cells_per_beat
     by_seconds = (ARCH_PHRASE_GAP_S * bpm / 60.0) * cells_per_beat
     return int(math.ceil(max(by_beats, by_seconds) + 1e-9))
+
+
+def stop_of_bar_map(spans, n_bars, grid=GRID_CELLS_PER_BAR):
+    """Bar -> the cell the music must stop by, one entry per bar.
+
+    EACH BAR BELONGS TO THE PHRASE ITS FIRST CELL FALLS IN, and takes that
+    phrase's stop. The previous version walked range(first // grid,
+    ceil(stop / grid) + 1) and setdefault'd, which handed the bar just PAST a
+    phrase to the phrase before it: phrase 1 stops at cell 56 (inside bar 3),
+    ceil(56/16) = 4 pulled bar 4 into phrase 1's range, and setdefault then
+    blocked phrase 2 -- which actually owns bar 4, its first cell being 64 --
+    from claiming it. Bar 4 kept stop 56, so its room = 56 - 64 = -8, and
+    sample_rhythm skipped it: the FIRST BAR OF EVERY PHRASE AFTER THE FIRST fell
+    silent. The designed rest is rest_cells (~1.75 beats); the bug stacked a
+    whole empty bar on top of it, the ~8-beat hole a listener hears as the
+    melody dropping out mid-section (DECISIONS 13.16, the round-4
+    melody_max_gap tell). Assigning by first-cell ownership leaves exactly the
+    designed rest and nothing more.
+    """
+    firsts = sorted(first for first, _, _ in spans)
+    stop_by_first = {first: stop for first, stop, _ in spans}
+    out = {}
+    for b in range(n_bars):
+        c0 = b * grid
+        owner = None
+        for first in firsts:
+            if first <= c0:
+                owner = first
+            else:
+                break
+        out[b] = stop_by_first[owner] if owner is not None else (b + 1) * grid
+    return out
 
 
 def phrase_spans(n_bars, phrase_bars, rest_cells, grid=GRID_CELLS_PER_BAR):

@@ -571,12 +571,21 @@ two-sided target on a shape does not have that failure mode.
 
 ### ⚠️ Still open in Phase 3
 
-* **The better model is measured but not shipped.** 3.1 showed the full-corpus
-  model beats the shipped 22-song one by 0.76 bits, and that pruning to
-  `min_count=10` both shrinks it 5× *and* improves held-out IC by 0.030. But
-  pruned it is still 26.8 MB against the current 3.1 MB, so shipping it needs a
-  size/IC sweep at higher thresholds first. Everything in 3.2/3.4 runs against
-  `data/ppm_model.json` and will simply get better when it does.
+* **The better model is measured, and NOT shipped — the reason changed from
+  size to corpus mismatch. §13.21 (2026-08-06).** The size/IC sweep is done: at
+  `min_count=200` the full-corpus model is 4.2 MB (twice the shipped file) and
+  held-out IC is nearly flat across the whole prune range, so size was never the
+  real barrier. The gap is **+0.9 bits, not 0.03** — the 22-song model is badly
+  overfit as a predictor. But shipping it makes the MUSIC worse, measured: the
+  full Hooktheory corpus is 4.4% chromatic where the 30 QC songs the bands and
+  the A/B use are clean, so the better-IC model generates messier melodies
+  (pitch-class count 8-10 vs the corpus's 6, wider range) and breaks band
+  membership — `test_generate_best_lands_in_every_band` fails. The last clause
+  below ("everything gets better for free") is FALSE: lower IC on the crowd-
+  sourced dump is a different objective than matching clean pop. What 3.1 needs
+  is a large CLEAN pop corpus, which this repo does not have. The 22-song model
+  is kept. ~~Everything in 3.2/3.4 runs against `data/ppm_model.json` and will
+  simply get better when it does.~~
 * ~~Chord-loop sampling~~ — **done**, `scripts/harmony_gen.py`. Proposes from the
   QC corpus's own observed loops (the most common 4-bar major loop is
   **I–ii–vi–IV**, seen 11×) and selects with the Chordonomicon bigram prior;

@@ -2753,3 +2753,40 @@ a proxy. Held, not shipped, with the reason now quantified rather than assumed.
 The sweep and the full aligned corpus are reproducible (scripts/hooktheory_align
 builds the corpus in 8s; the sweep script is in the session scratchpad) but
 gitignored, not committed.
+
+### 13.22 The melody residuals are one problem: the generator does not repeat
+
+Chasing the round-6 melody tells (pitch-class count, and the shortest-note lean
+13.12 called a quantised-duration residual) turned up a single root cause, and
+it corrects 13.12's framing. Measured on the obscure clips, real vs generated:
+
+    per-clip distinct DURATION values   corpus  2-11 (median 4)   gen  7-12 (median 11)
+    per-clip distinct PITCH CLASSES     corpus  2-8  (median 6)   gen  7-8  (all)
+    shortest note (s)                   corpus  0.107-0.566       gen  0.094-0.097
+
+13.12 read the shortest-note tell as the generator being too QUANTISED against a
+continuous corpus, and guessed the fix was "how durations are drawn." Backwards.
+The corpus is SIMPLER, not more continuous: a real pop melody in one clip uses
+about four note-lengths (mostly an eighth and a quarter) and six pitch classes,
+and rivets on them. The generator uses eleven note-lengths and all seven degrees,
+riding the write floor for its shortest note every time. It OVER-diversifies
+where pop repeats.
+
+Both melody tells are that one fact. And the obvious patch -- bias the pitch/
+rhythm sampler toward reusing recent material -- is exactly what DECISIONS 10.5
+measured makes melodies "too smooth": three viewpoints already mildly prefer
+stepwise motion, and a fourth reinforcing factor drove pct_stepwise_or_repeat to
+0.96 against a corpus band topping 0.87. A concentration bias reinforces the same
+support, one level over, and would regress the very metric 10.5 tuned. Turning
+the sampler more repetitive is not a free knob.
+
+What pop's repetition actually IS, structurally, is MOTIF: the same rhythmic cell
+and contour restated across bars, with variation. This generator has motif
+development BETWEEN sections (Phase 4.2) but samples every note fresh WITHIN a
+phrase, so a four-bar phrase is four bars of independent draws -- diverse by
+construction. Closing these tells means reusing a phrase-internal motif, not
+biasing the note sampler. That is a Phase-4-scale change (a within-phrase motif
+model), not a patch, and forcing it as a sampler bias would buy the pitch-class
+number at the cost of the smoothness band 10.5 already paid for. Recorded as one
+residual with a named cause, not shipped as a rushed bias. The offered
+"duration-humanisation quick win" was a wrong read of the data and is withdrawn.

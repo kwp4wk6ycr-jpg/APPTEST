@@ -11,3 +11,5 @@ scripts/_midirender
 data/ear_check/
 data/listen_ab/
 data/listen_ab_round*/
+data/corpus_aligned_full.json
+data/ppm_model_full*.json

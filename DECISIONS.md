@@ -2707,3 +2707,49 @@ is a melodic-focus model change (constrain pitch-class diversity toward the
 corpus), not another round. Chasing them one A/B at a time is the swamp, so they
 are logged as residuals and the loop is paused here rather than run a seventh
 time to surface an eighth tell.
+
+### 13.21 The better model is real, and shipping it would make the music worse
+
+Phase 3.1's open item: the full-corpus PPM model is measured but unshipped, on
+SIZE grounds (26.8 MB at min_count=10 vs the shipped 3.1 MB). Built the full
+aligned corpus (data/corpus_aligned_full.json, 23,833 sections / 1.2M notes from
+Hooktheory, TRAIN/TEST tagged) and swept prune thresholds, measuring held-out IC
+on the 2,518-section TEST split against the shipped 22-song model on the SAME
+split:
+
+    model                 size     TEST mean IC
+    22-song (shipped)      2.0 MB      3.4693
+    full, min_count=200    4.2 MB      2.5447   (+0.92 bits)
+    full, min_count=100    6.8 MB      2.5290   (+0.94)
+    full, min_count=30    14.2 MB      2.5154   (+0.95, best)
+
+TWO findings. First, the size barrier is gone: at min_count=200 the full model is
+4.2 MB -- twice the shipped file, negligible -- and IC is nearly flat across the
+whole range, so size, not accuracy, was ever the only question. Second, and the
+reason it is STILL not shipped, the gap is +0.9 bits, not the 0.03 the roadmap
+expected from the min_count=1-vs-10 comparison. The 22-song model is not merely
+smaller; it is badly overfit as a PREDICTOR. That sounds like a clear win.
+
+IT IS NOT, MEASURED. The full Hooktheory corpus is 4.4% chromatic where the 30
+QC-passed songs the target bands and the A/B are built from are clean. A model
+that predicts the messy corpus better GENERATES messier melodies: with the full
+model shipped, generated clips used 8-10 distinct pitch classes (the 22-song
+model already used 7-8; the corpus median is 6) and melody range widened to
+10-17 semitones. It broke band membership outright --
+test_generate_best_lands_in_every_band failed -- because generate_best could no
+longer land a melody inside bands measured on the clean corpus. Five tests
+failed, and the two that matter are the band-landing one and the widened pitch
+content, not the IC-baseline recalibrations.
+
+So roadmap 3.1's premise -- "everything in 3.2/3.4 runs against ppm_model.json
+and will simply get better when it does" -- is FALSE, and the measurement says
+why: lower held-out IC on Hooktheory is not the same objective as matching the
+clean-pop target, and optimising the first moves generation away from the
+second. The barrier changed from SIZE to CORPUS MISMATCH. The 22-song model is
+kept. What Phase 3.1 actually needs is a large corpus that is clean pop, not the
+full crowd-sourced Hooktheory dump; that corpus does not exist in this repo, and
+training on the dump trades the ear gate (the only one that counts, per 6.3) for
+a proxy. Held, not shipped, with the reason now quantified rather than assumed.
+The sweep and the full aligned corpus are reproducible (scripts/hooktheory_align
+builds the corpus in 8s; the sweep script is in the session scratchpad) but
+gitignored, not committed.

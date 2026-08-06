@@ -2805,3 +2805,35 @@ reduces the diversity WITHOUT moving the gaps the beam depends on -- or a beam
 whose cut is motif-aware -- is a real, bounded task, but it is generation
 structure, not a knob, which is what "Phase-4-scale" meant. The pitch half is
 untouched by a rhythmic motif and needs a contour motif besides.
+
+**COMPLETED for the rhythmic half, and the seam bug it needed is fixed
+(2026-08-06).** The blocker was pinned and fixed, not worked around. Isolating
+the seam divergence to pure sample_pitches (fixed motif onsets, varying the
+pitch rng) turned an 8-minute beam search into a sub-second reproduction, and
+per-onset state tracing found it: the chord-tone fallback (which fires when a
+committed resolution's mask empties the candidate set) appended candidates with
+iv=None instead of the real interval, so a leap taken under the fallback was
+never added to leap_sizes OR to ctx["interval"] in the un-split call -- while
+the prefix reconstruction, rebuilding both from the finished records, DID count
+them. A motif rhythm's repeated bars make the fallback fire mid-phrase after a
+leap, so chained and un-split generation saw different leap budgets at the next
+chunk and diverged (BARS=14 seed 11). Fixed by computing iv in the fallback like
+the normal path -- correct on its own, since the leap is real regardless of how
+the note was chosen -- which is the same family as 13.9's prefix_ends_phrase and
+was invisible for every natural rhythm (0 divergences over 600 configs).
+
+With the seam robust, the rhythmic motif ships: each bar restates its phrase's
+first-bar onset pattern, distinct durations per clip 11 -> 8 (corpus ~4), all
+bands hold, the chained==un-split seam test passes with it on. It is a motif,
+not the sampler repetition bias 10.5 warned would over-smooth.
+
+THE PITCH HALF IS ASSESSED AND DEFERRED, not forgotten. A contour motif -- reuse
+the phrase's first-bar pitch shape -- would bring the pitch-class count from 7-8
+toward the corpus's 6, but pitch interacts with harmony (the same degrees hit
+different chord tones as the chords change across the restated bars) in a way
+rhythm does not, so it is a genuinely harder change with real 10.5 over-smoothing
+risk. The payoff is marginal: 7-8 vs a corpus median of 6 whose own range
+reaches 8, so it is a lean, not the stark separation round 6's particular kit
+showed. Shipping a risky pitch-harmony change for a one-class median gain is the
+wrong trade against the calibrated sampler; recorded as the remaining piece of
+13.22 with its cost named, not rushed.

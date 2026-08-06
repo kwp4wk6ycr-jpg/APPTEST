@@ -2837,3 +2837,71 @@ reaches 8, so it is a lean, not the stark separation round 6's particular kit
 showed. Shipping a risky pitch-harmony change for a one-class median gain is the
 wrong trade against the calibrated sampler; recorded as the remaining piece of
 13.22 with its cost named, not rushed.
+
+### 13.23 The loop-boundary hold (13.15 residual) is measured moot, not fixed
+
+13.15 left a residual: _merge_held cannot hold a chord across the loop boundary
+(last bar tying into the first on repeat), so the corpus's off-grid holds are
+absent. Measured before implementing, and it does not earn the change.
+
+The whole-bar cross-boundary case -- last bar and first bar carrying the same
+chord, which on repeat would sound as one held chord -- requires a loop whose
+last chord equals its first. Over 300 sampled loops, that happens 0 times: the
+mined loop vocabulary (I-V-vi-IV, I-ii-vi-IV and their kin) never ends on the
+chord it starts on. A fix for it would change nothing.
+
+What remains is the corpus's 5.0-beat event -- a chord that starts off the grid
+(beat 1.5 or 3.5) in a split bar and is held PAST the barline -- which is 0.7%
+of corpus chord events, and the generated 2.5-beat interval running 2.3% against
+the corpus's 4.6%. Producing it means letting a split bar's final chord extend
+into the next bar instead of stopping at the barline, which is a real change to
+chord_schedule's per-bar partition (the thing 13.3 deliberately made
+correct-by-construction) for a sub-1% feature that is not a flagged A/B tell.
+The generated chord-interval distribution already tracks the corpus closely
+(4.0: 53.8% vs 54.6%, 8.0: 14.8% vs 16.7%, 2.0: 14.2% vs 15.4%); the gap is the
+off-grid tail. Assessed and left, with the numbers, rather than risking the
+schedule partition for 0.7%. Task #17 closed as measured-not-worth-it.
+
+### 13.24 The pitch-class palette bias is the 10.5 trap, and the canaries caught it
+
+Task #23, the pitch half of 13.22: real pop clips rivet on a small palette (96%
+of notes in the top-5 pitch classes) where the generator spreads (83%, 7-8
+distinct classes vs a corpus median of 6). Tried the obvious knob -- re-weight
+each candidate toward the pitch classes the melody has already established,
+computed from `chosen` so it stays seam-transparent. Swept the strength against
+the corpus's 0.96 top-5 share and the pct_stepwise_or_repeat band (0.87):
+
+    strength   top-5 share   pct_stepwise_or_repeat   seam
+       0           0.84            0.73-0.81           ok
+       3           0.93            0.75-0.82           ok
+       5           0.96            0.79-0.87           ok
+
+Against the ONE metric I was watching it looked clean -- concentration up to
+0.93, smoothness with margin, seam intact, and the 10.5 reasoning (returning to
+a class is orthogonal to stepwise motion) held for pct_stepwise_or_repeat. It
+shipped a regression anyway, in a metric I was NOT watching: the 12.10 canaries
+failed, pct_repeated_notes degrading 0.323 -> 0.484 (held-out |z|, past the 1.25x
+bound). Concentrating onto fewer classes means returning to their pitches more
+often, and some of those returns are literal repeats. Excluding the exact-repeat
+candidate from the boost kept concentration (0.92) but did NOT clear the canary:
+the extra repeats are not only immediate ones. It also broke
+test_cadence_targeting_changes_what_is_sung -- the palette peaks the phrase-final
+distribution enough that a forced cadence degree no longer moves the output,
+even applied after it.
+
+So this is exactly the failure 10.5 named and 12.10 guards: a knob that improves
+the number it aims at by degrading a corpus-measured property it was not aiming
+at. The canaries did their job; the honest move is to respect them, not widen
+the bound. Reverted.
+
+WHAT A REAL FIX LOOKS LIKE. The corpus is BOTH concentrated (0.96 top-5) AND in
+its pct_repeated_notes band, so concentration without extra repetition is
+achievable -- it just is not a re-weight toward already-sung notes. The corpus
+uses a small set of pitch CLASSES realised across octaves and varied contour; a
+mechanism that matches it would restrict the phrase's SCALE (drop the one or two
+degrees a pentatonic/hexatonic melody omits) and then let the line move freely
+within the smaller palette, which lowers the class COUNT directly without
+rewarding returns. That is a per-section palette selection interacting with the
+chord tones, a bigger change than a knob, and it is where #23 should go if it is
+picked up -- not the re-weight tried here. The rhythmic half of 13.22 shipped
+(13.22); the pitch half is left with its cost and its real direction named.

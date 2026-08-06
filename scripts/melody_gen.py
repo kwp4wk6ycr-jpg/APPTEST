@@ -245,6 +245,13 @@ CADENCE_STRENGTH = 1.0
 # comparison (TVD 0.251 -> 0.147).
 
 PHRASE_BARS_DEFAULT = 4
+MOTIF_DEFAULT = True
+# Within-phrase rhythmic motif reuse (DECISIONS 13.22): each bar of a phrase
+# restates the onset pattern of the phrase's first bar. Pop melodies repeat a
+# rhythmic cell; sampling every bar fresh made the generator use ~11 distinct
+# note-lengths per clip against the corpus's ~4. On by default; the seam it
+# once broke (a phrase-by-phrase beam call diverging from an un-split one) was a
+# fallback-iv bug, fixed separately, so a motif rhythm is now seam-transparent.
 # 4-bar phrases. The corpus's own median phrase is 12-16 notes, and at the
 # measured onset density that is roughly 4 bars. The full form grammar (2/4-bar
 # antecedent/consequent units, an explicit repetition scheme) is ROADMAP 4.1;
@@ -446,7 +453,7 @@ def _ioi_loglik(model, cells, n_bars):
 
 def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
                   section=False, prior=None, phrase_bars=PHRASE_BARS_DEFAULT,
-                  pickup_cells=0):
+                  pickup_cells=0, motif=MOTIF_DEFAULT):
     """Sample onset cells for `n_bars`, in band on every onset-only metric.
 
     Returns {'cells': [...absolute cells...], 'durCells': [...],
@@ -499,11 +506,16 @@ def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
     rest_cells = phrase_rest_cells(bpm, beats_per_bar, grid)
     spans = phrase_spans(n_bars, phrase_bars, rest_cells, grid)
     stop_of_bar = stop_of_bar_map(spans, n_bars, grid)
+    # Each bar's phrase: the last span whose first cell is at or before it.
+    phrase_starts = sorted(f // grid for f, _, _ in spans)
+    phrase_first = {b: max(s for s in phrase_starts if s <= b)
+                    for b in range(n_bars)}
 
     accepted, draws = [], 0
     while len(accepted) < RHYTHM_PROPOSALS and draws < RHYTHM_MAX_DRAWS:
         draws += 1
         placed = []
+        bar_motif = {}       # phrase-first bar -> its within-bar onset pattern
         for b in range(n_bars):
             stop = stop_of_bar[b]
             room = min(grid, stop - b * grid)      # cells before the phrase rest
@@ -519,8 +531,23 @@ def sample_rhythm(rng, n_bars, bpm, model, meter=(4, 4), norms=None,
                                        allowed=range(lo_cell, min(room, grid))):
                     placed.append((c, stop))
                 continue
-            k = min(rng.randint(k_lo, k_hi), room)
-            for c in _sample_cells(rng, prior, k, grid, allowed=range(room)):
+            pf = phrase_first[b]
+            if motif and b != pf and pf in bar_motif:
+                # Restate the phrase's opening bar, clipped to this bar's room
+                # (the phrase-final bar's shorter room varies the restatement at
+                # the cadence, as the corpus does). No draw: it is a motif.
+                cells = [c for c in bar_motif[pf] if c < room]
+                if not cells:
+                    cells = _sample_cells(rng, prior,
+                                          min(rng.randint(k_lo, k_hi), room),
+                                          grid, allowed=range(room))
+            else:
+                cells = _sample_cells(rng, prior,
+                                      min(rng.randint(k_lo, k_hi), room),
+                                      grid, allowed=range(room))
+                if motif and b == pf:
+                    bar_motif[pf] = sorted(cells)
+            for c in cells:
                 placed.append((b * grid + c, stop))
         if pickup_cells and n_bars > 1:
             # Force the arrival. Without it the "pickup" is just a sparse first

@@ -541,3 +541,39 @@ def test_no_phrase_start_bar_is_skipped():
                     assert min(grid, sob[b] - b * grid) == grid, (
                         f"{n_bars} bars @ {bpm} BPM: phrase-start bar {b} "
                         f"truncated to {sob[b] - b * grid} cells")
+
+
+def test_within_phrase_rhythmic_motif_restates_the_first_bar():
+    """DECISIONS 13.22: each bar of a phrase restates the phrase's first bar's
+    onset pattern, so the melody uses a few note-lengths (the corpus's ~4) not
+    the ~11 independent sampling produced. Asserted on the onset cells: within a
+    phrase, a full (unclipped) later bar carries the SAME within-bar offsets as
+    the phrase's opening bar. motif=False leaves them independently sampled.
+    """
+    import random
+    grid = MG.GRID_CELLS_PER_BAR
+    model = MG.load_model()
+    # 8 bars, 4-bar phrases -> phrase starts at bar 0 and bar 4.
+    rh = MG.sample_rhythm(random.Random(3), 8, 108, model, section=True, motif=True)
+    by_bar = {}
+    for cell in rh["cells"]:
+        bar, within = divmod(cell, grid)
+        by_bar.setdefault(bar, []).append(within)
+    # bars 1,2 restate bar 0; bars 5,6 restate bar 4 (bars 3 and 7 are clipped
+    # by the phrase rest, so they are a prefix of the pattern, not identical).
+    for phrase_start in (0, 4):
+        base = by_bar.get(phrase_start, [])
+        for b in (phrase_start + 1, phrase_start + 2):
+            assert by_bar.get(b, []) == base, (
+                f"bar {b} should restate bar {phrase_start}: "
+                f"{by_bar.get(b)} vs {base}")
+    # motif=False: the same seed does NOT make every phrase-internal bar match
+    rh0 = MG.sample_rhythm(random.Random(3), 8, 108, model, section=True,
+                           motif=False)
+    bb0 = {}
+    for cell in rh0["cells"]:
+        bar, within = divmod(cell, grid)
+        bb0.setdefault(bar, []).append(within)
+    all_match = all(bb0.get(b, []) == bb0.get(ps, [])
+                    for ps in (0, 4) for b in (ps + 1, ps + 2))
+    assert not all_match, "motif=False should not restate every bar by chance"

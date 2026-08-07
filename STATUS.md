@@ -6,6 +6,34 @@ command, it does not go in this file.
 
 ---
 
+## As of 2026-08-07 (B-13)
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `f2e8a9e` + uncommitted B-13
+
+**B-13 done — the app-parity scoring test now drives production, not a copy.**
+`test_app_parity_js.py::test_score_metric_parity` asserted against a test-local
+`_score` guarded by `if False`, so the app's `scoreMetric` was never checked
+against `hitmetrics`'s real formula. Factored the band-scoring formula out of
+`score_metric(name, value)` into `hitmetrics.score_band(value, lo, hi)`; the test
+now asserts JS against `score_band`. **Mutation-checked:** flipping `score_band`'s
+in-band return to 0.5 fails 3 parametrised cases — the test has teeth the old
+tautology lacked.
+
+### Verified now
+
+```bash
+scripts/check.sh
+# ✓ all six steps · test suite 712 passed, 2 skipped in 123.62s
+# GATE GREEN — safe to commit.
+```
+
+### Next
+
+Hygiene batch: **B-7** (hardcoded path + silent fallback in build_chord_prior.py)
+→ B-14 → B-15 → Phase 6.4 (B-10).
+
+---
+
 ## As of 2026-08-07 (B-11)
 
 **Branch:** `roadmap-phase-0` · **HEAD:** `798442c` + uncommitted B-11 (about to

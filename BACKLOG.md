@@ -152,17 +152,21 @@ rename it to what it is and add a live-JS composite parity test.
   against the current template so a stale export is caught.
 - **Source:** `AUDIT_2026-08-07.md` §C1. **Size:** M (subsumed by **B-3**/Phase 7). **State:** todo
 
-### B-13 — Fix the tautological `if False` scoring-parity test
-`tests/test_app_parity_js.py:202`:
-`assert float(js) == pytest.approx(H.score_metric.__wrapped__ if False else _score(v, lo, hi))`
-always evaluates the test-local `_score`, so JS is validated against a hand-copy
-of the formula, never against production `score_metric`. (Note: production
-`score_metric(name, value)` looks up the band by name and has no `__wrapped__`,
-so the fix needs signature alignment, not just deleting the dead branch.)
-- **Verify:** the test drives the real scoring path (a metric whose band is
-  `(lo,hi)`, or an exposed band-scoring helper); no `if False`, no shadow
-  `_score`; `python -m pytest tests/test_app_parity_js.py -q` green.
-- **Source:** `AUDIT_2026-08-07.md` §C2. **Size:** XS. **State:** todo
+### B-13 — Fix the tautological `if False` scoring-parity test — ✅ **done 2026-08-07**
+`tests/test_app_parity_js.py:202` asserted
+`float(js) == approx(H.score_metric.__wrapped__ if False else _score(v, lo, hi))`,
+which always evaluated the test-local `_score` — JS was validated against a
+hand-copy of the formula, never production `score_metric`.
+- **Fixed:** factored the band-scoring formula out of `score_metric(name, value)`
+  into a module-level `hitmetrics.score_band(value, lo, hi)` (score_metric is now
+  just the band lookup + a call to it). The test asserts JS against
+  `H.score_band(v, lo, hi)` — the real production formula, drivable with an
+  explicit band the way the JS is. Deleted the `if False` and the shadow `_score`.
+- **Verified:** `pytest tests/test_app_parity_js.py::test_score_metric_parity`
+  green (7/7); **mutation-checked** — flipping `score_band`'s in-band return to
+  0.5 fails 3 cases (proving the test now drives production, which the old
+  tautology never did). `scripts/check.sh` GATE GREEN, 712/2.
+- **Source:** `AUDIT_2026-08-07.md` §C2. **Size:** XS. **State:** done
 
 ### B-14 — One source of truth for the environment (+ decide the numpy mandate)
 `requirements.txt:4` pins `numpy>=1.24` with no upper bound, contradicting

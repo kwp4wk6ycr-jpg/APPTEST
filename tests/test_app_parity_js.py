@@ -198,16 +198,15 @@ def test_mono_reduction_parity(prelude):
     (7, 7, 14), (20, 7, 14), (3, 7, 14), (10.5, 7, 14),
 ])
 def test_score_metric_parity(prelude, v, lo, hi):
+    """The app's scoreMetric must match PRODUCTION's band-scoring formula, not a
+    hand-copy of it. Before B-13 this asserted against a test-local `_score`
+    (`H.score_metric.__wrapped__ if False else _score(...)` -- the `if False`
+    made the copy unconditional and score_metric never ran), so a drift in
+    hitmetrics.py's real formula would not have been caught. hitmetrics.score_band
+    is now that real formula, factored out of score_metric so it can be driven
+    with an explicit band the way the JS is."""
     js = jsengine.run_js("__emit(scoreMetric(%r,%r,%r));" % (v, lo, hi), prelude)
-    assert float(js) == pytest.approx(H.score_metric.__wrapped__ if False else _score(v, lo, hi))
-
-
-def _score(v, lo, hi):
-    if lo <= v <= hi:
-        return 1.0
-    span = hi - lo if hi > lo else 1.0
-    dist = (lo - v) if v < lo else (v - hi)
-    return max(0.0, 1.0 - dist / span)
+    assert float(js) == pytest.approx(H.score_band(v, lo, hi))
 
 
 # --- chordMetrics parity (shared-prior surprise arithmetic) ---------------

@@ -1051,13 +1051,24 @@ def hook_metrics(mono, duration):
             "hook_onset_fraction": float(occ[0] / duration) if duration > 0 else 1.0}
 
 
-def score_metric(name, value):
-    lo, hi = TARGETS[name]
+def score_band(value, lo, hi):
+    """The band-membership score: 1.0 inside [lo, hi], decaying linearly by the
+    band's own width outside it, floored at 0. This is the WHOLE scoring formula;
+    score_metric() is just this with the band looked up by name. It is factored
+    out so the app-parity test can drive the real production formula with an
+    explicit band, instead of a hand-copy of it (was tests/test_app_parity_js.py's
+    `_score`, guarded by an `if False` that made the copy unconditional -- B-13).
+    The app's JS `scoreMetric(value, lo, hi)` is the port of exactly this."""
     if lo <= value <= hi:
         return 1.0
     span = hi - lo if hi > lo else 1.0
     dist = (lo - value) if value < lo else (value - hi)
     return max(0.0, 1.0 - dist / span)
+
+
+def score_metric(name, value):
+    lo, hi = TARGETS[name]
+    return score_band(value, lo, hi)
 
 
 def load_external_prior(path):

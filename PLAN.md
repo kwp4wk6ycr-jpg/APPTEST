@@ -14,13 +14,13 @@ disagree, this file wins.
 
 ## Current focus
 
-> **DOING: nothing** (between batch items). Next up: **`B-13`** — the
-> tautological `if False` scoring-parity test. Hygiene batch progress:
-> **B-11 ✅** → B-13 → B-7 → B-14 → B-15.
+> **DOING: nothing** (between batch items). Next up: **`B-7`** — hardcoded
+> absolute path + silent fallback in `build_chord_prior.py`. Hygiene batch
+> progress: **B-11 ✅ · B-13 ✅** → **B-7** → B-14 → B-15.
 >
-> Last completed: `B-11` — the 12 drum/velocity metrics demoted to a new
-> `aspirational` role; composite's declared weighting now honest
-> (`DECISIONS.md` §13.25). Gate green, 712/2.
+> Last completed: `B-13` — factored `hitmetrics.score_band` out of
+> `score_metric` so the app-parity test drives the real formula, not a copy;
+> mutation-checked. Gate green, 712/2.
 
 **2026-08-07 audit (`AUDIT_2026-08-07.md`).** A whole-project strength audit
 mapped every confirmed weakness to a backlog owner (B-9…B-17). The core is strong

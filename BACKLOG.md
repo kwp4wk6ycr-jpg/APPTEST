@@ -72,18 +72,29 @@ than real songs are*, and no metric in this repo can adjudicate whether that is
 bad. This is a measurement-design problem, not a tuning problem.
 - **Source:** `DECISIONS.md` §12 banner. **Size:** M. **State:** todo
 
-### B-7 — Hardcoded absolute path in `build_chord_prior.py` (+ silent fallback)
-`scripts/build_chord_prior.py:288` writes to a hardcoded
-`/Users/.../Desktop/handoff/data/chord_prior_2020s.json`. Breaks on any other
-machine or checkout location, so the corpus chord prior is **non-regenerable**.
-Compounded by `hitmetrics.py:93`, where a missing prior file **silently** falls
-back to `HAND_GUESSED_CHORD_PRIOR` — the exact hand-guessed values the corpus
-prior exists to replace, with no warning. A fresh clone that lost the committed
-JSON would run on guesses while looking corpus-backed.
-- **Verify:** `python scripts/build_chord_prior.py` writes repo-relative
-  `data/chord_prior_2020s.json`; the fallback in `hitmetrics.py` logs a loud
-  warning; suite green.
-- **Source:** 2026-08-06 audit; re-confirmed `AUDIT_2026-08-07.md` §C3. **Size:** XS. **State:** todo
+### B-7 — Hardcoded absolute path in `build_chord_prior.py` (+ silent fallback) — ✅ **done 2026-08-07**
+`scripts/build_chord_prior.py:288` wrote to a hardcoded
+`/Users/.../Desktop/handoff/data/chord_prior_2020s.json`, so the corpus chord
+prior was **non-regenerable** off that one machine. Compounded by
+`hitmetrics.py`, where a missing prior **silently** fell back to
+`HAND_GUESSED_CHORD_PRIOR` — a fresh clone that lost the JSON would run on
+guesses while looking corpus-backed.
+- **Fixed:** `build_chord_prior.py` now writes a **repo-relative** `DEFAULT_OUT`
+  (`data/chord_prior_2020s.json`, derived from `__file__`), with an optional
+  `--out` override and `os.makedirs`. `_load_default_chord_prior()` now emits a
+  loud `RuntimeWarning` on fallback naming the path + the regenerate command; it
+  takes an optional `path` arg for testability.
+- **Also:** an existing `test_hitmetrics_footguns.py` PINNED the silent fallback
+  as a documented footgun (`..._falls_back_silently`). Since B-7 fixes that
+  footgun, those two tests were updated to assert the loud `RuntimeWarning`
+  (renamed `..._LOUDLY`), and the good-path test now asserts the normal load is
+  SILENT (warning is exceptional, not cry-wolf).
+- **Verified:** `pytest tests/test_hitmetrics_footguns.py` green; `DEFAULT_OUT`
+  resolves to repo `data/` and the file exists; script byte-compiles; no
+  `Desktop/handoff` write path remains. `scripts/check.sh` GATE GREEN, 712/2, no
+  warning leaks. (Full HuggingFace re-download NOT run — it would overwrite the
+  committed prior and depends on network; path fix verified structurally.)
+- **Source:** 2026-08-06 audit; re-confirmed `AUDIT_2026-08-07.md` §C3. **Size:** XS. **State:** done
 
 ### B-9 — Resolve the Phase 5 beam's status (shipped or experimental) and record its verdict
 The 1,266-line beam (`search.py`) is **not** on the gated composer path:

@@ -27,6 +27,7 @@ import math
 import os
 import re
 import sys
+import warnings
 from collections import Counter, defaultdict
 
 import numpy as np
@@ -82,15 +83,29 @@ HAND_GUESSED_CHORD_PRIOR = {
 # literature/hand-guessed defaults wherever real data exists (see DECISIONS.md
 # section 2, the QC-gate de-bias); a hand-guessed chord prior
 # was the one place still defaulting to a guess despite a validated empirical
-# alternative sitting unused on disk. Falls back to the hand-guessed dict only
-# if the file is missing (e.g. a fresh clone before running build_chord_prior.py).
-def _load_default_chord_prior():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "chord_prior_2020s.json")
+# alternative sitting unused on disk. Falls back to the hand-guessed dict only if
+# the file is missing (e.g. a fresh clone before running build_chord_prior.py) --
+# and it does so LOUDLY (B-7). A silent fallback was the dangerous part: a
+# checkout that lost the committed JSON would score every song against hand
+# guesses while every report still read "corpus-backed", the exact drift this
+# project exists to prevent. The warning names the missing path and the one
+# command that regenerates it.
+def _load_default_chord_prior(path=None):
+    if path is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "..", "data", "chord_prior_2020s.json")
     try:
         with open(path) as fh:
             data = json.load(fh)
         return data["unigram"] if isinstance(data, dict) and "unigram" in data else data
-    except (OSError, json.JSONDecodeError, KeyError):
+    except (OSError, json.JSONDecodeError, KeyError) as e:
+        warnings.warn(
+            f"chord prior {os.path.normpath(path)} could not be loaded "
+            f"({type(e).__name__}: {e}); FALLING BACK TO HAND_GUESSED_CHORD_PRIOR. "
+            f"Every chord_surprise number is now scored against hand guesses, not "
+            f"the corpus, while reports may still read as corpus-backed. "
+            f"Regenerate with: python scripts/build_chord_prior.py",
+            RuntimeWarning, stacklevel=2)
         return dict(HAND_GUESSED_CHORD_PRIOR)
 
 

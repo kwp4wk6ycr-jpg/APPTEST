@@ -27,7 +27,9 @@ Pipeline:
      with add-k smoothing, save to data/chord_prior_2020s.json.
 """
 
+import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -36,6 +38,15 @@ from datetime import date
 import numpy as np
 import pandas as pd
 from huggingface_hub import hf_hub_download
+
+# Repo-relative default output. Was a hardcoded absolute path under one
+# machine's ~/Desktop/handoff (B-7), which made the corpus chord prior
+# non-regenerable anywhere else -- and hitmetrics.py silently falls back to
+# HAND_GUESSED_CHORD_PRIOR when the file is missing, so a fresh clone would have
+# run on guesses while looking corpus-backed. Derived from __file__ so it lands
+# in data/ regardless of cwd or checkout location.
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_OUT = os.path.join(REPO, "data", "chord_prior_2020s.json")
 
 DATASET_REPO = "ailsntua/Chordonomicon"
 DATASET_FILE = "chordonomicon_v2.csv"
@@ -157,6 +168,11 @@ def chord_to_rn(pc, quality, tonic):
 
 # ---------------------------------------------------------------------------
 def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", default=DEFAULT_OUT,
+                    help=f"output JSON path (default: {DEFAULT_OUT})")
+    args = ap.parse_args()
+
     print("Downloading Chordonomicon from HuggingFace...", file=sys.stderr)
     path = hf_hub_download(repo_id=DATASET_REPO, filename=DATASET_FILE, repo_type="dataset")
     df = pd.read_csv(path, low_memory=False)
@@ -285,7 +301,8 @@ def main():
         "diatonic_major": diatonic_major,
     }
 
-    out_path = "/Users/jonathanwright/Desktop/handoff/data/chord_prior_2020s.json"
+    out_path = args.out
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w") as fh:
         json.dump(out, fh, indent=2)
     print(f"Wrote {out_path}", file=sys.stderr)

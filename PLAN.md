@@ -14,9 +14,13 @@ disagree, this file wins.
 
 ## Current focus
 
-> **DOING: nothing** (between batch items). Next up: **`B-7`** — hardcoded
-> absolute path + silent fallback in `build_chord_prior.py`. Hygiene batch
-> progress: **B-11 ✅ · B-13 ✅** → **B-7** → B-14 → B-15.
+> **DOING: nothing** (between batch items). Next up: **`B-14`** — one source of
+> truth for the environment + decide the `numpy<2` mandate. Hygiene batch
+> progress: **B-11 ✅ · B-13 ✅ · B-7 ✅** → **B-14** → B-15.
+>
+> Last completed: `B-7` — chord prior now writes a repo-relative path and its
+> missing-file fallback warns loudly instead of silently scoring on guesses.
+> Gate green, 712/2.
 >
 > Last completed: `B-13` — factored `hitmetrics.score_band` out of
 > `score_metric` so the app-parity test drives the real formula, not a copy;

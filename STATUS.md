@@ -6,6 +6,43 @@ command, it does not go in this file.
 
 ---
 
+## As of 2026-08-07 (B-7)
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `7c21d9c` + uncommitted B-7
+
+**B-7 done — the corpus chord prior is regenerable, and its fallback is loud.**
+`build_chord_prior.py` wrote a hardcoded `~/Desktop/handoff/...` path (prior was
+non-regenerable off one machine); now writes repo-relative `DEFAULT_OUT`
+(`data/chord_prior_2020s.json` from `__file__`) with an optional `--out`.
+`hitmetrics._load_default_chord_prior()` silently fell back to
+`HAND_GUESSED_CHORD_PRIOR` when the JSON was missing — a fresh clone would score
+on guesses while reading as corpus-backed. Now it emits a loud `RuntimeWarning`
+naming the path + regenerate command. Discovered `test_hitmetrics_footguns.py`
+already PINNED the silent behavior as a footgun; updated those two tests to
+assert the loud warning (renamed `..._LOUDLY`) and made the good-path test
+assert the normal load is silent.
+
+### Verified now
+
+```bash
+scripts/check.sh
+# ✓ all six steps · test suite 712 passed, 2 skipped in 123.80s (no warning leaks)
+# GATE GREEN — safe to commit.
+```
+
+`DEFAULT_OUT` resolves to the repo `data/` dir and the file exists; script
+byte-compiles; no `Desktop/handoff` write path remains. **Not run:** the full
+`build_chord_prior.py` HuggingFace re-download — it would overwrite the committed
+prior and needs network; the path fix is verified structurally.
+
+### Next
+
+Hygiene batch: **B-14** (environment single-source-of-truth + numpy mandate
+decision) → B-15 → Phase 6.4 (B-10). Note B-14 needs a **user decision** (pin
+`numpy<2` + lockfile, or retire the mandate) — an open judgment call.
+
+---
+
 ## As of 2026-08-07 (B-13)
 
 **Branch:** `roadmap-phase-0` · **HEAD:** `f2e8a9e` + uncommitted B-13

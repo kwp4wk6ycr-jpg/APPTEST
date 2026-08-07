@@ -203,31 +203,34 @@ def test_negative_override_silently_wraps_to_last_instrument():
 # about which data path was used.
 # ===========================================================================
 
-def test_default_chord_prior_oserror_falls_back_silently():
-    # hitmetrics.py:145-152 -- _load_default_chord_prior() catches
-    # (OSError, json.JSONDecodeError, KeyError) around the data-file read
-    # and returns `dict(HAND_GUESSED_CHORD_PRIOR)` on any of them, with no
-    # marker anywhere in the returned dict indicating the empirical file
-    # was unreachable. Simulating a filesystem-level failure here (rather
-    # than deleting the real data file) to avoid touching repo state.
+def test_default_chord_prior_oserror_falls_back_LOUDLY():
+    # FOOTGUN FIXED by B-11 batch item B-7. _load_default_chord_prior() still
+    # catches (OSError, json.JSONDecodeError, KeyError) and returns
+    # `dict(HAND_GUESSED_CHORD_PRIOR)` -- the fallback itself is correct -- but
+    # it now emits a RuntimeWarning first. The SILENCE was the footgun: a
+    # checkout that lost data/chord_prior_2020s.json would score every song
+    # against hand guesses while every report read "corpus-backed". The returned
+    # dict still carries no provenance marker, so the WARNING is the only signal
+    # -- which is exactly why it must fire. Simulating a filesystem-level failure
+    # here (rather than deleting the real data file) to avoid touching repo state.
     with patch("builtins.open", side_effect=OSError("simulated read failure")):
-        result = hitmetrics._load_default_chord_prior()
+        with pytest.warns(RuntimeWarning, match="HAND_GUESSED_CHORD_PRIOR"):
+            result = hitmetrics._load_default_chord_prior()
     assert result == hitmetrics.HAND_GUESSED_CHORD_PRIOR
-    # No provenance marker of any kind -- the fallback dict is
-    # indistinguishable in shape from a "real" prior.
+    # No provenance marker in the dict -- the loud warning is the only signal.
     assert set(result.keys()) == set(hitmetrics.HAND_GUESSED_CHORD_PRIOR.keys())
     assert "_meta" not in result
     assert "provenance" not in result
     assert "source" not in result
 
 
-def test_default_chord_prior_malformed_json_falls_back_silently():
-    # hitmetrics.py:145-152 -- same silent-fallback contract, this time
-    # via the json.JSONDecodeError branch of the except tuple rather than
-    # OSError.
+def test_default_chord_prior_malformed_json_falls_back_LOUDLY():
+    # Same loud-fallback contract (B-7), this time via the json.JSONDecodeError
+    # branch of the except tuple rather than OSError.
     m = mock_open(read_data="this is not valid json{")
     with patch("builtins.open", m):
-        result = hitmetrics._load_default_chord_prior()
+        with pytest.warns(RuntimeWarning, match="Regenerate with"):
+            result = hitmetrics._load_default_chord_prior()
     assert result == hitmetrics.HAND_GUESSED_CHORD_PRIOR
 
 
@@ -242,7 +245,12 @@ def test_default_chord_prior_real_file_is_the_empirical_prior_not_the_fallback()
         "data", "chord_prior_2020s.json")
     if not os.path.exists(data_path):
         pytest.skip("data/chord_prior_2020s.json not present in this checkout")
-    result = hitmetrics._load_default_chord_prior()
+    # And the good path must be SILENT (B-7): the loud warning is reserved for
+    # the exceptional fallback, or it would cry wolf on every normal run.
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # any warning here fails the test
+        result = hitmetrics._load_default_chord_prior()
     assert result != hitmetrics.HAND_GUESSED_CHORD_PRIOR
 
 

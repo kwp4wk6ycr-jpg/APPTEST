@@ -6,6 +6,58 @@ command, it does not go in this file.
 
 ---
 
+## As of 2026-08-07
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `c4fcd1c` (no code committed this
+session — audit + roadmap docs only)
+
+Whole-project strength audit; findings and the weakness→resolution map are in
+`AUDIT_2026-08-07.md`, tracked as backlog `B-9`…`B-17`. No composer/scorer code
+was changed.
+
+### Verified now
+
+```bash
+.venv/bin/python -m pytest tests/ -q
+# 722 passed, 2 skipped in 120.44s
+```
+
+Run 2026-08-07. **Important:** this ran under the *drifted* local venv —
+`numpy 2.4.6`, `pretty_midi 0.2.11`, `mido 1.3.3`, `pytest 9.1.1` — NOT the pinned
+CI stack (`numpy<2` / `pretty_midi 0.2.10` / `mido 1.3.2` / `pytest 8.3.4`). The
+count matches the pinned baseline exactly and no deprecated numpy APIs are used,
+so the `numpy<2` mandate appears stale rather than protective (does not prove
+bit-identical metric values). `requirements.txt` does not enforce the pin — see
+`B-14`. (The venv also needed `xattr -dr com.apple.quarantine .venv` + ad-hoc
+re-sign to load at all — a synced-Desktop issue.)
+
+Verified by direct read (file:line in `AUDIT_2026-08-07.md`): the PPM is a real
+multiple-viewpoint model with a hand-computed test; roman-quality-by-third,
+Adler low-interval limits, and the NCT taxonomy are correct; `validate_holdout.py`
+is genuinely out-of-sample; the composite renormalizes over present metrics; the
+Phase 5 beam is not the shipped composer; the "app scorer parity" gate does not
+run JS; `build_chord_prior.py:288` hardcodes an absolute path.
+
+### Not verified this session
+
+- `scripts/check.sh` full gate was NOT re-run (only the pytest suite). Parity
+  harnesses not exercised.
+- The multi-agent audit was cut off by a weekly usage limit after 2 of 6 finders;
+  four lenses remain un-audited (`B-17`).
+
+### Next
+
+Nothing is `doing`. Recommended order in `PLAN.md` Current focus: honesty/hygiene
+batch (B-11, B-13, B-7, B-14, B-15) → Phase 6.4 (B-10) → Phase 7 → B-9 + Phase 8.
+
+### Open questions for the user
+
+1. The seven Open Judgment Calls in `PLAN.md` (three new from this audit: beam
+   wiring, dynamics demote-vs-build, numpy mandate).
+2. Still 39 commits unpushed; CI does not trigger on this branch.
+
+---
+
 ## As of 2026-08-06
 
 **Branch:** `roadmap-phase-0` (name is stale — the work is Phase 6.3 / §13.24;

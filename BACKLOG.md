@@ -72,12 +72,140 @@ than real songs are*, and no metric in this repo can adjudicate whether that is
 bad. This is a measurement-design problem, not a tuning problem.
 - **Source:** `DECISIONS.md` §12 banner. **Size:** M. **State:** todo
 
-### B-7 — Hardcoded absolute path in `build_chord_prior.py`
+### B-7 — Hardcoded absolute path in `build_chord_prior.py` (+ silent fallback)
 `scripts/build_chord_prior.py:288` writes to a hardcoded
 `/Users/.../Desktop/handoff/data/chord_prior_2020s.json`. Breaks on any other
-machine or any other checkout location.
-- **Verify:** script writes relative to repo root; run it and confirm output path.
-- **Source:** found in the 2026-08-06 audit. **Size:** XS. **State:** todo
+machine or checkout location, so the corpus chord prior is **non-regenerable**.
+Compounded by `hitmetrics.py:93`, where a missing prior file **silently** falls
+back to `HAND_GUESSED_CHORD_PRIOR` — the exact hand-guessed values the corpus
+prior exists to replace, with no warning. A fresh clone that lost the committed
+JSON would run on guesses while looking corpus-backed.
+- **Verify:** `python scripts/build_chord_prior.py` writes repo-relative
+  `data/chord_prior_2020s.json`; the fallback in `hitmetrics.py` logs a loud
+  warning; suite green.
+- **Source:** 2026-08-06 audit; re-confirmed `AUDIT_2026-08-07.md` §C3. **Size:** XS. **State:** todo
+
+### B-9 — Resolve the Phase 5 beam's status (shipped or experimental) and record its verdict
+The 1,266-line beam (`search.py`) is **not** on the gated composer path:
+`compose.py:270` defaults to `melody_gen.generate_best` (rejection sampling) and
+`check.sh` step 4 runs `compose.py`, never the beam. And by the project's own A/B
+(DECISIONS §12.10) the beam buys a better objective *total* while getting **worse
+arch shape and more predictability** than its matched rejection control. "Phase 5
+done" and "what the composer runs" must be made to agree, and the mixed verdict
+must live where the next session sees it before extending the beam.
+- **Verify:** PLAN.md/STATUS.md state which composer ships and why; a dated
+  DECISIONS entry records the beam-vs-matched-rejection verdict (arch_score |z|,
+  n out-of-band, corpus-LL z) and the decision; if the beam is wired in, a
+  `check.sh` step exercises it and is green.
+- **Source:** `AUDIT_2026-08-07.md` §A1; `search.py:707-733`; DECISIONS §12.10.
+- **Size:** M. **State:** todo
+
+### B-10 — A powered, independent over-predictability canary (new Phase 6.4)
+The project's signature failure is output that is *more predictable than the
+corpus* — the "one deviation" optimized toward the mode. The code admits it
+(`search.py:722`) and admits its guards are blind: the clean canary's effect
+(top-2% selection) is **7× smaller than the pool's held-out SD** (`search.py:180-183`),
+and the held-out log-prob check is **"not independent"** (r=+0.93 with the
+objective's own PPM term, `search.py:610`). An unfalsifiable guard is not a guard.
+Build a two-sided held-out band on whole-song mean-IC-z that **fails when a song
+is too predictable**, with demonstrated power, and wire it as a must-not-regress
+canary in the A/B. This is the deepest "strongest-software" investment here.
+- **Verify:** a new test (`tests/test_overpredictability_canary.py`) asserts the
+  canary FAILS on a deliberately over-predictable input and PASSES on real corpus
+  songs, AND that the perturbation's effect on the canary exceeds the pool
+  held-out SD; the A/B harness refuses a candidate family that regresses it.
+- **Source:** `AUDIT_2026-08-07.md` §A2; DECISIONS §12.10, §13.24; THEORY.md §8.
+- **Size:** L. **State:** todo
+
+### B-11 — Make the composite honest about what the composer produces
+Of ~28 scored composite metrics, 8 velocity + 4 drum metrics are for dimensions
+the generator **cannot** produce (it emits constant velocity 92/64 and no drums;
+Theorytab carries no velocity). The scorer correctly abstains and renormalizes,
+so this is not an auto-fail — but `targets.py` still declares all 12 as `scored`
+with weights, and `hitmetrics.py:704` carries a **stale comment** claiming they
+are "absent from TARGETS" when they are present. Move the 12 into an explicit
+aspirational/reported tier (role != scored) so the composite's declared weighting
+reflects what is actually measured on generated output, and fix the comment. (If
+Phase 8 is chosen instead, this item becomes "wire them once they are live".)
+- **Verify:** `python scripts/derive_targets.py --check` passes after the
+  re-tiering; `tests/test_suite_integrity.py` and `tests/test_targets_generated.py`
+  still assert role=="scored" iff key in WEIGHTS; `hitmetrics.py`'s comment agrees
+  with `targets.py`; `scripts/build_app.py` regenerated; suite green.
+- **Source:** `AUDIT_2026-08-07.md` §B1; THEORY.md gap #4. **Size:** M. **State:** todo
+
+### B-12 — Parity-gate honesty (interim; Phase 7 is the durable fix)
+`verify_app_parity.py:245` reads the "JS" side straight from the fixture
+(`d["js_metrics"]`) and never runs JS, yet the gate step is named "app scorer
+parity (JS engine vs hitmetrics.py)". And ~148 of 157 ported JS functions (the
+whole theory engine + `voiceProgression`) have **no** live parity — only 9
+scoring fns via `tests/jsengine.py`; theory parity rests on one frozen `track_v8`
+fixture and is skipped without a JS runtime. Either make the check run JS live or
+rename it to what it is and add a live-JS composite parity test.
+- **Verify:** `verify_app_parity.py` recomputes `js_metrics` by executing the app
+  JS via `jsengine` before diffing (or the step is renamed + a live-JS composite
+  parity test added and run in `check.sh`); fixture `built_digest` asserted
+  against the current template so a stale export is caught.
+- **Source:** `AUDIT_2026-08-07.md` §C1. **Size:** M (subsumed by **B-3**/Phase 7). **State:** todo
+
+### B-13 — Fix the tautological `if False` scoring-parity test
+`tests/test_app_parity_js.py:202`:
+`assert float(js) == pytest.approx(H.score_metric.__wrapped__ if False else _score(v, lo, hi))`
+always evaluates the test-local `_score`, so JS is validated against a hand-copy
+of the formula, never against production `score_metric`. (Note: production
+`score_metric(name, value)` looks up the band by name and has no `__wrapped__`,
+so the fix needs signature alignment, not just deleting the dead branch.)
+- **Verify:** the test drives the real scoring path (a metric whose band is
+  `(lo,hi)`, or an exposed band-scoring helper); no `if False`, no shadow
+  `_score`; `python -m pytest tests/test_app_parity_js.py -q` green.
+- **Source:** `AUDIT_2026-08-07.md` §C2. **Size:** XS. **State:** todo
+
+### B-14 — One source of truth for the environment (+ decide the numpy mandate)
+`requirements.txt:4` pins `numpy>=1.24` with no upper bound, contradicting
+CLAUDE.md's `numpy<2` mandate; the only enforcement is a hand-typed line in
+`.github/workflows/tests.yml`. So `pip install -r requirements.txt` gives numpy
+2.x while CI pins <2 — CI never exercises the dev stack. Measured: the suite is
+**722/2 green under numpy 2.4.6 / pytest 9.1.1**, so the mandate looks stale, not
+protective. Decide it, don't silently re-pin.
+- **Verify:** a lockfile/constraints file that both CI and the venv install from;
+  a recorded decision (pin `numpy<2` + lock, OR retire the mandate, re-pin to a
+  tested modern set, and re-baseline STATUS.md); CLAUDE.md and `requirements.txt`
+  agree; `scripts/check.sh` green in the chosen environment.
+- **Source:** `AUDIT_2026-08-07.md` §C5; see memory `env-numpy-mandate-stale`. **Size:** S. **State:** todo
+
+### B-15 — One composer in the tree; regression gate on the shipped one
+`scripts/compose_v8.py` + `compose_v9.py` (827 hand-authored lines) live beside
+`compose.py`, are imported by tests (`test_riff_lift.py:31`,
+`test_pipeline_smoke.py:378`, `test_compose_v9.py`), and the "five audio defects"
+regression gate exercises `compose_v9`, **not** the shipped `compose.py` — so
+`compose.py` could regress those defects with the gate still green. Relocate the
+forks and repoint the regression gate.
+- **Verify:** `scripts/` contains exactly one `compose*.py`; the five-defect
+  regression test runs against `compose.py`; the `compose_v8/v9` provenance
+  citations updated to the new path; suite green.
+- **Source:** `AUDIT_2026-08-07.md` §C4. **Size:** S. **State:** todo
+
+### B-16 — Beam correctness residuals (`search.py`)
+Two residuals in the beam that undercut its own discipline: (a) the pool sort
+ranks on `total` as a tertiary key (`search.py:732`) while the adjacent comment
+says "nothing ranks on it" — re-admitting flattening on the one axis the module
+is most careful about; (b) an empty slot pool silently drops that phrase's notes
+(`search.py:699`) with only a diagnostic trace, where `develop_section`
+(`compose.py:215-220`) *raises* on a note-count mismatch by design.
+- **Verify:** the sort no longer ranks on `total` (or the comment is corrected and
+  the tiebreak justified against mode-selection); an empty pool raises or records
+  a counted fallback in `info`; a test asserts the output onset count equals the
+  sampled rhythm's; `python -m pytest tests/test_search.py -q` green.
+- **Source:** `AUDIT_2026-08-07.md` §A2b. **Size:** S. **State:** todo
+
+### B-17 — Finish the audit (the four lenses the weekly limit cut off)
+The 2026-08-07 multi-agent audit was interrupted; these were never independently
+audited and must be before a clean bill: `melody_gen.py` sampling knobs
+(temperature/rejection/cadence) and their provenance; `norm_model.py` internals;
+`motif.py` `CORPUS_TRANSFORM_WEIGHTS` (measured vs assigned); and the formulas for
+`arch_score`, `syncopation_index`, `hook_occurrences`, `leap_anomaly_count`.
+- **Verify:** each knob/weight is traced to corpus-derived or literature-cited
+  origin (or flagged); resume workflow `wf_f28fcbb0-4aa` or re-run the audit.
+- **Source:** `AUDIT_2026-08-07.md` "Not yet audited". **Size:** M. **State:** todo
 
 ### B-8 — Stale doc banners — ✅ **done 2026-08-06**
 `ROADMAP.md` header said Phase 6 was "the next unstarted phase" (6.1–6.3 had all

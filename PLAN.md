@@ -19,6 +19,16 @@ disagree, this file wins.
 > Last completed: `#23` pitch-palette bias — **reverted**, canaries failed
 > (`DECISIONS.md` §13.24, commit `c4fcd1c`).
 
+**2026-08-07 audit (`AUDIT_2026-08-07.md`).** A whole-project strength audit
+mapped every confirmed weakness to a backlog owner (B-9…B-17). The core is strong
+(objective design, real multiple-viewpoint PPM, correct theory, non-circular
+holdout validation); the load-bearing gaps are the beam's status (B-9), the
+*unfalsifiable* over-predictability guard (B-10, new Phase 6.4), the composite's
+dormant velocity/drum weight (B-11), and the app's un-live-tested JS second engine
+(B-12/Phase 7). **Recommended order** (not yet `doing`): the small honesty/hygiene
+batch first — B-11, B-13, B-7, B-14, B-15 — then **Phase 6.4 (B-10)**, then Phase
+7, then decide B-9 and the dynamics fork (Phase 8) with the canary in hand.
+
 **Rule: exactly one task may be `doing` at a time.** If this line says `nothing`,
 ask which task to start. Do not choose one unilaterally.
 
@@ -33,12 +43,27 @@ ask which task to start. Do not choose one unilaterally.
 | 2 | Make the scorer generation-grade | **done** |
 | 3 | The generative core (PPM, melody, harmony, deviation engine) | **done, 1 item held** |
 | 4 | Form and motif | **done** |
-| 5 | Search (phrase-by-phrase beam) | **done, 3 residuals** |
-| 6 | Validation that is not circular | **6.1 ✅ 6.2 ✅ 6.3 ✅ — iterating** |
-| 7 | The app becomes a player, not a second engine | **todo** |
+| 5 | Search (phrase-by-phrase beam) | **beam EXPERIMENTAL, not shipped** — B-9, B-16 |
+| 6 | Validation that is not circular | **6.1 ✅ 6.2 ✅ 6.3 ✅ · 6.4 todo (B-10)** |
+| 7 | The app becomes a player, not a second engine | **todo — reprioritised up; prereq B-12** |
+| 8 | Expressive layer: dynamics + arrangement (future) | **proposed** — makes B-11's dormant metrics live |
 
 Phase 6 runs continuously rather than completing; 6.3 (blind A/B listening) is on
-round 6 and is the loop currently producing work.
+round 6. **6.4 (B-10)** is new from the 2026-08-07 audit: a *powered, independent*
+over-predictability canary — the guard the project's signature failure currently
+lacks (`search.py:180-183`, `:610` admit the existing ones are blind).
+
+> **Phase 5 status corrected by the 2026-08-07 audit.** The beam is not on the
+> gated composer path — `compose.py:270` ships rejection sampling and `check.sh`
+> never runs the beam — and by the project's own A/B (DECISIONS §12.10) it trades
+> a better objective total for worse arch shape and more predictability. It is an
+> experimental parallel path, not the shipped composer, until B-9 decides its fate.
+
+**Phase 8 (proposed).** The composer emits constant velocity and no drums, so the
+12 velocity/drum composite metrics can never be produced (B-11). Phase 8 is the
+"composer → performer" step — a generative dynamics + arrangement layer — that
+would make those metrics live. Until it is scheduled, B-11 keeps the composite
+honest by moving them out of the scored tier.
 
 ### Held / open, with sources
 
@@ -63,6 +88,15 @@ round 6 and is the loop currently producing work.
    golden fixture is a human call; moot if Phase 7 lands.
 4. Should the 1,144-song historical corpus (1958–2022) ever feed target bands, or
    only the PPM grammar? Current assumption: grammar only.
+5. **Beam or rejection sampling as the shipped composer?** (B-9) The beam does not
+   currently beat its matched control on arch/predictability. Wire it only if it
+   wins; otherwise mark rejection sampling as the shipped path and freeze the beam.
+6. **Demote or build the dynamics/drum metrics?** (B-11 vs Phase 8) Move the 12
+   ungenerated metrics out of the scored composite now, or commit to an expressive
+   layer that produces them. Recommended: demote now, schedule Phase 8 later.
+7. **Re-pin `numpy<2` or retire the mandate?** (B-14) The suite is green on numpy
+   2.x, so the mandate looks stale. Either add a lockfile pinning <2, or retire it,
+   re-pin to a tested modern set, and re-baseline STATUS.md.
 
 ---
 

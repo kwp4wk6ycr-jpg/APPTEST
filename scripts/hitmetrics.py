@@ -47,7 +47,7 @@ import pretty_midi
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from targets import (  # noqa: E402,F401
     TARGETS, SECTION_TARGETS, TARGET_META, DISPERSION,
-    METRIC_ROLE, CONSTRAINTS, REPORTED, CORPUS_MOMENTS, WEIGHTS,
+    METRIC_ROLE, CONSTRAINTS, REPORTED, ASPIRATIONAL, CORPUS_MOMENTS, WEIGHTS,
 )
 
 
@@ -701,14 +701,19 @@ def drum_metrics(pm):
 
 
 # ---------------------------------------------------------------------------
-# Dynamics/velocity metrics -- scored against targets_v8_dynamics.py's
-# DYNAMICS_TARGETS (NOT yet wired into this module's own TARGETS/WEIGHTS --
-# that's an explicitly later phase, see targets_v8_dynamics.py's docstring).
-# These keys are simply absent from this file's TARGETS dict for now, so
-# analyze()'s `scores = {k: ... for k in TARGETS if k in metrics}` loop
-# never looks them up and they cannot affect used_weight/composite -- no
-# extra guard needed here to keep them out of scoring, only to keep them
-# out of `metrics` when they aren't actually measurable (see below).
+# Dynamics/velocity metrics -- role "aspirational" (B-11). They carry a
+# defensible literature/convention band (targets.py's ASPIRATIONAL dict, with
+# provenance in derive_targets.py's ASPIRATIONAL_BANDS block) but are NOT in
+# TARGETS or WEIGHTS, so analyze()'s `for k in TARGETS if k in metrics` scoring
+# loop never looks them up and they cannot affect used_weight/composite. That
+# is deliberate: this generator emits constant velocity and no drums, so these
+# dimensions are structurally unproducible here and scoring them would be
+# arithmetic dressed as evidence. (Before B-11 they lived in scored/WEIGHTS,
+# ~34% of the declared weight on output that can never populate them; the
+# composite was unaffected only because they are always absent.) The guard
+# below is the SECOND half: keep them out of `metrics` too when the input
+# doesn't actually carry velocity variation, so a report never shows a
+# degenerate 0 as if it were a measurement.
 #
 # hookpad_to_midi.py -- and therefore every MIDI in data/validated_midis/,
 # plus data/track_v7.mid via compose_v7.py -- writes a CONSTANT velocity
@@ -1185,6 +1190,16 @@ def report(res):
             v = res["metrics"][k]
             vs = f"{v:.2f}" if isinstance(v, float) else str(v)
             print(f"  {k:30} {vs:>10}   {REPORTED[k]}")
+
+    asp = [k for k in ASPIRATIONAL if k in res["metrics"]]
+    if asp:
+        print(f"\nASPIRATIONAL (not scored -- the generator cannot produce this "
+              f"dimension; band shown is the target a future layer would aim at)")
+        for k in asp:
+            v = res["metrics"][k]
+            vs = f"{v:.2f}" if isinstance(v, float) else str(v)
+            lo, hi = ASPIRATIONAL[k]
+            print(f"  {k:30} {vs:>10} {f'{lo}-{hi}':>14}")
 
 
 if __name__ == "__main__":

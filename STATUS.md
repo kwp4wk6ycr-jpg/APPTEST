@@ -6,7 +6,56 @@ command, it does not go in this file.
 
 ---
 
-## As of 2026-08-07
+## As of 2026-08-07 (B-11)
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `798442c` + uncommitted B-11 (about to
+commit)
+
+**B-11 done — the composite is now honest about what the composer produces.**
+The 12 drum/velocity metrics (dimensions the generator structurally cannot emit)
+were demoted from `scored` to a new fourth role, **`aspirational`**: they keep
+their literature bands (new `ASPIRATIONAL` dict in `targets.py`) but carry no
+`WEIGHTS` entry, so they are out of the composite. Before this, 33.8% of the
+composite's *declared* weight rode on axes no generated song can populate — the
+composite VALUE was always right (renormalised over present metrics), but the
+stated weighting lied. WEIGHTS renormalised over the surviving 16 scored metrics
+by a pure rescale, so every composite score is bit-identical. `DECISIONS.md`
+§13.25; THEORY.md gap #4 updated; stale `hitmetrics.py` comment (referencing the
+defunct `targets_v8_dynamics.py`) rewritten; app regenerated.
+
+### Verified now
+
+```bash
+scripts/check.sh
+# ✓ test suite            712 passed, 2 skipped in 122.44s
+# ✓ targets.py freshness
+# ✓ generated app freshness
+# ✓ compose end to end
+# ✓ app scorer parity
+# ✓ theory-analysis parity
+# GATE GREEN — safe to commit.
+```
+
+Run 2026-08-07 under the local venv (`numpy 2.4.6`, `pytest 9.1.1` — the drifted
+stack, see B-14). **712 vs the prior 722** is fully accounted for: −12
+parametrised cases in `test_bands_are_ordered_and_finite` (its `TARGETS` param
+source shrank 30→18 as the 12 left the banded-and-scored set) and +2 new tier
+tests (`test_aspirational_iff_declared_and_never_scored`,
+`test_aspirational_covers_exactly_the_unproducible_dimensions`). Zero failures.
+
+Measured side effect (honest direction): `validate_holdout.py`'s `weight_share`
+rose 0.50 → 0.827 — the holdout's corpus metrics now cover a larger share of the
+*scored* weight because the dead weight left the denominator. The 58% calibration
+coverage headline is unchanged (band-membership, independent of WEIGHTS).
+
+### Next
+
+Hygiene batch continues: **B-13** (tautological `if False` parity test) → B-7 →
+B-14 → B-15 → then Phase 6.4 (B-10).
+
+---
+
+## As of 2026-08-07 (audit)
 
 **Branch:** `roadmap-phase-0` · **HEAD:** `c4fcd1c` (no code committed this
 session — audit + roadmap docs only)

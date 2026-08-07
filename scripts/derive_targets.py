@@ -82,8 +82,8 @@ def _bootstrap_targets_module():
     """
     import targets
     for name, default in (("METRIC_ROLE", {}), ("CONSTRAINTS", {}),
-                          ("REPORTED", {}), ("CORPUS_MOMENTS", {}),
-                          ("WEIGHTS", {})):
+                          ("REPORTED", {}), ("ASPIRATIONAL", {}),
+                          ("CORPUS_MOMENTS", {}), ("WEIGHTS", {})):
         if not hasattr(targets, name):
             print(f"  [bootstrap] targets.py has no {name} yet; seeding empty "
                   f"for this derivation run only")
@@ -122,15 +122,39 @@ LITERATURE_BANDS = {
     # reasoned placeholder rather than a fake band cut from all-1.0 data.
     "pct_articulate_notes": ((0.85, 1.0), "literature",
                              "reasoned placeholder; corpus is degenerate (all 1.0)"),
+}
 
+# ---------------------------------------------------------------------------
+# ASPIRATIONAL tier (B-11, 2026-08-07). Metrics with a defensible band that
+# the CURRENT generator structurally cannot produce, so scoring them on
+# generated output would be dishonest arithmetic. These 12 (4 drum + 8
+# velocity) all measure dimensions absent from the pipeline: Hooktheory
+# transcribes melody and chords only -- no drums, no velocity field -- and
+# hookpad_to_midi writes a CONSTANT per-track velocity and no drum track. So
+# on every file this project has ever produced, dynamics_metrics()/drum_metrics()
+# OMIT these keys entirely; they are inert against generated and corpus MIDI
+# alike and only activate on external material carrying real drums/velocity.
+#
+# Before B-11 these sat in LITERATURE_BANDS and were therefore role="scored"
+# with WEIGHTS entries -- ~34% of the composite's declared weight riding on
+# dimensions no generated song can populate. The scorer renormalises over
+# present metrics, so this never changed a composite VALUE (they are always
+# absent), but the DECLARED weighting lied about what is measured. Demoting
+# them to role="aspirational" makes the declaration match reality. The bands
+# are kept (not deleted) because they are the target a future expressive layer
+# (Phase 8, PLAN.md) would aim at -- they are aspirations, not guesses to bin.
+# This mirrors the earlier demotions of chromatic_chord_share/duration_s to
+# "reported" (DECISIONS.md 13.x), but "reported" means "no defensible band";
+# these HAVE a band, they just describe unproducible output -- hence a distinct
+# role. Same structure as LITERATURE_BANDS: (band, tier, note).
+#
+# NOTE two known drum design defects, unfixed as of Phase 1: snare_backbeat_score
+# counts every snare onset unweighted so it PENALISES idiomatic ghost notes, and
+# hihat_regularity awards a dead metronome a perfect 1.00 and cannot detect
+# humanisation. See ROADMAP Phase 2.3.
+# ---------------------------------------------------------------------------
+ASPIRATIONAL_BANDS = {
     # --- drums: literature/convention --------------------------------------
-    # Hooktheory transcribes melody and chords only, so there is no drum data
-    # in this pipeline at all and there structurally cannot be. General pop/EDM
-    # production convention, weighted lower than corpus-backed metrics to
-    # reflect that. NOTE two known design defects, unfixed as of Phase 1:
-    # snare_backbeat_score counts every snare onset unweighted so it PENALISES
-    # idiomatic ghost notes, and hihat_regularity awards a dead metronome a
-    # perfect 1.00 and cannot detect humanisation at all. See ROADMAP Phase 2.3.
     "kicks_per_bar": ((2, 4), "literature/convention",
                       "backbeat-simple (2/bar) through four-on-floor (4/bar)"),
     "snare_backbeat_score": ((0.90, 1.0), "literature/convention",
@@ -141,12 +165,6 @@ LITERATURE_BANDS = {
                                "rhythm section is much less syncopated than melody"),
 
     # --- dynamics/velocity: literature/convention --------------------------
-    # Same structural blocker as drums: Theorytab has no velocity field, and
-    # hookpad_to_midi writes constant per-track velocities, so there is nothing
-    # to calibrate against. dynamics_metrics() OMITS these keys for
-    # constant-velocity MIDI, so they are inert against every corpus file and
-    # only activate on material carrying real velocity variation.
-    #
     # 1. Metrical accent hierarchy. The KTH performance rule system (Friberg,
     # Bresin & Sundberg, "Overview of the KTH rule system for musical
     # performance", 2006) quantifies a metrical-accent rule adding roughly
@@ -539,10 +557,13 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     A("")
     A("METRIC_ROLE[metric] says what the metric is FOR, and it is the first")
     A("thing to read:")
-    A("  'scored'     in the composite, carries a WEIGHTS entry")
-    A("  'constraint' validity check, pass/fail, NEVER in the composite")
-    A("  'reported'   computed and printed, deliberately not scored")
-    A("TARGETS holds bands for the first two; REPORTED explains the third.")
+    A("  'scored'       in the composite, carries a WEIGHTS entry")
+    A("  'constraint'   validity check, pass/fail, NEVER in the composite")
+    A("  'reported'     computed and printed, no defensible band")
+    A("  'aspirational' has a band, but the generator cannot produce the")
+    A("                 dimension (drums/velocity); documented, never scored")
+    A("TARGETS holds scored + constraint bands; REPORTED explains the third;")
+    A("ASPIRATIONAL holds the fourth's bands (see B-11).")
     A('"""')
     A("")
     A("# What each metric is for. See derive_targets.py's METRIC ROLES block.")
@@ -552,6 +573,8 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
             role = "reported"
         elif k in CONSTRAINT_BANDS:
             role = "constraint"
+        elif k in ASPIRATIONAL_BANDS:
+            role = "aspirational"
         elif k in LITERATURE_BANDS or k in full_ci:
             role = "scored"
         else:
@@ -576,6 +599,21 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     for k in METRIC_ORDER:
         if k in REPORTED_ONLY:
             A(f'    "{k}": "{REPORTED_ONLY[k]}",')
+    A("}")
+    A("")
+    A("# Aspirational (B-11). Metrics with a defensible literature/convention band")
+    A("# that the current generator structurally CANNOT produce -- drums and")
+    A("# velocity, dimensions absent from the Hooktheory pipeline. Kept out of")
+    A("# TARGETS/WEIGHTS so the composite's declared weighting reflects only what")
+    A("# is measurable on generated output; kept HERE, with their bands, because")
+    A("# they are the target a future expressive layer (Phase 8) would aim at.")
+    A("# dynamics_metrics()/drum_metrics() omit these keys for the constant-velocity,")
+    A("# drumless MIDI this project emits, so they never enter a score regardless.")
+    A("ASPIRATIONAL = {")
+    for k in METRIC_ORDER:
+        if k in ASPIRATIONAL_BANDS:
+            band, tier, note = ASPIRATIONAL_BANDS[k]
+            A(f'    "{k}": {_fmt(band)},  # {tier} ({note})')
     A("}")
     A("")
     A("# Full-song unit. Use for scoring a complete multi-section generation.")
@@ -603,7 +641,8 @@ def render(full_ci, full_rows, sec_ci, sec_rows, n_songs, n_sections):
     A("SECTION_TARGETS = {")
     for k in METRIC_ORDER:
         if (k in NON_SECTION_KEYS or k in LITERATURE_BANDS
-                or k in CONSTRAINT_BANDS or k in REPORTED_ONLY):
+                or k in CONSTRAINT_BANDS or k in REPORTED_ONLY
+                or k in ASPIRATIONAL_BANDS):
             continue
         if k in sec_ci:
             r = sec_rows.get(k, {})

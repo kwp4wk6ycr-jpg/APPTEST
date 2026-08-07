@@ -14,10 +14,13 @@ disagree, this file wins.
 
 ## Current focus
 
-> **DOING: nothing.** Awaiting the user's pick from `BACKLOG.md`.
+> **DOING: nothing** (between batch items). Next up: **`B-13`** — the
+> tautological `if False` scoring-parity test. Hygiene batch progress:
+> **B-11 ✅** → B-13 → B-7 → B-14 → B-15.
 >
-> Last completed: `#23` pitch-palette bias — **reverted**, canaries failed
-> (`DECISIONS.md` §13.24, commit `c4fcd1c`).
+> Last completed: `B-11` — the 12 drum/velocity metrics demoted to a new
+> `aspirational` role; composite's declared weighting now honest
+> (`DECISIONS.md` §13.25). Gate green, 712/2.
 
 **2026-08-07 audit (`AUDIT_2026-08-07.md`).** A whole-project strength audit
 mapped every confirmed weakness to a backlog owner (B-9…B-17). The core is strong
@@ -60,10 +63,11 @@ lacks (`search.py:180-183`, `:610` admit the existing ones are blind).
 > experimental parallel path, not the shipped composer, until B-9 decides its fate.
 
 **Phase 8 (proposed).** The composer emits constant velocity and no drums, so the
-12 velocity/drum composite metrics can never be produced (B-11). Phase 8 is the
+12 velocity/drum composite metrics can never be produced. Phase 8 is the
 "composer → performer" step — a generative dynamics + arrangement layer — that
-would make those metrics live. Until it is scheduled, B-11 keeps the composite
-honest by moving them out of the scored tier.
+would make those metrics live. **B-11 (done 2026-08-07)** moved them out of the
+scored tier into the new `aspirational` role so the composite is honest until
+Phase 8 is scheduled; scheduling Phase 8 is the "wire them once live" successor.
 
 ### Held / open, with sources
 
@@ -91,9 +95,10 @@ honest by moving them out of the scored tier.
 5. **Beam or rejection sampling as the shipped composer?** (B-9) The beam does not
    currently beat its matched control on arch/predictability. Wire it only if it
    wins; otherwise mark rejection sampling as the shipped path and freeze the beam.
-6. **Demote or build the dynamics/drum metrics?** (B-11 vs Phase 8) Move the 12
-   ungenerated metrics out of the scored composite now, or commit to an expressive
-   layer that produces them. Recommended: demote now, schedule Phase 8 later.
+6. ~~**Demote or build the dynamics/drum metrics?** (B-11 vs Phase 8)~~
+   **Resolved 2026-08-07: demoted.** B-11 moved the 12 to role `aspirational`
+   (`DECISIONS.md` §13.25). Building them (Phase 8) remains open, but the composite
+   is now honest either way.
 7. **Re-pin `numpy<2` or retire the mandate?** (B-14) The suite is green on numpy
    2.x, so the mandate looks stale. Either add a lockfile pinning <2, or retire it,
    re-pin to a tested modern set, and re-baseline STATUS.md.

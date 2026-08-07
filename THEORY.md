@@ -164,3 +164,8 @@ Flagged honestly rather than invented:
 4. **No dynamics range rule.** There is no velocity data anywhere in this
    pipeline and structurally cannot be — Theorytab transcribes melody and chords
    only. Every drum and dynamics target is literature/convention, not corpus-derived.
+   As of B-11 (`DECISIONS.md` §13.25) the 12 drum/velocity metrics are role
+   **`aspirational`**, not `scored`: they keep their literature bands (in
+   `targets.py`'s `ASPIRATIONAL` dict) but carry no `WEIGHTS` entry, so they are
+   out of the composite. Making them live is Phase 8 (an expressive dynamics +
+   arrangement layer); until then the bands are targets, not measurements.

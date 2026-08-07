@@ -332,7 +332,7 @@
    Never hand-edit here; edit the project and rebuild.
    ============================================================ */
 const PROJECT = {
- "built_digest": "86f545e016aa",
+ "built_digest": "e7de1bed9c3b",
  "built_from": [
   "targets.py",
   "hitmetrics.py",
@@ -412,86 +412,26 @@ const PROJECT = {
    "hook_occurrences": [
     3,
     8
-   ],
-   "kicks_per_bar": [
-    2,
-    4
-   ],
-   "snare_backbeat_score": [
-    0.9,
-    1
-   ],
-   "hihat_regularity": [
-    0.85,
-    1
-   ],
-   "drum_syncopation_index": [
-    0,
-    0.15
-   ],
-   "downbeat_vs_weakbeat_velocity_delta": [
-    3,
-    8
-   ],
-   "metrical_accent_consistency": [
-    0.6,
-    1
-   ],
-   "phrase_velocity_arc_range": [
-    8,
-    20
-   ],
-   "phrase_arc_prevalence": [
-    0.5,
-    0.9
-   ],
-   "melody_velocity_range_full_track": [
-    35,
-    100
-   ],
-   "melody_velocity_std_dev": [
-    8,
-    18
-   ],
-   "chorus_vs_verse_velocity_delta": [
-    5,
-    15
-   ],
-   "final_chorus_velocity_lift": [
-    5,
-    12
    ]
   }
  },
  "weights": {
-  "pct_stepwise_or_repeat": 0.053138,
-  "pct_repeated_notes": 0.053138,
-  "pitch_range_semitones": 0.03477,
-  "mean_abs_interval": 0.034346,
-  "leap_anomaly_count": 0.037551,
-  "arch_score": 0.031644,
-  "mean_legato_ratio": 0.034346,
-  "pct_staccato": 0.047735,
-  "dur_cv": 0.055222,
-  "syncopation_index": 0.034346,
-  "tempo_bpm": 0.028163,
-  "onset_density": 0.031293,
-  "mean_chord_surprise": 0.057476,
-  "n_unique_chords": 0.028163,
-  "hook_onset_fraction": 0.058674,
-  "hook_occurrences": 0.042035,
-  "kicks_per_bar": 0.028163,
-  "snare_backbeat_score": 0.028163,
-  "hihat_regularity": 0.028163,
-  "drum_syncopation_index": 0.028163,
-  "downbeat_vs_weakbeat_velocity_delta": 0.028163,
-  "metrical_accent_consistency": 0.028163,
-  "phrase_velocity_arc_range": 0.028163,
-  "phrase_arc_prevalence": 0.028163,
-  "melody_velocity_range_full_track": 0.028163,
-  "melody_velocity_std_dev": 0.028163,
-  "chorus_vs_verse_velocity_delta": 0.028163,
-  "final_chorus_velocity_lift": 0.028163
+  "pct_stepwise_or_repeat": 0.080265,
+  "pct_repeated_notes": 0.080265,
+  "pitch_range_semitones": 0.052519,
+  "mean_abs_interval": 0.051878,
+  "leap_anomaly_count": 0.05672,
+  "arch_score": 0.047798,
+  "mean_legato_ratio": 0.051878,
+  "pct_staccato": 0.072102,
+  "dur_cv": 0.083412,
+  "syncopation_index": 0.051878,
+  "tempo_bpm": 0.04254,
+  "onset_density": 0.047267,
+  "mean_chord_surprise": 0.086817,
+  "n_unique_chords": 0.04254,
+  "hook_onset_fraction": 0.088626,
+  "hook_occurrences": 0.063493
  },
  "dispersion": {
   "pct_stepwise_or_repeat": 0.18,
@@ -641,19 +581,7 @@ const PROJECT = {
   "mean_chord_surprise",
   "n_unique_chords",
   "hook_onset_fraction",
-  "hook_occurrences",
-  "kicks_per_bar",
-  "snare_backbeat_score",
-  "hihat_regularity",
-  "drum_syncopation_index",
-  "downbeat_vs_weakbeat_velocity_delta",
-  "metrical_accent_consistency",
-  "phrase_velocity_arc_range",
-  "phrase_arc_prevalence",
-  "melody_velocity_range_full_track",
-  "melody_velocity_std_dev",
-  "chorus_vs_verse_velocity_delta",
-  "final_chorus_velocity_lift"
+  "hook_occurrences"
  ],
  "metric_info": {
   "pct_stepwise_or_repeat": {
@@ -727,54 +655,6 @@ const PROJECT = {
   "hook_occurrences": {
    "provenance": "corpus-hooktheory",
    "desc": "How many times that figure recurs."
-  },
-  "kicks_per_bar": {
-   "provenance": "literature-convention",
-   "desc": "Kick-drum hits per bar."
-  },
-  "snare_backbeat_score": {
-   "provenance": "literature-convention",
-   "desc": "Share of snares landing on beats 2 and 4."
-  },
-  "hihat_regularity": {
-   "provenance": "literature-convention",
-   "desc": "Share of hi-hat gaps matching the modal subdivision."
-  },
-  "drum_syncopation_index": {
-   "provenance": "literature-convention",
-   "desc": "Syncopation of the kick+snare backbone (kept well below the melody's)."
-  },
-  "downbeat_vs_weakbeat_velocity_delta": {
-   "provenance": "literature",
-   "desc": ""
-  },
-  "metrical_accent_consistency": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "phrase_velocity_arc_range": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "phrase_arc_prevalence": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "melody_velocity_range_full_track": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "melody_velocity_std_dev": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "chorus_vs_verse_velocity_delta": {
-   "provenance": "literature-convention",
-   "desc": ""
-  },
-  "final_chorus_velocity_lift": {
-   "provenance": "convention",
-   "desc": ""
   }
  },
  "provenance_line": "targets.py \u00b7 30-song Hooktheory-Theorytab corpus \u00b7 empirical chord prior (38,686 songs)",

@@ -117,21 +117,26 @@ canary in the A/B. This is the deepest "strongest-software" investment here.
 - **Source:** `AUDIT_2026-08-07.md` §A2; DECISIONS §12.10, §13.24; THEORY.md §8.
 - **Size:** L. **State:** todo
 
-### B-11 — Make the composite honest about what the composer produces
+### B-11 — Make the composite honest about what the composer produces — ✅ **done 2026-08-07**
 Of ~28 scored composite metrics, 8 velocity + 4 drum metrics are for dimensions
 the generator **cannot** produce (it emits constant velocity 92/64 and no drums;
 Theorytab carries no velocity). The scorer correctly abstains and renormalizes,
-so this is not an auto-fail — but `targets.py` still declares all 12 as `scored`
-with weights, and `hitmetrics.py:704` carries a **stale comment** claiming they
-are "absent from TARGETS" when they are present. Move the 12 into an explicit
-aspirational/reported tier (role != scored) so the composite's declared weighting
-reflects what is actually measured on generated output, and fix the comment. (If
-Phase 8 is chosen instead, this item becomes "wire them once they are live".)
-- **Verify:** `python scripts/derive_targets.py --check` passes after the
-  re-tiering; `tests/test_suite_integrity.py` and `tests/test_targets_generated.py`
-  still assert role=="scored" iff key in WEIGHTS; `hitmetrics.py`'s comment agrees
-  with `targets.py`; `scripts/build_app.py` regenerated; suite green.
-- **Source:** `AUDIT_2026-08-07.md` §B1; THEORY.md gap #4. **Size:** M. **State:** todo
+so this is not an auto-fail — but `targets.py` still declared all 12 as `scored`
+with weights (33.8% of the composite's declared weight), and `hitmetrics.py:704`
+carried a **stale comment** referencing the defunct `targets_v8_dynamics.py`.
+- **Fixed:** new fourth role **`aspirational`** (distinct from `reported`, which
+  means "no defensible band" — these keep their literature bands). The 12 moved
+  from `LITERATURE_BANDS` → new `ASPIRATIONAL_BANDS` in `derive_targets.py`,
+  emitted as a new `ASPIRATIONAL` dict in `targets.py`, out of `TARGETS`/`WEIGHTS`.
+  WEIGHTS renormalised over the surviving 16 (pure rescale, composite scores
+  bit-identical). Stale `hitmetrics.py` comment rewritten; an aspirational report
+  block added. New `test_aspirational_iff_declared_and_never_scored` + a frozen
+  12-key regression guard. `validate_holdout` `weight_share` 0.50→0.827 (honest:
+  dead weight left the denominator). THEORY.md gap #4 + `DECISIONS.md` §13.25.
+- **Verified:** `derive_targets.py --check` OK; `test_scored_iff_weighted` green;
+  `scripts/check.sh` GATE GREEN — **712 passed, 2 skipped** (was 722/2: −12
+  parametrised band cases as TARGETS shrank 30→18, +2 new tier tests).
+- **Source:** `AUDIT_2026-08-07.md` §B1; THEORY.md gap #4. **Size:** M. **State:** done
 
 ### B-12 — Parity-gate honesty (interim; Phase 7 is the durable fix)
 `verify_app_parity.py:245` reads the "JS" side straight from the fixture

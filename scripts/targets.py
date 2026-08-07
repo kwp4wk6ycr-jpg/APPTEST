@@ -18,10 +18,13 @@ Read it before trusting any band.
 
 METRIC_ROLE[metric] says what the metric is FOR, and it is the first
 thing to read:
-  'scored'     in the composite, carries a WEIGHTS entry
-  'constraint' validity check, pass/fail, NEVER in the composite
-  'reported'   computed and printed, deliberately not scored
-TARGETS holds bands for the first two; REPORTED explains the third.
+  'scored'       in the composite, carries a WEIGHTS entry
+  'constraint'   validity check, pass/fail, NEVER in the composite
+  'reported'     computed and printed, no defensible band
+  'aspirational' has a band, but the generator cannot produce the
+                 dimension (drums/velocity); documented, never scored
+TARGETS holds scored + constraint bands; REPORTED explains the third;
+ASPIRATIONAL holds the fourth's bands (see B-11).
 """
 
 # What each metric is for. See derive_targets.py's METRIC ROLES block.
@@ -47,19 +50,19 @@ METRIC_ROLE = {
     "time_to_first_hook_s": "reported",
     "hook_occurrences": "scored",
     "duration_s": "reported",
-    "kicks_per_bar": "scored",
-    "snare_backbeat_score": "scored",
-    "hihat_regularity": "scored",
-    "drum_syncopation_index": "scored",
+    "kicks_per_bar": "aspirational",
+    "snare_backbeat_score": "aspirational",
+    "hihat_regularity": "aspirational",
+    "drum_syncopation_index": "aspirational",
     "hihat_timing_std_ms": "reported",
-    "downbeat_vs_weakbeat_velocity_delta": "scored",
-    "metrical_accent_consistency": "scored",
-    "phrase_velocity_arc_range": "scored",
-    "phrase_arc_prevalence": "scored",
-    "melody_velocity_range_full_track": "scored",
-    "melody_velocity_std_dev": "scored",
-    "chorus_vs_verse_velocity_delta": "scored",
-    "final_chorus_velocity_lift": "scored",
+    "downbeat_vs_weakbeat_velocity_delta": "aspirational",
+    "metrical_accent_consistency": "aspirational",
+    "phrase_velocity_arc_range": "aspirational",
+    "phrase_arc_prevalence": "aspirational",
+    "melody_velocity_range_full_track": "aspirational",
+    "melody_velocity_std_dev": "aspirational",
+    "chorus_vs_verse_velocity_delta": "aspirational",
+    "final_chorus_velocity_lift": "aspirational",
 }
 
 # Validity checks. The correct value is known a priori, not calibrated.
@@ -78,6 +81,29 @@ REPORTED = {
     "time_to_first_hook_s": "unit failure: absolute seconds over section excerpts of differing length; use hook_onset_fraction",
     "duration_s": "corpus is section excerpts; the 150-220s csv band is a full-track claim this corpus cannot test (10% coverage)",
     "hihat_timing_std_ms": "no corpus (Theorytab has no drums) and no cited figure for pop hat microtiming",
+}
+
+# Aspirational (B-11). Metrics with a defensible literature/convention band
+# that the current generator structurally CANNOT produce -- drums and
+# velocity, dimensions absent from the Hooktheory pipeline. Kept out of
+# TARGETS/WEIGHTS so the composite's declared weighting reflects only what
+# is measurable on generated output; kept HERE, with their bands, because
+# they are the target a future expressive layer (Phase 8) would aim at.
+# dynamics_metrics()/drum_metrics() omit these keys for the constant-velocity,
+# drumless MIDI this project emits, so they never enter a score regardless.
+ASPIRATIONAL = {
+    "kicks_per_bar": (2, 4),  # literature/convention (backbeat-simple (2/bar) through four-on-floor (4/bar))
+    "snare_backbeat_score": (0.9, 1),  # literature/convention (near-universal backbeat placement on beats 2 and 4)
+    "hihat_regularity": (0.85, 1),  # literature/convention (consistent straight subdivision)
+    "drum_syncopation_index": (0, 0.15),  # literature/convention (rhythm section is much less syncopated than melody)
+    "downbeat_vs_weakbeat_velocity_delta": (3, 8),  # literature (KTH rules (Friberg et al. 2006), converted to velocity units)
+    "metrical_accent_consistency": (0.6, 1),  # literature/convention (fraction of downbeats following the accent direction)
+    "phrase_velocity_arc_range": (8, 20),  # literature/convention (Todd phrase-arch model + KTH phrase rule; no single cited number)
+    "phrase_arc_prevalence": (0.5, 0.9),  # literature/convention (inference from phrase-arch literature; no cited prevalence figure)
+    "melody_velocity_range_full_track": (35, 100),  # literature/convention (production/mixing convention, e.g. Izhaki)
+    "melody_velocity_std_dev": (8, 18),  # literature/convention (typical spread for expressive, non-quantised velocity)
+    "chorus_vs_verse_velocity_delta": (5, 15),  # literature/convention (chorus-is-louder convention; no isolated cited delta)
+    "final_chorus_velocity_lift": (5, 12),  # convention (NO cited number for the magnitude -- weakest-grounded target here)
 }
 
 # Full-song unit. Use for scoring a complete multi-section generation.
@@ -103,18 +129,6 @@ TARGETS = {
     "n_unique_chords": (3, 8),  # corpus-hooktheory (n=30, prec=1.0)
     "hook_onset_fraction": (0.01, 0.81),  # corpus-hooktheory (n=30, prec=0.48)
     "hook_occurrences": (3, 8),  # corpus-hooktheory (n=30, prec=0.67)
-    "kicks_per_bar": (2, 4),  # literature/convention (backbeat-simple (2/bar) through four-on-floor (4/bar))
-    "snare_backbeat_score": (0.9, 1),  # literature/convention (near-universal backbeat placement on beats 2 and 4)
-    "hihat_regularity": (0.85, 1),  # literature/convention (consistent straight subdivision)
-    "drum_syncopation_index": (0, 0.15),  # literature/convention (rhythm section is much less syncopated than melody)
-    "downbeat_vs_weakbeat_velocity_delta": (3, 8),  # literature (KTH rules (Friberg et al. 2006), converted to velocity units)
-    "metrical_accent_consistency": (0.6, 1),  # literature/convention (fraction of downbeats following the accent direction)
-    "phrase_velocity_arc_range": (8, 20),  # literature/convention (Todd phrase-arch model + KTH phrase rule; no single cited number)
-    "phrase_arc_prevalence": (0.5, 0.9),  # literature/convention (inference from phrase-arch literature; no cited prevalence figure)
-    "melody_velocity_range_full_track": (35, 100),  # literature/convention (production/mixing convention, e.g. Izhaki)
-    "melody_velocity_std_dev": (8, 18),  # literature/convention (typical spread for expressive, non-quantised velocity)
-    "chorus_vs_verse_velocity_delta": (5, 15),  # literature/convention (chorus-is-louder convention; no isolated cited delta)
-    "final_chorus_velocity_lift": (5, 12),  # convention (NO cited number for the magnitude -- weakest-grounded target here)
 }
 
 # Section unit. Matches the Billboard holdout's unit (single sections)
@@ -157,18 +171,6 @@ TARGET_META = {
     "n_unique_chords": {"tier": "corpus-hooktheory", "n": 30, "prec": 1.0, "note": ""},
     "hook_onset_fraction": {"tier": "corpus-hooktheory", "n": 30, "prec": 0.48, "note": ""},
     "hook_occurrences": {"tier": "corpus-hooktheory", "n": 30, "prec": 0.67, "note": ""},
-    "kicks_per_bar": {"tier": "literature/convention", "n": None, "prec": None, "note": "backbeat-simple (2/bar) through four-on-floor (4/bar)"},
-    "snare_backbeat_score": {"tier": "literature/convention", "n": None, "prec": None, "note": "near-universal backbeat placement on beats 2 and 4"},
-    "hihat_regularity": {"tier": "literature/convention", "n": None, "prec": None, "note": "consistent straight subdivision"},
-    "drum_syncopation_index": {"tier": "literature/convention", "n": None, "prec": None, "note": "rhythm section is much less syncopated than melody"},
-    "downbeat_vs_weakbeat_velocity_delta": {"tier": "literature", "n": None, "prec": None, "note": "KTH rules (Friberg et al. 2006), converted to velocity units"},
-    "metrical_accent_consistency": {"tier": "literature/convention", "n": None, "prec": None, "note": "fraction of downbeats following the accent direction"},
-    "phrase_velocity_arc_range": {"tier": "literature/convention", "n": None, "prec": None, "note": "Todd phrase-arch model + KTH phrase rule; no single cited number"},
-    "phrase_arc_prevalence": {"tier": "literature/convention", "n": None, "prec": None, "note": "inference from phrase-arch literature; no cited prevalence figure"},
-    "melody_velocity_range_full_track": {"tier": "literature/convention", "n": None, "prec": None, "note": "production/mixing convention, e.g. Izhaki"},
-    "melody_velocity_std_dev": {"tier": "literature/convention", "n": None, "prec": None, "note": "typical spread for expressive, non-quantised velocity"},
-    "chorus_vs_verse_velocity_delta": {"tier": "literature/convention", "n": None, "prec": None, "note": "chorus-is-louder convention; no isolated cited delta"},
-    "final_chorus_velocity_lift": {"tier": "convention", "n": None, "prec": None, "note": "NO cited number for the magnitude -- weakest-grounded target here"},
 }
 
 # Corpus mean/sd per corpus-derived metric, at the full-song unit. NOT used
@@ -201,34 +203,22 @@ CORPUS_MOMENTS = {
 # inverse-variance. Constraints and reported metrics are absent by
 # construction -- role == 'scored' iff the key is here.
 WEIGHTS = {
-    "pct_stepwise_or_repeat": 0.053138,  # prec=0.53
-    "pct_repeated_notes": 0.053138,  # prec=0.53
-    "pitch_range_semitones": 0.03477,  # prec=0.81
-    "mean_abs_interval": 0.034346,  # prec=0.82
-    "leap_anomaly_count": 0.037551,  # prec=0.75
-    "arch_score": 0.031644,  # prec=0.89
-    "mean_legato_ratio": 0.034346,  # prec=0.82
-    "pct_staccato": 0.047735,  # prec=0.59
-    "dur_cv": 0.055222,  # prec=0.51
-    "syncopation_index": 0.034346,  # prec=0.82
-    "tempo_bpm": 0.028163,  # csv
-    "onset_density": 0.031293,  # prec=0.9
-    "mean_chord_surprise": 0.057476,  # prec=0.49
-    "n_unique_chords": 0.028163,  # prec=1.0
-    "hook_onset_fraction": 0.058674,  # prec=0.48
-    "hook_occurrences": 0.042035,  # prec=0.67
-    "kicks_per_bar": 0.028163,  # literature/convention
-    "snare_backbeat_score": 0.028163,  # literature/convention
-    "hihat_regularity": 0.028163,  # literature/convention
-    "drum_syncopation_index": 0.028163,  # literature/convention
-    "downbeat_vs_weakbeat_velocity_delta": 0.028163,  # literature
-    "metrical_accent_consistency": 0.028163,  # literature/convention
-    "phrase_velocity_arc_range": 0.028163,  # literature/convention
-    "phrase_arc_prevalence": 0.028163,  # literature/convention
-    "melody_velocity_range_full_track": 0.028163,  # literature/convention
-    "melody_velocity_std_dev": 0.028163,  # literature/convention
-    "chorus_vs_verse_velocity_delta": 0.028163,  # literature/convention
-    "final_chorus_velocity_lift": 0.028163,  # convention
+    "pct_stepwise_or_repeat": 0.080265,  # prec=0.53
+    "pct_repeated_notes": 0.080265,  # prec=0.53
+    "pitch_range_semitones": 0.052519,  # prec=0.81
+    "mean_abs_interval": 0.051878,  # prec=0.82
+    "leap_anomaly_count": 0.05672,  # prec=0.75
+    "arch_score": 0.047798,  # prec=0.89
+    "mean_legato_ratio": 0.051878,  # prec=0.82
+    "pct_staccato": 0.072102,  # prec=0.59
+    "dur_cv": 0.083412,  # prec=0.51
+    "syncopation_index": 0.051878,  # prec=0.82
+    "tempo_bpm": 0.04254,  # csv
+    "onset_density": 0.047267,  # prec=0.9
+    "mean_chord_surprise": 0.086817,  # prec=0.49
+    "n_unique_chords": 0.04254,  # prec=1.0
+    "hook_onset_fraction": 0.088626,  # prec=0.48
+    "hook_occurrences": 0.063493,  # prec=0.67
 }
 
 # Band width per corpus-derived metric. Was targets_v8_dispersion.py,

@@ -90,15 +90,60 @@ def test_scored_iff_weighted():
 
 
 def test_every_metric_has_exactly_one_role():
-    valid = {"scored", "constraint", "reported"}
+    valid = {"scored", "constraint", "reported", "aspirational"}
     bad = {k: r for k, r in targets.METRIC_ROLE.items() if r not in valid}
     assert not bad, f"unknown roles: {bad}"
-    overlap = set(targets.CONSTRAINTS) & set(targets.REPORTED)
-    assert not overlap, f"metrics both constraint and reported: {overlap}"
+    tiers = [set(targets.CONSTRAINTS), set(targets.REPORTED), set(targets.ASPIRATIONAL)]
+    for a in range(len(tiers)):
+        for b in range(a + 1, len(tiers)):
+            overlap = tiers[a] & tiers[b]
+            assert not overlap, f"metric in two tiers at once: {overlap}"
     for k in targets.CONSTRAINTS:
         assert targets.METRIC_ROLE[k] == "constraint", f"{k} in CONSTRAINTS but not declared so"
     for k in targets.REPORTED:
         assert targets.METRIC_ROLE[k] == "reported", f"{k} in REPORTED but not declared so"
+    for k in targets.ASPIRATIONAL:
+        assert targets.METRIC_ROLE[k] == "aspirational", f"{k} in ASPIRATIONAL but not declared so"
+
+
+def test_aspirational_iff_declared_and_never_scored():
+    """B-11. The aspirational tier exists to keep the composite's DECLARED
+    weighting honest: metrics the generator cannot produce (drums/velocity)
+    carry a defensible band but must never enter TARGETS/WEIGHTS, or ~34% of
+    the composite's weight rides on dimensions no generated song can populate.
+    role == 'aspirational' iff the key is in ASPIRATIONAL, and no aspirational
+    metric is scored or weighted."""
+    declared = {k for k, r in targets.METRIC_ROLE.items() if r == "aspirational"}
+    assert declared == set(targets.ASPIRATIONAL), (
+        f"declared aspirational: {sorted(declared)}; in ASPIRATIONAL: "
+        f"{sorted(targets.ASPIRATIONAL)}")
+    for k in targets.ASPIRATIONAL:
+        assert k not in targets.WEIGHTS, f"{k} is aspirational but carries weight"
+        assert k not in targets.TARGETS, (
+            f"{k} is aspirational but still in TARGETS -- analyze() would score it")
+        assert k not in targets.SECTION_TARGETS, f"{k} is aspirational but in SECTION_TARGETS"
+        lo, hi = targets.ASPIRATIONAL[k]
+        assert lo <= hi and all(abs(float(v)) < 1e6 for v in (lo, hi)), (
+            f"{k}: implausible aspirational band {(lo, hi)}")
+
+
+def test_aspirational_covers_exactly_the_unproducible_dimensions():
+    """Regression guard against silent re-scoring. These 12 are precisely the
+    drum + velocity metrics the pipeline structurally cannot emit (Theorytab
+    has no drums and no velocity field; hookpad_to_midi writes constant
+    velocity). If a future edit drops one back into the scored tier, this
+    fails loudly rather than letting a free point creep back in."""
+    expected = {
+        "kicks_per_bar", "snare_backbeat_score", "hihat_regularity",
+        "drum_syncopation_index",
+        "downbeat_vs_weakbeat_velocity_delta", "metrical_accent_consistency",
+        "phrase_velocity_arc_range", "phrase_arc_prevalence",
+        "melody_velocity_range_full_track", "melody_velocity_std_dev",
+        "chorus_vs_verse_velocity_delta", "final_chorus_velocity_lift",
+    }
+    assert set(targets.ASPIRATIONAL) == expected, (
+        f"aspirational set drifted: unexpected {sorted(set(targets.ASPIRATIONAL) - expected)}, "
+        f"missing {sorted(expected - set(targets.ASPIRATIONAL))}")
 
 
 def test_constraints_and_reported_carry_no_weight():

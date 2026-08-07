@@ -2905,3 +2905,49 @@ rewarding returns. That is a per-section palette selection interacting with the
 chord tones, a bigger change than a knob, and it is where #23 should go if it is
 picked up -- not the re-weight tried here. The rhythmic half of 13.22 shipped
 (13.22); the pitch half is left with its cost and its real direction named.
+
+### 13.25 The composite declared 34% of its weight on output it cannot produce (B-11)
+
+B-11, from the 2026-08-07 audit. Of the composite's 28 scored metrics, 12 -- the
+4 drum metrics (`kicks_per_bar`, `snare_backbeat_score`, `hihat_regularity`,
+`drum_syncopation_index`) and 8 velocity metrics (`downbeat_vs_weakbeat_velocity_delta`,
+`metrical_accent_consistency`, `phrase_velocity_arc_range`, `phrase_arc_prevalence`,
+`melody_velocity_range_full_track`, `melody_velocity_std_dev`,
+`chorus_vs_verse_velocity_delta`, `final_chorus_velocity_lift`) -- measure
+dimensions this generator STRUCTURALLY cannot emit. Theorytab transcribes melody
+and chords only (no drums, no velocity field), and `hookpad_to_midi.py` writes a
+constant per-track velocity and no drum track. So `drum_metrics()`/`dynamics_metrics()`
+omit these keys on every file the project has ever produced.
+
+THE DISHONESTY WAS IN THE DECLARATION, NOT THE ARITHMETIC. These 12 sat in
+`targets.py`'s `WEIGHTS` at 0.028163 each -- **33.8% of the composite's declared
+weight** riding on axes no generated song can populate. The composite VALUE was
+never wrong: `analyze()` scores `for k in TARGETS if k in metrics` and
+renormalises over present metrics (`composite = Σwᵢsᵢ / Σwᵢ`), so an always-absent
+metric never entered either sum. That renormalisation is exactly why nobody
+caught it -- the number was right, the stated weighting was a lie. A reader
+auditing `WEIGHTS` would conclude a third of the score was drums and dynamics.
+
+THE FIX: a fourth role, `aspirational`, distinct from the three in 2.x. Not
+`scored` (it is not measured on real output), not `constraint` (no a-priori
+correct value), and NOT `reported` -- `reported` means "the evidence cannot
+support a band" (`chromatic_chord_share` at prec=1.47), whereas these HAVE a
+defensible literature/convention band; the generator simply cannot be tested
+against it yet. The bands are kept, in a new `ASPIRATIONAL` dict in `targets.py`,
+because they are the target a future expressive layer (Phase 8) would aim at --
+demoting is not deleting. Moved out of `LITERATURE_BANDS` into `ASPIRATIONAL_BANDS`
+in `derive_targets.py`; `WEIGHTS` renormalised over the surviving 16 scored
+metrics (ratios preserved -- pure rescale by 1/(1−0.338), so every composite
+score is bit-identical). `role == "scored" iff key in WEIGHTS` still holds and is
+still asserted; a new `test_aspirational_iff_declared_and_never_scored` plus a
+frozen 12-key regression guard keep a metric from creeping back into scored.
+
+MEASURED SIDE EFFECT, and it is the honest direction. `validate_holdout.py`'s
+`weight_share` -- "what fraction of the SCORED weight do the holdout's corpus
+metrics cover" -- rose 0.50 → 0.827, because its denominator no longer carries
+the 12 dead weights. The 58% calibration coverage headline is unchanged (it is
+band-membership, independent of `WEIGHTS`). Search is untouched: the 12 are in
+neither `SECTION_TARGETS` nor `CORPUS_MOMENTS`, so `OPTIMIZED`/`HELD_OUT` never
+saw them. This is the same act as the 13.x demotions of `chromatic_chord_share`
+/`duration_s` to `reported`, one tier over. Suite 712/2 green (was 722/2: −12
+parametrised `TARGETS` band cases, +2 new tier tests). THEORY.md gap #4 updated.

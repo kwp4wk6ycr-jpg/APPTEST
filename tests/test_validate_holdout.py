@@ -176,8 +176,13 @@ def test_the_headline_number_is_calibration_not_composite():
         f"only {h['nMetrics']} metrics carry a corpus expectation on this "
         f"holdout; the headline is thinner than it reads")
     # The headline must state its own coverage of the suite, or it repeats the
-    # composite's sin one level up.
-    assert h["weightShare"] is not None and 0.4 <= h["weightShare"] <= 0.7
+    # composite's sin one level up. B-11 (2026-08-07) RAISED this share from
+    # ~0.50 to ~0.83 by demoting the 12 drum/velocity metrics to the aspirational
+    # role: they carried ~34% of the scored weight on dimensions no generated
+    # song can populate, diluting this denominator. Removing that dead weight is
+    # why the holdout's corpus metrics now cover a HONESTLY larger share of what
+    # is actually scored. Measured 2026-08-07: weightShare 0.8273.
+    assert h["weightShare"] is not None and 0.75 <= h["weightShare"] <= 0.92
 
     # AND THE AGGREGATE ALONE IS A GUARD THAT BARELY FIRES. Mutation-checked:
     # replacing pct_stepwise_or_repeat's band with (0.999, 1.0) -- driving that

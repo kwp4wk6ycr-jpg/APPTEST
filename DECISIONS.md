@@ -2951,3 +2951,39 @@ neither `SECTION_TARGETS` nor `CORPUS_MOMENTS`, so `OPTIMIZED`/`HELD_OUT` never
 saw them. This is the same act as the 13.x demotions of `chromatic_chord_share`
 /`duration_s` to `reported`, one tier over. Suite 712/2 green (was 722/2: −12
 parametrised `TARGETS` band cases, +2 new tier tests). THEORY.md gap #4 updated.
+
+### 13.26 The numpy<2 mandate was a taboo standing in for a lockfile (B-14)
+
+B-14. The environment had THREE disagreeing sources of truth: `requirements.txt`
+said `numpy>=1.24` (unbounded), `.github/workflows/tests.yml` hand-pinned
+`numpy<2` + `pretty_midi==0.2.10` + `mido==1.3.2` + `pytest==8.3.4`, and the dev
+venv ran numpy 2.4.6 / pretty_midi 0.2.11 / mido 1.3.3 / pytest 9.1.1. So
+`pip install -r requirements.txt` produced a stack CI never exercised, and
+CLAUDE.md carried a `numpy<2` "do not upgrade" mandate the working venv already
+violated.
+
+THE DECISION (user, 2026-08-07): retire the mandate, pin a modern set, lock it.
+The `numpy<2` rule was protective in an era when `pretty_midi` called numpy APIs
+removed in 2.0; `pretty_midi 0.2.11` no longer does. The risk in retiring it was
+never "does it run" (the suite is green on 2.x) but "are the target BANDS
+bit-identical" -- a shifted float in any metric would move a percentile edge and
+silently rewrite a band. That is now MEASURED, not assumed:
+`python scripts/derive_targets.py --check` re-runs the whole `analyze()` pipeline
+over all 30 corpus songs and asserts the regenerated bands equal the committed
+literal byte-for-byte. It is a **no-op on numpy 2.4.6** against bands originally
+cut under `numpy<2`. That passing check is the bit-identity evidence: the
+band-derivation path is stable across the 1.x→2.x boundary. (It does not prove
+every intermediate float in every script is identical, but it does prove the one
+thing reproducibility hinges on here -- the published bands -- is unchanged.)
+
+THE MECHANISM: a new `constraints.txt` pins the exact test/metric stack
+(numpy==2.4.6, pretty_midi==0.2.11, mido==1.3.3, pytest==9.1.1). BOTH CI and the
+venv install with `-c constraints.txt`, so the environment that produces the
+bands is the environment CI verifies them in -- the thing the old split could
+never guarantee. `requirements.txt` keeps compatibility floors and points at
+constraints as the authority; CI installs `-c constraints.txt pretty_midi mido
+numpy pytest` (still skipping the heavy transcription extras for speed); CLAUDE.md
+records the retirement and the "how to move the stack" recipe. Reproducibility is
+now pinned by a file under version control, not by a taboo. Full `scripts/check.sh`
+GATE GREEN, 712/2, on the pinned modern stack. Supersedes the `numpy<2` line in
+the previous CLAUDE.md Environment section and the ad-hoc CI pin.

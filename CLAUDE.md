@@ -96,13 +96,18 @@ gate must pass before the commit lands.
 
 ## Environment
 
-Python 3.10/3.11 (3.11 recommended; `pretty_midi` and `numpy<2` are the
-constraints — do not upgrade to numpy 2.x). Use the repo `.venv`. If it is
-missing or broken (e.g. after moving machines, since a venv stores absolute
+Python 3.10/3.11 (3.11 recommended). Exact versions are pinned in
+`constraints.txt` — the one stack CI and the venv share. **The old `numpy<2`
+mandate is retired (B-14, `DECISIONS.md` §13.26):** the suite and the
+target-band `derive_targets.py --check` are green on numpy 2.4.6, and that
+`--check` no-op is direct evidence the bands are bit-stable across the 1.x→2.x
+boundary. To move the stack, bump a pin in `constraints.txt`, recreate the venv,
+run `scripts/check.sh`, and record it in `STATUS.md`. Use the repo `.venv`. If it
+is missing or broken (e.g. after moving machines, since a venv stores absolute
 paths and does not survive a copy):
 
 ```bash
-python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3.11 -m venv .venv && .venv/bin/pip install -c constraints.txt -r requirements.txt
 ```
 
 Run everything from the repo root. Scripts use `sys.path.insert` to reach

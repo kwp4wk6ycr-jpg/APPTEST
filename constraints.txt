@@ -1,0 +1,29 @@
+# constraints.txt -- the ONE source of truth for the test/metric stack.
+#
+# Both CI (.github/workflows/tests.yml) and the dev venv install with
+# `-c constraints.txt`, so the environment that produces the target bands is
+# the same environment CI verifies them in. Before B-14 there were THREE
+# disagreeing sources: requirements.txt said `numpy>=1.24` (unbounded), CI
+# hand-pinned `numpy<2` + old pretty_midi/mido/pytest, and the dev venv ran
+# numpy 2.4.6 -- so `pip install -r requirements.txt` gave a stack CI never
+# exercised. See DECISIONS.md 13.26.
+#
+# THE numpy<2 MANDATE IS RETIRED (B-14, 2026-08-07). It was protective against
+# an era when pretty_midi used numpy APIs removed in 2.0; pretty_midi 0.2.11
+# no longer does. Measured: the full suite is green on this stack AND
+# `python scripts/derive_targets.py --check` -- which re-derives every corpus
+# band by running the whole analyze() pipeline over the corpus -- is a no-op on
+# numpy 2.4.6 against bands originally cut under numpy<2. A single differing
+# float in any metric would shift a percentile edge and fail that check, so its
+# passing is direct evidence the band-derivation path is bit-stable across the
+# numpy 1.x->2.x boundary. Reproducibility is pinned here, not by a version
+# taboo.
+#
+# To move the stack: bump a pin here, recreate the venv, run scripts/check.sh
+# (the --check step is the bit-identity gate), and record the result in STATUS.
+# Tested on Python 3.11.15 (CI also runs 3.10).
+
+numpy==2.4.6
+pretty_midi==0.2.11
+mido==1.3.3
+pytest==9.1.1

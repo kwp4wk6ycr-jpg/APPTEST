@@ -179,18 +179,23 @@ hand-copy of the formula, never production `score_metric`.
   tautology never did). `scripts/check.sh` GATE GREEN, 712/2.
 - **Source:** `AUDIT_2026-08-07.md` §C2. **Size:** XS. **State:** done
 
-### B-14 — One source of truth for the environment (+ decide the numpy mandate)
-`requirements.txt:4` pins `numpy>=1.24` with no upper bound, contradicting
-CLAUDE.md's `numpy<2` mandate; the only enforcement is a hand-typed line in
-`.github/workflows/tests.yml`. So `pip install -r requirements.txt` gives numpy
-2.x while CI pins <2 — CI never exercises the dev stack. Measured: the suite is
-**722/2 green under numpy 2.4.6 / pytest 9.1.1**, so the mandate looks stale, not
-protective. Decide it, don't silently re-pin.
-- **Verify:** a lockfile/constraints file that both CI and the venv install from;
-  a recorded decision (pin `numpy<2` + lock, OR retire the mandate, re-pin to a
-  tested modern set, and re-baseline STATUS.md); CLAUDE.md and `requirements.txt`
-  agree; `scripts/check.sh` green in the chosen environment.
-- **Source:** `AUDIT_2026-08-07.md` §C5; see memory `env-numpy-mandate-stale`. **Size:** S. **State:** todo
+### B-14 — One source of truth for the environment (+ decide the numpy mandate) — ✅ **done 2026-08-07**
+Three disagreeing sources: `requirements.txt` said `numpy>=1.24` (unbounded),
+CI hand-pinned `numpy<2` + old pretty_midi/mido/pytest, the dev venv ran numpy
+2.4.6. `pip install -r requirements.txt` gave a stack CI never exercised.
+- **Decision (user, 2026-08-07):** retire the `numpy<2` mandate, pin a tested
+  modern set, lock it. `pretty_midi 0.2.11` no longer uses the numpy-2-removed
+  APIs the mandate guarded.
+- **Fixed:** new `constraints.txt` pins the exact stack (numpy==2.4.6,
+  pretty_midi==0.2.11, mido==1.3.3, pytest==9.1.1); **both** CI and the venv
+  install with `-c constraints.txt`. `requirements.txt` points at it as the
+  authority; CI drops the `numpy<2` line; CLAUDE.md retires the mandate + gives a
+  "how to move the stack" recipe. `DECISIONS.md` §13.26.
+- **Verified:** `derive_targets.py --check` is a **no-op on numpy 2.4.6** (bands
+  bit-identical to the `numpy<2`-era literal — the reproducibility gate); `pip
+  install --dry-run -c constraints.txt ...` resolves cleanly; `scripts/check.sh`
+  GATE GREEN, 712/2, on the pinned modern stack.
+- **Source:** `AUDIT_2026-08-07.md` §C5; memory `env-numpy-mandate-stale`. **Size:** S. **State:** done
 
 ### B-15 — One composer in the tree; regression gate on the shipped one
 `scripts/compose_v8.py` + `compose_v9.py` (827 hand-authored lines) live beside

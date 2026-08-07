@@ -1,4 +1,11 @@
-# Core analysis + composition (Python 3.10 or 3.11 recommended)
+# Core analysis + composition (Python 3.10 or 3.11 recommended).
+#
+# EXACT versions live in constraints.txt -- install with
+#   pip install -c constraints.txt -r requirements.txt
+# so the venv, CI, and the target-band derivation all share one stack. The
+# ranges here are compatibility floors; constraints.txt is the authority.
+# (The numpy<2 mandate was retired in B-14 -- see constraints.txt / DECISIONS
+# 13.26. The suite and the target-band --check are green on numpy 2.x.)
 pretty_midi>=0.2.10
 mido>=1.3.0
 numpy>=1.24

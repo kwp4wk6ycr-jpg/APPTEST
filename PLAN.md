@@ -14,13 +14,15 @@ disagree, this file wins.
 
 ## Current focus
 
-> **DOING: nothing** (between batch items). Next up: **`B-14`** — one source of
-> truth for the environment + decide the `numpy<2` mandate. Hygiene batch
-> progress: **B-11 ✅ · B-13 ✅ · B-7 ✅** → **B-14** → B-15.
+> **DOING: `B-15`** — one composer in the tree: relocate `compose_v8/v9.py` and
+> repoint the five-defect regression gate onto the shipped `compose.py` (it
+> currently guards `compose_v9`, so `compose.py` could regress those defects
+> green). Last of the hygiene batch. Progress:
+> **B-11 ✅ · B-13 ✅ · B-7 ✅ · B-14 ✅** → **B-15**.
 >
-> Last completed: `B-7` — chord prior now writes a repo-relative path and its
-> missing-file fallback warns loudly instead of silently scoring on guesses.
-> Gate green, 712/2.
+> Last completed: `B-14` — `numpy<2` mandate retired (user decision), stack
+> pinned in a shared `constraints.txt` CI + venv both use; bands verified
+> bit-identical under numpy 2.4.6 (`DECISIONS.md` §13.26). Gate green, 712/2.
 >
 > Last completed: `B-13` — factored `hitmetrics.score_band` out of
 > `score_metric` so the app-parity test drives the real formula, not a copy;
@@ -103,9 +105,9 @@ Phase 8 is scheduled; scheduling Phase 8 is the "wire them once live" successor.
    **Resolved 2026-08-07: demoted.** B-11 moved the 12 to role `aspirational`
    (`DECISIONS.md` §13.25). Building them (Phase 8) remains open, but the composite
    is now honest either way.
-7. **Re-pin `numpy<2` or retire the mandate?** (B-14) The suite is green on numpy
-   2.x, so the mandate looks stale. Either add a lockfile pinning <2, or retire it,
-   re-pin to a tested modern set, and re-baseline STATUS.md.
+7. ~~**Re-pin `numpy<2` or retire the mandate?** (B-14)~~ **Resolved 2026-08-07:
+   retired.** Modern stack pinned in `constraints.txt` (CI + venv share it);
+   bands verified bit-identical under numpy 2.4.6. `DECISIONS.md` §13.26.
 
 ---
 

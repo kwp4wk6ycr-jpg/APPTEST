@@ -6,6 +6,48 @@ command, it does not go in this file.
 
 ---
 
+## As of 2026-08-07 (B-14)
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `8257e92` + uncommitted B-14
+
+**B-14 done — the `numpy<2` mandate is retired; one stack, pinned and shared.**
+User decision (2026-08-07): retire the mandate, pin a modern set, lock it. Three
+disagreeing sources (requirements.txt `numpy>=1.24`, CI `numpy<2`, venv 2.4.6)
+collapse to one `constraints.txt` (numpy==2.4.6, pretty_midi==0.2.11,
+mido==1.3.3, pytest==9.1.1) that **both CI and the venv install with `-c`**. CI
+drops its hand-pin; requirements.txt points at constraints as the authority;
+CLAUDE.md retires the mandate and gives the "how to move the stack" recipe.
+`DECISIONS.md` §13.26.
+
+### Verified now
+
+```bash
+python scripts/derive_targets.py --check   # bit-identity gate
+# OK: targets.py matches the corpus.   (a no-op on numpy 2.4.6 against
+#                                       bands originally cut under numpy<2)
+
+pip install --dry-run -c constraints.txt pretty_midi mido numpy pytest
+# resolves cleanly (all already satisfied at the pinned versions)
+
+scripts/check.sh
+# ✓ all six steps · test suite 712 passed, 2 skipped in 124.24s
+# GATE GREEN — safe to commit.
+```
+
+The `--check` no-op is the reproducibility evidence: it re-derives every corpus
+band by running the whole `analyze()` pipeline; a single differing float would
+shift a percentile edge and fail it. It passes on numpy 2.4.6, so the published
+bands are bit-stable across the 1.x→2.x boundary. (This is now the CURRENT
+verified stack — supersedes the earlier notes that flagged numpy 2.x as
+"drifted".)
+
+### Next
+
+**B-15** (last hygiene item): relocate `compose_v8/v9.py` forks; repoint the
+five-defect regression gate onto the shipped `compose.py`. Then Phase 6.4 (B-10).
+
+---
+
 ## As of 2026-08-07 (B-7)
 
 **Branch:** `roadmap-phase-0` · **HEAD:** `7c21d9c` + uncommitted B-7

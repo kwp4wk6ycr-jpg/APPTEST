@@ -46,10 +46,12 @@ jobs:
           # heavy transcription/corpus-build extras in requirements.txt
           # (librosa, datasets, pyarrow, huggingface_hub) are not exercised
           # by tests and would dominate CI time.
-          # PINNED. These were unpinned, so a breaking release of any of them
-          # could change CI behaviour with no commit to point at -- the same
-          # class of silent drift the rest of this workflow exists to catch.
-          pip install 'pretty_midi==0.2.10' 'mido==1.3.2' 'numpy<2' 'pytest==8.3.4'
+          # Versions come from constraints.txt -- the SAME file the dev venv
+          # installs with -- so CI exercises the exact stack that produced the
+          # target bands (B-14; was a separate hand-pin here, numpy<2, that the
+          # venv never matched). The numpy<2 mandate is retired; see
+          # constraints.txt for the bit-identity evidence.
+          pip install -c constraints.txt pretty_midi mido numpy pytest
 
       - name: Confirm a JS runtime is present
         run: |

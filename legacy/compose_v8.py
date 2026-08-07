@@ -41,7 +41,8 @@ import sys, os
 import numpy as np
 import pretty_midi
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Relocated to legacy/ by B-15; reach the live modules in ../scripts.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 from hitmetrics import analyze, score_metric
 import hitmetrics
 from targets import TARGETS as T2

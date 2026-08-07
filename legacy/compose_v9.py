@@ -55,7 +55,8 @@ import random
 import sys, os
 import pretty_midi
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Relocated to legacy/ by B-15; reach the live modules in ../scripts.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 from hitmetrics import analyze
 import hitmetrics
 # CANONICAL TARGETS. This module used to score against targets_v8 while every

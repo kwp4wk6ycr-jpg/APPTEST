@@ -2987,3 +2987,38 @@ records the retirement and the "how to move the stack" recipe. Reproducibility i
 now pinned by a file under version control, not by a taboo. Full `scripts/check.sh`
 GATE GREEN, 712/2, on the pinned modern stack. Supersedes the `numpy<2` line in
 the previous CLAUDE.md Environment section and the ad-hoc CI pin.
+
+### 13.27 One composer in scripts/, and the defect gate split along what ships (B-15)
+
+B-15. Two hand-authored composer forks, `compose_v8.py` and `compose_v9.py`,
+lived in `scripts/` beside the shipped `compose.py`, and the five-audio-defect
+regression gate (`test_compose_v9.py`) exercised `compose_v9`, not `compose.py`.
+The audit's worry: `compose.py` could regress those defects with the gate green.
+
+Investigating it surfaced a conflict the audit's one-line fix ("repoint the gate
+onto compose.py") could not survive. `compose.py`'s `render()` emits exactly two
+instruments -- melody and chords, constant velocity, NO bass and NO drums (the
+very fact B-11 / the aspirational tier rests on). But two of the five defects are
+defect 3 (a bass track of >100 notes in bass register) and defect 4 (drums with
+velocity and timbral spread, crashes, fills). Those test instruments compose.py
+does not produce. "The five-defect gate runs against compose.py" is therefore
+impossible for 2 of the 5 -- not a thing to force.
+
+THE DECISION (user, 2026-08-07): split the gate along what actually ships.
+  - Forks relocated `scripts/` -> `legacy/` (their `sys.path.insert` and the
+    importing tests' paths repointed; provenance citations across 8 scripts
+    updated). `scripts/` now holds exactly one `compose*.py`.
+  - New `tests/test_compose_defects.py` guards the THREE defects the shipped
+    composer can regress -- inaudible clicks, sunken chord register, and
+    non-repeating choruses -- directly against `compose.py`'s rendered MIDI.
+    Verified compose.py passes them today (0 clicks, chord mean pitch 62.1 / min
+    50, 0 low-thirds, chorus Jaccard 1.00) -- so this is a true guard, not a
+    green-by-construction stub.
+  - Defects 3 and 4 STAY in `test_compose_v9.py` as coverage of the compose_v9
+    PROTOTYPE, which is the closest thing the repo has to the Phase 8 arrangement
+    layer. That file's docstring now says so, so no future reader mistakes it for
+    a gate on the shipped path.
+This draws the boundary the repo was missing: a gate on what ships, and separate,
+labelled coverage of the prototype. Full `scripts/check.sh` GATE GREEN, 718/2
+(+5 new defect tests, +1 test_suite_integrity per-module case). If Phase 8 ever
+gives `compose.py` a real arrangement layer, defects 3/4 migrate here too.

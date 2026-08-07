@@ -94,7 +94,7 @@ BEAT_EPS = 1e-6
 # for its onset-grid comparisons.
 
 # Metrical accent ranks.  This is the project's existing 3-level convention,
-# NOT a new hierarchy: compose_v8.py's velocity accents (lines ~102-107 and
+# NOT a new hierarchy: legacy/compose_v8.py's velocity accents (lines ~102-107 and
 # _phrase_velocities) distinguish exactly downbeat (DOWNBEAT_VELOCITY_BOOST,
 # beat % bar == 0) > other integer beats (STRONGBEAT_VELOCITY_BOOST,
 # beat % 1 == 0) > off-beats (no boost), and hitmetrics.py's
@@ -196,7 +196,7 @@ def chord_pc_factors(rec, scale="major"):
 
 def accent_rank(beat_in_bar):
     """Project metrical-accent convention (see ACCENT_* constants above,
-    citing compose_v8.py / hitmetrics.py): downbeat > integer beats >
+    citing legacy/compose_v8.py / hitmetrics.py): downbeat > integer beats >
     off-beats."""
     b = float(beat_in_bar)
     if abs(b) < BEAT_EPS:

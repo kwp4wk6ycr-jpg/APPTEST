@@ -9,7 +9,7 @@ exactly 1.000 against targets_v8". That number is CIRCULAR and cannot be a
 validity claim:
 
   - track_v8.mid is not a generated artefact of a model; it is a hardcoded
-    note table (compose_v8.py's HOOK_A/etc.) hand-edited by the same author,
+    note table (legacy/compose_v8.py's HOOK_A/etc.) hand-edited by the same author,
     over compose_v5/v6/v7, in an explicit score -> see-which-metric-misses
     -> edit-the-notes -> rescore loop (their own docstrings narrate it).
   - Some target BANDS were moved to fit that fixed melody, and at least one

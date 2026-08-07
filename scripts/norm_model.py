@@ -67,7 +67,7 @@ estimates would otherwise be pure noise.
 Metrical-position split: the same conditionals are additionally tallied per
 metrical position class -- downbeat / strong / offbeat, the project's
 existing 3-level accent convention reused via nct_classify.accent_name()
-(which cites compose_v8.py's velocity-accent tiers).  A positional
+(which cites legacy/compose_v8.py's velocity-accent tiers).  A positional
 distribution backs off to the SAME context's position-free distribution
 (position is the weakest, last conditioning):
 
@@ -204,7 +204,7 @@ HALDANE_ANSCOMBE_C = 0.5
 
 POSITIONS = ("downbeat", "strong", "offbeat")
 # The project's 3-level metrical accent convention (nct_classify.accent_name,
-# citing compose_v8.py's velocity-accent tiers).
+# citing legacy/compose_v8.py's velocity-accent tiers).
 
 MAJ_THIRD, MIN_THIRD = 4, 3   # semitone sizes of major/minor thirds
 

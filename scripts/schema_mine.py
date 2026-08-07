@@ -42,7 +42,7 @@ built from five components:
            move to natural 7 even though the diatonic step is the same.
   met      (n values)    Metrical class of each note, 'd'/'s'/'o' =
            downbeat/strong/offbeat via nct_classify.accent_name() -- the
-           project's existing 3-level convention (compose_v8.py velocity
+           project's existing 3-level convention (legacy/compose_v8.py velocity
            accents), imported, not re-invented.  Corpus beatInBar is
            1-indexed (corpus_align.py convention) and is normalized to the
            0-based convention accent_name() expects by subtracting 1.
@@ -610,7 +610,7 @@ def verify_harmony_split():
 
 
 # Expected repetition count of the 8-note hook head in track_v8, derived
-# from compose_v8.py's SECTIONS *before measuring* (acceptance rule):
+# from legacy/compose_v8.py's SECTIONS *before measuring* (acceptance rule):
 # HOOK_A and HOOK_B share their first 8 notes (degrees 5,5,3,6,1,5,6,6;
 # HOOK_C diverges at note 7).  HOOK_A plays in chorus_open (8 bars / 2-bar
 # phrase = 4 statements); HOOK_B in chorus1 + chorus3 (4 + 4) => 12

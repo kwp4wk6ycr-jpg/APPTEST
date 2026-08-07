@@ -315,7 +315,7 @@ def test_different_seeds_give_different_melodies(runs):
 
 
 def test_no_literal_pitch_table_in_the_source():
-    """compose_v8/v9.py hold hand-authored lists like
+    """legacy/compose_v8/v9.py hold hand-authored lists like
     CHORUS_HOOK = [(67,0),(67,.5),...]. This asserts melody_gen has no such
     thing: the only integer lists in it are the LHL weight template and the
     placeholder chord loop, both named and both justified in a comment."""

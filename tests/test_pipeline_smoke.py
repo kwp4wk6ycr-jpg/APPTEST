@@ -368,14 +368,15 @@ def test_range_plausibility_gate_structural_extremes():
 # C) compose_v8.py -- end-to-end composition run
 # ===========================================================================
 def test_compose_v8_end_to_end(tmp_path):
-    """compose_v8.py is a deterministic, hand-authored composer (no search
+    """legacy/compose_v8.py is a deterministic, hand-authored composer (no search
     loop / iteration budget -- build() just emits one fixed arrangement), so
     there is no "smallest search budget" flag to reduce; running it once IS
-    the smallest unit of work, and it completes in well under a second."""
+    the smallest unit of work, and it completes in well under a second. Relocated
+    to legacy/ by B-15 as a non-shipped fork; still smoke-run so it cannot rot."""
     out_path = tmp_path / "track_v8_smoke.mid"
 
     proc = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS, "compose_v8.py"), str(out_path)],
+        [sys.executable, os.path.join(ROOT, "legacy", "compose_v8.py"), str(out_path)],
         cwd=ROOT,
         capture_output=True,
         text=True,

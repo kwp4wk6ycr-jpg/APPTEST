@@ -28,7 +28,7 @@ directly citable to that framework:
 
   (a) METRICAL WEIGHT -- reuses the project's existing 3-level accent
       convention (nct_classify.accent_rank / ACCENT_*: downbeat > strong
-      beat > offbeat, itself citing compose_v8.py's velocity-accent tiers).
+      beat > offbeat, itself citing legacy/compose_v8.py's velocity-accent tiers).
       This is GTTM's Metrical Preference Rules, operationalized exactly as
       the rest of the project already operationalizes them -- not a new
       hierarchy.

@@ -197,17 +197,24 @@ CI hand-pinned `numpy<2` + old pretty_midi/mido/pytest, the dev venv ran numpy
   GATE GREEN, 712/2, on the pinned modern stack.
 - **Source:** `AUDIT_2026-08-07.md` §C5; memory `env-numpy-mandate-stale`. **Size:** S. **State:** done
 
-### B-15 — One composer in the tree; regression gate on the shipped one
-`scripts/compose_v8.py` + `compose_v9.py` (827 hand-authored lines) live beside
-`compose.py`, are imported by tests (`test_riff_lift.py:31`,
-`test_pipeline_smoke.py:378`, `test_compose_v9.py`), and the "five audio defects"
-regression gate exercises `compose_v9`, **not** the shipped `compose.py` — so
-`compose.py` could regress those defects with the gate still green. Relocate the
-forks and repoint the regression gate.
-- **Verify:** `scripts/` contains exactly one `compose*.py`; the five-defect
-  regression test runs against `compose.py`; the `compose_v8/v9` provenance
-  citations updated to the new path; suite green.
-- **Source:** `AUDIT_2026-08-07.md` §C4. **Size:** S. **State:** todo
+### B-15 — One composer in the tree; regression gate on the shipped one — ✅ **done 2026-08-07**
+`compose_v8.py` + `compose_v9.py` lived in `scripts/` beside `compose.py`, and
+the five-defect gate exercised `compose_v9`, not the shipped `compose.py`.
+- **Conflict found:** the audit's "repoint the gate onto compose.py" is
+  impossible as written — `compose.py` emits only melody + chords (no bass, no
+  drums; the B-11 fact), so defects 3 (bass) and 4 (drums) test instruments it
+  does not produce. Flagged to the user; **decision: split the gate.**
+- **Fixed:** forks relocated `scripts/` → `legacy/` (fork `sys.path` + importing
+  tests' paths repointed; provenance citations in 8 scripts updated). `scripts/`
+  now has exactly one `compose*.py`. New `tests/test_compose_defects.py` guards
+  the 3 defects `compose.py` CAN regress (clicks, chord register/low-thirds,
+  chorus-repeat) against its rendered MIDI — verified it passes today (0 clicks,
+  chord mean 62.1/min 50, 0 low-thirds, chorus Jaccard 1.00). Defects 3+4 stay in
+  `test_compose_v9.py` as compose_v9 *prototype* coverage (docstring reframed).
+  `DECISIONS.md` §13.27.
+- **Verified:** `scripts/` has one `compose*.py`; the shipped composer now has an
+  audio-level regression gate; suite green. `scripts/check.sh` GATE GREEN, 718/2.
+- **Source:** `AUDIT_2026-08-07.md` §C4. **Size:** S (grew: architectural). **State:** done
 
 ### B-16 — Beam correctness residuals (`search.py`)
 Two residuals in the beam that undercut its own discipline: (a) the pool sort

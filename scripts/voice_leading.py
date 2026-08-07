@@ -98,7 +98,7 @@ LOW_INTERVAL_LIMITS = {
 # objective was pure movement-minimisation, and movement minimisation has no
 # preferred absolute register: every voicing of the progression transposed
 # down an octave costs exactly the same. Audit found the consequence in the
-# rendered audio -- compose_v8.py's whole progression collapsed to D2-D3 with
+# rendered audio -- legacy/compose_v8.py's whole progression collapsed to D2-D3 with
 # thirds voiced at ~82 Hz, inaudible on a phone speaker and mud on monitors,
 # while the INPUT chords were written at C4. This term supplies the missing
 # absolute-register preference: a comping keyboard/guitar part gravitates to

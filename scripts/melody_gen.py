@@ -4,7 +4,7 @@ melody_gen.py -- generate a melody from corpus models, rhythm first.
 
 ROADMAP Phase 3.2.  This is the first module in the project that WRITES notes
 from measured corpus statistics rather than scoring notes someone typed into a
-table.  compose_v8/v9.py contain hand-authored pitch lists (CHORUS_HOOK,
+table.  legacy/compose_v8/v9.py contain hand-authored pitch lists (CHORUS_HOOK,
 VERSE_A, ...); nothing here does.
 
 WHY RHYTHM FIRST

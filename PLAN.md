@@ -14,15 +14,14 @@ disagree, this file wins.
 
 ## Current focus
 
-> **DOING: `B-15`** — one composer in the tree: relocate `compose_v8/v9.py` and
-> repoint the five-defect regression gate onto the shipped `compose.py` (it
-> currently guards `compose_v9`, so `compose.py` could regress those defects
-> green). Last of the hygiene batch. Progress:
-> **B-11 ✅ · B-13 ✅ · B-7 ✅ · B-14 ✅** → **B-15**.
+> **DOING: nothing — hygiene batch COMPLETE (B-11, B-13, B-7, B-14, B-15 all
+> ✅).** Next recommended: **Phase 6.4 (B-10)** — the powered, independent
+> over-predictability canary. Awaiting the user's pick to start it.
 >
-> Last completed: `B-14` — `numpy<2` mandate retired (user decision), stack
-> pinned in a shared `constraints.txt` CI + venv both use; bands verified
-> bit-identical under numpy 2.4.6 (`DECISIONS.md` §13.26). Gate green, 712/2.
+> Last completed: `B-15` — forks moved to `legacy/`, `scripts/` has one
+> `compose*.py`, and the shipped composer now has its own audio-level defect
+> gate (`tests/test_compose_defects.py`); the gate was split because `compose.py`
+> emits no bass/drums (`DECISIONS.md` §13.27). Gate green, 718/2.
 >
 > Last completed: `B-13` — factored `hitmetrics.score_band` out of
 > `score_metric` so the app-parity test drives the real formula, not a copy;

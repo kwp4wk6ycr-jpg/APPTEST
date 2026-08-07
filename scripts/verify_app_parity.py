@@ -67,7 +67,7 @@ def voice_chord(name):
 SOFT = {"mean_chord_surprise", "chromatic_chord_share"}
 
 
-# Section-name prefix -> Theorytab-style token, mirroring compose_v8.py's
+# Section-name prefix -> Theorytab-style token, mirroring legacy/compose_v8.py's
 # own TOKEN dict, so hitmetrics.load_section_labels()'s `__Token__` regex
 # recognizes the sidecar this script writes for a rebuilt app MIDI.
 SECTION_TOKEN = {
@@ -133,7 +133,7 @@ def rebuild_midi(d, out_path, use_voiced_chords=True):
     pm.instruments += [mel, ch, dr]
     pm.write(out_path)
 
-    # Section-label sidecar (same shape hookpad_to_midi.py / compose_v8.py
+    # Section-label sidecar (same shape hookpad_to_midi.py / legacy/compose_v8.py
     # write) so hitmetrics.py's section-dependent dynamics metrics
     # (chorus_vs_verse_velocity_delta, final_chorus_velocity_lift) are
     # computable on this rebuilt file too, not silently skipped.
@@ -154,7 +154,7 @@ def merged_chord_events(d, root_pc):
     """Reconstruct the same merged (consecutive-same-name) chord_events the
     app's buildChordEvents() produces, as [start, end, pitches] with
     pitches = root-position voice_chord() rendering -- the shape
-    voice_leading.voice_progression() expects, matching compose_v8.py's own
+    voice_leading.voice_progression() expects, matching legacy/compose_v8.py's own
     CH-dict convention (pitches[0] == root)."""
     events = []
     for name, s, e in d["chords"]:
@@ -308,7 +308,7 @@ def main():
     # NEW CHECK (b): melody dynamics/velocity shaping is genuinely non-flat,
     # and hitmetrics.py's dynamics metrics (added in targets_v8) are
     # COMPUTABLE (not skipped as degenerate/constant velocity), mirroring
-    # what compose_v8.py demonstrated in Python.
+    # what legacy/compose_v8.py demonstrated in Python.
     # =========================================================================
     dyn_keys = ["downbeat_vs_weakbeat_velocity_delta", "phrase_velocity_arc_range",
                 "melody_velocity_range_full_track", "melody_velocity_std_dev",

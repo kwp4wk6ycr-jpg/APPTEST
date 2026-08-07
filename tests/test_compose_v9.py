@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
 """
 tests/test_compose_v9.py -- regression gate for the five audio defects
-compose_v9.py fixes. Each defect survived compose_v8.py's PERFECT 1.000
+legacy/compose_v9.py fixes. Each defect survived compose_v8.py's PERFECT 1.000
 composite because no metric detected it, so these are asserted directly
 against the rendered MIDI rather than via the scorer.
+
+SCOPE (B-15): compose_v9 is a hand-authored PROTOTYPE, relocated to legacy/ and
+NOT on the shipped composer path (scripts/compose.py ships). This file guards
+the prototype -- in particular defects 3 (bass) and 4 (drums), which are the
+richer arrangement layer the shipped composer does not yet produce (that is
+Phase 8; see PLAN.md and B-11). The three defects the SHIPPED compose.py can
+regress -- inaudible-click melody notes, sunken chord register, and
+non-repeating choruses -- are now guarded directly against compose.py in
+tests/test_compose_defects.py. Together the two files keep both composers honest.
 
 See reports/audio_fixes.md for the full write-up and before/after numbers.
 """
@@ -16,6 +25,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "legacy"))  # compose_v9 relocated (B-15)
 
 import compose_v9 as c9  # noqa: E402
 

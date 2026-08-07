@@ -27,6 +27,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+# compose_v8 was relocated to legacy/ by B-15 (it is a hand-authored fork, not
+# the shipped composer); this test uses its constants as ground-truth fixtures.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "legacy"))
 
 import compose_v8
 from riff_lift import DEGREE_SPELLING, lift_midi_file, lift_riff

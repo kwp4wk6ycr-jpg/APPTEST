@@ -6,6 +6,44 @@ command, it does not go in this file.
 
 ---
 
+## As of 2026-08-07 (B-15) — hygiene batch complete
+
+**Branch:** `roadmap-phase-0` · **HEAD:** `f1656c9` + uncommitted B-15
+
+**B-15 done — one composer in `scripts/`, and the defect gate split by what
+ships.** The two hand-authored forks (`compose_v8.py`, `compose_v9.py`) moved to
+a new top-level `legacy/`; `scripts/` now holds exactly one `compose*.py`.
+Investigating the audit's "repoint the gate onto compose.py" found it impossible
+as written: `compose.py` emits only melody + chords (no bass, no drums — the
+B-11 fact), so defects 3 (bass) and 4 (drums) test instruments it never produces.
+**User decision: split the gate.** New `tests/test_compose_defects.py` guards the
+3 defects the shipped composer CAN regress (clicks, chord register/low-thirds,
+chorus-repeat) against its rendered MIDI; defects 3+4 stay in `test_compose_v9.py`
+as compose_v9 *prototype* coverage (Phase 8 material), docstring reframed. Fork
+`sys.path` + importing tests repointed; provenance citations in 8 scripts updated.
+`DECISIONS.md` §13.27.
+
+### Verified now
+
+```bash
+scripts/check.sh
+# ✓ all six steps · test suite 718 passed, 2 skipped in 123.40s
+# GATE GREEN — safe to commit.
+```
+
+718 vs 712 = +5 new defect tests + 1 new `test_suite_integrity` per-module case.
+Empirically confirmed compose.py passes the 3 guarded defects (0 clicks, chord
+mean pitch 62.1 / min 50, 0 low-thirds, chorus Jaccard 1.00) — a real guard, not
+a green-by-construction stub.
+
+### The hygiene batch is complete
+
+B-11 · B-13 · B-7 · B-14 · B-15 — all done, each gate-green, one commit apiece.
+6 commits unpushed on `roadmap-phase-0`. **Next recommended: Phase 6.4 (B-10)**,
+the powered over-predictability canary — needs a user pick to start.
+
+---
+
 ## As of 2026-08-07 (B-14)
 
 **Branch:** `roadmap-phase-0` · **HEAD:** `8257e92` + uncommitted B-14
